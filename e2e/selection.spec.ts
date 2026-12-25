@@ -74,7 +74,7 @@ test('a box selects what it touches; Shift adds and Ctrl removes', async ({ app 
   await drawBox(app, [-3.2, -0.5, 1.3], [0.1, -0.5, 0.6], false);
   await expect(box).toBeVisible();
   await app.mouse.up();
-  await expect(box).toHaveCount(0);
+  await expect(box).toBeHidden();
   expect(await selected(app)).toEqual([-3, 0]);
 
   await app.keyboard.down('Shift');
@@ -90,6 +90,45 @@ test('a box selects what it touches; Shift adds and Ctrl removes', async ({ app 
   expect(await selected(app)).toEqual([]);
 });
 
+// The tests run with "reduced motion", where the box once stood still for as long as the pointer moved.
+test('the box is drawn in the same frame as the pointer, and ends where it stops', async ({
+  app,
+}) => {
+  await threeCubes(app);
+  const point = await pagePoint(app, [-3.2, -0.5, 1.3]);
+  const [x, y] = [Math.round(point.x), Math.round(point.y)];
+  await app.mouse.move(x, y);
+  await app.mouse.down();
+  await app.mouse.move(x + 10, y + 10);
+  await app.evaluate(() => {
+    const counted = window as unknown as { moves: number; late: number };
+    Object.assign(counted, { moves: 0, late: 0 });
+    window.addEventListener('pointermove', ({ clientX }) => {
+      const box = document.querySelector('.selection-box')?.getBoundingClientRect();
+      counted.moves += 1;
+      if (Math.abs((box?.right ?? 0) - clientX) > 1) counted.late += 1;
+    });
+  });
+  await app.mouse.move(x + 210, y + 110, { steps: 40 });
+  const { moves, late } = await app.evaluate(() => {
+    const counted = window as unknown as { moves: number; late: number };
+    return { moves: counted.moves, late: counted.late };
+  });
+  expect(moves).toBeGreaterThan(20);
+  expect(late, 'some are left out on purpose, see followPointer.ts').toBeLessThan(moves / 4);
+
+  for (const steps of [1, 2, 3, 9, 10, 11]) {
+    const [width, height] = [210 + steps * 9, 110 + steps * 7];
+    await app.mouse.move(x + width, y + height, { steps });
+    const box = app.locator('.selection-box');
+    const near = (value: number): unknown => expect.closeTo(value, 0);
+    await expect
+      .poll(() => box.boundingBox())
+      .toEqual({ x: near(x), y: near(y), width: near(width), height: near(height) });
+  }
+  await app.mouse.up();
+});
+
 test('Esc, the right button and losing the window cancel the box', async ({ app }) => {
   await threeCubes(app);
   await clickAt(app, [0, -0.5, 0.5]);
@@ -103,7 +142,7 @@ test('Esc, the right button and losing the window cancel the box', async ({ app 
     await drawBox(app, [2, -0.5, 1.3], [4, -0.5, 0.2], false);
     await expect(box).toBeVisible();
     await cancel();
-    await expect(box).toHaveCount(0);
+    await expect(box).toBeHidden();
     await app.mouse.up();
     await app.mouse.up({ button: 'right' });
     expect(await selected(app)).toEqual([0]);

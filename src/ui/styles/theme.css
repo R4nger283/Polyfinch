@@ -334,14 +334,6 @@
     @apply absolute size-0;
     animation: appear 100ms ease-out;
   }
-  /*
-   * The menu is measured first and placed then. With "reduced motion" (below) every change of style
-   * is a transition, though a short one, and the menu would flash up in the corner of the window.
-   */
-  .round-menu,
-  [data-radix-popper-content-wrapper]:has(.round-menu) {
-    transition-property: none;
-  }
   .round-entry {
     @apply absolute flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-line bg-panel px-2.5 text-body whitespace-nowrap shadow-md outline-none;
     top: var(--down);
@@ -548,6 +540,10 @@
   ::before,
   ::after {
     animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    /*
+     * Not a very short one: each change would still begin at the old value and wait for the next
+     * frame, so that what follows the pointer would stand still for as long as it moves.
+     */
+    transition: none !important;
   }
 }

@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CoreSession } from '../../session';
 import { createViewport, isAreaTool, type ScreenBox, type Viewport } from '../../viewport';
@@ -20,6 +20,7 @@ import { ToolButton } from '../tools/ToolButton';
 import { useActiveTool, useEditInfo, useEditing } from '../tools/useEditing';
 import { CutLine } from './CutLine';
 import { DragLabel } from './DragLabel';
+import { followPointer } from './followPointer';
 import { FrameChoices } from './FrameChoices';
 import { toolFrames } from './frameOffers';
 import { KnifeLine } from './KnifeLine';
@@ -315,9 +316,29 @@ function BrushSize() {
   );
 }
 
-/** The dashed rectangle while objects are being selected with a drag. */
+/**
+ * The dashed rectangle while objects are being selected with a drag. Not by way of a state: React
+ * would draw it one frame later than the pointer has moved.
+ */
 function SelectionBox({ viewport }: { viewport: Viewport }) {
-  const [box, setBox] = useState<ScreenBox | null>(null);
-  useEffect(() => viewport.subscribeSelectionBox(setBox), [viewport]);
-  return box && <div aria-hidden className="selection-box" style={box} />;
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const follower = followPointer((box: ScreenBox) => {
+      for (const [side, length] of Object.entries(box)) {
+        ref.current?.style.setProperty(side, `${length}px`);
+      }
+    });
+    const stop = viewport.subscribeSelectionBox((box) => {
+      const { current: element } = ref;
+      if (!element) return;
+      if (box) follower.move(box);
+      else follower.end();
+      element.hidden = box === null;
+    });
+    return () => {
+      stop();
+      follower.end();
+    };
+  }, [viewport]);
+  return <div ref={ref} hidden aria-hidden className="selection-box" />;
 }
