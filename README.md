@@ -4,6 +4,10 @@ I'm making a Windows program for people who have never done any 3D modelling. If
 
 It comes with a few short lessons. You start by finding your way around, then you build a table and a cup. Not into lessons? Skip them and just poke around.
 
+There are a few finished models in it too, like this rocket. Open one and take it apart if you want to see how it's made. You can also [turn the rocket around on the website](https://r4nger283.github.io/Polyfinch/).
+
+![The rocket example turning around once](images/rocket.webp)
+
 ### [Download for Windows](../../releases/latest/download/Polyfinch-setup.exe)
 
 Windows will probably warn you about an "unknown publisher". Getting rid of that takes a paid certificate and I don't have one yet. Click "More info", then "Run anyway". You need 64-bit Windows, and so far it has only been tried on Windows 11.
