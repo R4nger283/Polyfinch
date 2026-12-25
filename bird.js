@@ -61,7 +61,7 @@
     }
   }
 
-  const [hint, back] = document.querySelector('.tut').children;
+  const [hint, back] = document.querySelectorAll('.tut .kusta');
   const changed = () => {
     dots[16][0].classList.remove('ornek');
     hint.hidden = true;
