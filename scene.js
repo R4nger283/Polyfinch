@@ -1,4 +1,4 @@
-// The scene at the top: models made in Polyfinch, drawn with plain WebGL. Drag to turn.
+// Models made in Polyfinch, drawn with plain WebGL in the bird's colours. Drag to turn.
 (() => {
   const canvas = document.querySelector('#sahne');
   const hero = canvas.parentElement;
@@ -27,10 +27,12 @@
      void main() { vec3 p = position * size; p.xy += vec2(.62, .22) * p.z * flat_; p.z *= 1. - flat_;
        p.z += flat_ * .002; n = normal; gl_Position = view * vec4(p, 1.); }`,
     `uniform float flat_; varying vec3 n;
-     void main() { if (flat_ > .5) { gl_FragColor = vec4(.03, .07, .06, .42); return; }
+     void main() { if (flat_ > .5) { gl_FragColor = vec4(.02, .08, .09, .5); return; }
        vec3 m = normalize(n); float key = max(dot(m, normalize(vec3(-.62, -.22, 1.))), 0.);
        float sky = .5 + .5 * m.z; float back = max(dot(m, normalize(vec3(.8, -.6, .1))), 0.);
-       vec3 c = vec3(.863, .824, .757) * (.30 + .24 * sky + .62 * key) + vec3(.10, .20, .16) * back * .5;
+       // Belly where the light falls, wing where it does not, a little of the crown from behind.
+       vec3 c = mix(vec3(.07, .36, .37), vec3(.99, .935, .84), smoothstep(.02, .95, .30 * sky + .82 * key));
+       c += vec3(.36, .66, .55) * back * back * .3;
        gl_FragColor = vec4(c, 1.); }`,
   );
   const lines = program(
@@ -40,13 +42,13 @@
      void main() { gl_FragColor = vec4(mix(c, ground, smoothstep(1.2, 5.5, length(g))), 1.); }`,
   );
 
-  const ground = [0x26 / 255, 0x35 / 255, 0x2f / 255];
+  const ground = [0x0f / 255, 0x32 / 255, 0x36 / 255];
   const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
   const mat = [];
   for (let i = -36; i <= 36; i += 1) {
     const at = i / 4;
     for (const flip of [0, 1]) {
-      const color = i === 0 ? rgb(flip ? '#e4685f' : '#a4c653') : rgb(i % 4 ? '#30423b' : '#40544b');
+      const color = i === 0 ? rgb(flip ? '#fb9f4d' : '#73ddbf') : rgb(i % 4 ? '#164247' : '#1f5a5c');
       // In short pieces: a line that reaches behind the camera is not drawn everywhere.
       for (let part = -9; part < 9; part += 0.5) {
         for (const end of [part, part + 0.5]) mat.push(...(flip ? [end, at, 0] : [at, end, 0]), ...color);
@@ -95,8 +97,8 @@
   const draw = () => { waiting ||= requestAnimationFrame(frame); };
 
   function camera(width, height) {
-    const narrow = width < 860;
-    const tall = Math.min(height, narrow ? height * 0.62 : height);
+    const narrow = width < 900;
+    const tall = narrow ? 400 : Math.min(height, 860);
         const [ct, st, cl, sl] = [Math.cos(turn), Math.sin(turn), Math.cos(lift), Math.sin(lift)];
     const right = [ct, st, 0];
     const forward = [-st * cl, ct * cl, -sl];
@@ -108,7 +110,7 @@
     const ratio = height / width;
     const focal = Math.min(4.7 * (tall / height), 5.7 / ratio);
     // The words are on the left (or above, on a phone), so the model goes to the other side.
-    const [sx, sy] = narrow ? [0, -0.25] : [0.42, 0.02];
+    const [sx, sy] = narrow ? [0, 1 - (2 * (height - 56 - 210)) / height] : [0.36, 0.04];
     const [n, f] = [0.1, 40];
     const [a, b] = [(f + n) / (f - n), (-2 * f * n) / (f - n)];
     const row = (i) => [right[i] * focal * ratio + forward[i] * sx, up[i] * focal + forward[i] * sy, forward[i] * a, forward[i]];
@@ -203,5 +205,11 @@
     button.addEventListener('click', () => choose(button.dataset.model));
   }
   addEventListener('resize', draw);
-  choose('rocket');
+  // The first model is fetched when the reader gets near it.
+  const near = new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) return;
+    near.disconnect();
+    if (!wanted) choose('rocket');
+  }, { rootMargin: '900px' });
+  near.observe(canvas);
 })();
