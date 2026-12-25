@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { platform } from '../platform';
 import { createSession } from '../session';
+import { warmUpCore } from '../session/warmUp';
 import { App } from './App';
 import type { OpenGuide } from './guide';
 import { watchForCoreCrashes } from './errors/report';
@@ -40,12 +41,26 @@ export async function startInterface(root: HTMLElement, openGuide: OpenGuide): P
     return { session: opened, project, guide };
   });
   work.catch(() => undefined);
+  warmUpAfterFirstPicture();
   keepUpToDate();
   createRoot(root).render(
     <StrictMode>
       <App work={work} />
     </StrictMode>,
   );
+}
+
+/** What the first click needs, before it comes, but so that the start takes no longer for it. */
+function warmUpAfterFirstPicture(): void {
+  const stop = useUi.subscribe(({ viewport }) => {
+    if (!viewport) return;
+    stop();
+    void viewport.whenIdle().then(() => {
+      warmUpCore((message) => {
+        platform.log('warn', message);
+      });
+    });
+  });
 }
 
 /**
