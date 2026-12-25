@@ -4,7 +4,7 @@
   const hero = canvas.parentElement;
   const gl = canvas.getContext('webgl', { antialias: true, stencil: true, alpha: false });
   if (!gl) return hero.classList.add('cizilemedi');
-  const base = document.currentScript?.src.replace(/sahne\.js.*$/, '') ?? '';
+  const base = document.currentScript?.src.replace(/scene\.js.*$/, '') ?? '';
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const program = (vertex, fragment) => {
