@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Polyfinch: sıfırdan 3D modelleme</title>
+<meta name="description" content="3D modellemeye sıfırdan başlayanlar için bir Windows programı.">
+<link rel="canonical" href="https://r4nger283.github.io/Polyfinch/">
+<link rel="alternate" hreflang="tr" href="https://r4nger283.github.io/Polyfinch/">
+<link rel="alternate" hreflang="en" href="https://r4nger283.github.io/Polyfinch/en/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Polyfinch">
+<meta property="og:description" content="3D modellemeye sıfırdan başlayanlar için bir Windows programı.">
+<meta property="og:url" content="https://r4nger283.github.io/Polyfinch/">
+<meta property="og:image" content="https://r4nger283.github.io/Polyfinch/img/paylasim.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#26352f">
+<link rel="icon" type="image/svg+xml" href="simge.svg">
+<link rel="stylesheet" href="stil.css">
+<script src="sahne.js" defer></script>
+</head>
+<body>
+<header class="ust">
+  <a class="ad" href="#ust"><img src="simge.svg" alt="">Polyfinch</a>
+  <a href="https://github.com/R4nger283/Polyfinch">GitHub</a>
+  <a href="en/index.html" hreflang="en" lang="en">English</a>
+</header>
+<main id="ust">
+<div class="giris">
+  <canvas id="sahne" tabindex="0" role="img" aria-label="3D örnek model. Ok tuşlarıyla da çevrilir."></canvas>
+  <div class="soz">
+    <h1>Polyfinch</h1>
+    <p>3D modellemeye sıfırdan başlayanlar için bir Windows programı yapıyorum.</p><p>Blender&#x27;ı açıp o kadar düğmeyi görünce geri kapattıysan bir de bunu dene.</p>
+    <a class="indir" href="https://github.com/R4nger283/Polyfinch/releases/latest/download/Polyfinch-setup.exe">Windows için indir</a>
+    <p class="kucuk">64 bit Windows, 4 MB. Şimdilik yalnızca Windows 11&#x27;de denendi.</p>
+  </div>
+  <div class="modeller">
+    <p>Tut ve çevir. Bunlar programdaki örnek modeller.</p>
+    <button type="button" data-model="rocket" aria-pressed="false">Roket</button><button type="button" data-model="house" aria-pressed="false">Küçük ev</button><button type="button" data-model="breakfast" aria-pressed="false">Kahve ve çörek</button><button type="button" data-model="table" aria-pressed="false">Masa ve sandalyeler</button>
+  </div>
+</div>
+<section class="dersler"><div class="icerik">
+  <div>
+    <h2>Önce birlikte yapıyoruz</h2>
+    <p>Dersler programın içinde. Nereye basacağını gösteriyor, sen yapınca sonraki adıma geçiyor. Takılırsan adımı senin yerine de yapabiliyor. Ders sevmiyorsan geç, doğrudan kurcala.</p>
+    <ol><li><b>Etrafına bak</b><span>4 dk</span></li><li><b>İlk modelin: masa</b><span>8 dk</span></li><li><b>Düzenle modu: bardak</b><span>7 dk</span></li><li><b>Kendin yap: tabure</b><span>5 dk</span></li></ol>
+  </div>
+  <img class="pencere" src="img/ders-tr.webp" width="2160" height="1350" alt="Polyfinch&#x27;te bardak dersi: solda dersin adımı, ortada silindir, basılacak araç mavi çerçeveli">
+</div></section>
+<section class="neler"><div class="icerik">
+  <h2>Şu an neler yapabiliyorsun</h2>
+  <img class="pencere" src="img/ev-tr.webp" width="2160" height="1350" loading="lazy" alt="Polyfinch&#x27;te açık bir ev modeli">
+  <dl><div><dt>Şekilleri bir araya getir</dt><dd>Küp, küre, silindir gibi şekilleri sahneye at. Taşı, döndür, boyutlandır. İstersen ölçüyü elle yaz: 30 cm.</dd></div><div><dt>Şeklin içine gir</dt><dd>Noktaları, kenarları, yüzleri tek tek değiştir. Dışa çek, bıçakla kes, köşesini yumuşat, iki yanını birden düzenle.</dd></div><div><dt>Resmin üstünden modelle</dt><dd>Bir fotoğrafı ya da çizimi sahneye koy, üstünden git.</dd></div><div><dt>Başka programa götür</dt><dd>glTF, OBJ ve STL açıp kaydediyor. Modelini oyun motoruna ya da 3D yazıcı programına götürebilirsin.</dd></div><div><dt>Az düğmeyle başla</dt><dd>Hiç 3D yapmadıysan yalnızca temel araçları görüyorsun. Hepsini istediğinde Gelişmiş moda geçersin.</dd></div><div><dt>Çökerse</dt><dd>Program çökerse kaydetmediğin işi açılışta geri getirmeyi öneriyor.</dd></div></dl>
+  <p class="yok">Renk, ışık ve animasyon henüz yok.</p>
+</div></section>
+<section class="once"><div class="icerik">
+  <div><h2>Windows seni uyaracak</h2><p>Kurarken büyük ihtimalle “bilinmeyen yayıncı” yazısı çıkacak. O uyarıyı kaldıran imza paralı, henüz almadım.</p><ol><li>Uyarıda <b>Ek bilgi</b>'ye bas.</li><li>Sonra <b>Yine de çalıştır</b>'a bas.</li></ol></div>
+  <div><h2>Bir kere indirmen yeterli</h2><p>Yeni sürüm çıkınca program kendisi indiriyor, sen kapatınca da kuruyor. İstemezsen Ayarlar'dan kapatabilirsin.</p><p>Bunun dışında internete bağlanmıyor, hesap da istemiyor.</p></div>
+</div></section>
+<section class="son"><div class="icerik">
+  <img src="simge.svg" width="190" height="190" alt="">
+  <div><h2>Bir yerlerde saçmalayacaktır</h2><p>Daha ilk sürüm. Denk gelirsen <a href="https://github.com/R4nger283/Polyfinch/issues">buraya yaz</a>. Programda Yardım &gt; Hata Raporu Kaydet deyip çıkan dosyayı da eklersen nerede bozulduğunu bulmam kolaylaşır.</p><a class="indir" href="https://github.com/R4nger283/Polyfinch/releases/latest/download/Polyfinch-setup.exe">Windows için indir</a></div>
+</div></section>
+</main>
+</body>
+</html>
