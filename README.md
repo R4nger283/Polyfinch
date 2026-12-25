@@ -1,4 +1,4 @@
-# Polyfinch
+![Polyfinch](resimler/kapak.png)
 
 [English below](#english)
 
@@ -13,6 +13,8 @@ Kurarken Windows büyük ihtimalle "bilinmeyen yayıncı" diye uyaracak. O uyar�
 Bir kere indirmen yeterli. Yeni sürüm çıkınca program kendisi indiriyor, sen kapatınca da kuruyor. İstemezsen Ayarlar'dan kapatabilirsin. Bunun dışında internete bağlanmıyor, hesap da istemiyor.
 
 glTF, OBJ ve STL dosyalarını açıp kaydedebiliyor, yani yaptığın modeli oyun motoruna ya da 3D yazıcı programına götürebilirsin.
+
+![Bardak dersi: solda dersin adımı, ortada silindir](resimler/ders-tr.webp)
 
 Daha ilk sürüm, bir yerlerde saçmalayacaktır. Denk gelirsen [buraya yaz](../../issues). Programda Yardım > Hata Raporu Kaydet deyip çıkan dosyayı da eklersen nerede bozulduğunu bulmam kolaylaşır.
 
@@ -29,5 +31,7 @@ Windows will probably warn you about an "unknown publisher". Getting rid of that
 You only have to download it once. When there's a new version the program fetches it by itself and installs it after you close it. You can turn that off in the settings. Apart from that it never goes online, and there's no account to create.
 
 It opens and saves glTF, OBJ and STL, so you can take your model to a game engine or a 3D printing program.
+
+![The cup lesson: the step on the left, a cylinder in the middle](resimler/ders-en.webp)
 
 This is the very first version and something will break. When it does, [tell me here](../../issues). If you also attach the file you get from Help > Save Problem Report, I'll find the problem a lot faster.
