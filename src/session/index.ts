@@ -1,11 +1,16 @@
 import init, { fileFormats, Session } from '../../crates/core-wasm/pkg/polyfinch_core.js';
+import { createEffects } from './effects';
+import { createJobs } from './jobs';
+import { updated } from './listing';
+import type { ObjectUpdate } from './generated/ObjectUpdate';
+import { callCore, toCoreError } from './problems';
 import {
-  CoreError,
   type Change,
   type Command,
   type CoreSession,
   type EditBuffers,
   type EditInfo,
+  type EditUpdate,
   type FaceDirections,
   type FormatInfo,
   type HistoryInfo,
@@ -13,11 +18,13 @@ import {
   type ObjectInfo,
   type Recovery,
   type RenderBuffers,
+  type RenderPart,
   type SceneCounts,
   type SessionEvent,
   type SoftArea,
 } from './types';
 
+export { JobCancelled, type JobControl, type Jobs } from './jobs';
 export * from './types';
 
 /**
@@ -26,10 +33,8 @@ export * from './types';
  */
 type WasmSession = Session & { loadTestGrid?(segments: number): string };
 
-type ErrorReport = Pick<CoreError, 'code' | 'messageKey' | 'params'>;
-
 /** Loads the core (once per page) and opens a new document with the starting cube. */
-export async function createSession(): Promise<CoreSession> {
+export async function createSession(log?: (message: string) => void): Promise<CoreSession> {
   const { memory } = await init().catch((cause: unknown) => {
     throw toCoreError(cause, 'core.loadFailed');
   });
@@ -43,7 +48,7 @@ export async function createSession(): Promise<CoreSession> {
    * would more than double the time of every frame with a large mesh.
    */
   let counted: SceneCounts | undefined;
-  let listed: { revision: number; objects: readonly ObjectInfo[] } | undefined;
+  let listed: { revision: number; objects: readonly ObjectInfo[] } = { revision: -1, objects: [] };
 
   /** Every way to change the document ends here, so no listener can miss one. */
   function announce(json: string): Change | null {
@@ -56,7 +61,10 @@ export async function createSession(): Promise<CoreSession> {
     if (change.kind !== 'preview') counted = undefined;
     const event = { ...change, revision };
     listeners.forEach((listener) => listener(event));
+    effects.look();
   }
+  const jobs = createJobs(log);
+  const effects = createEffects(core, jobs, announce, log);
   const mustAnnounce = (json: string) => announce(json) as Change;
   const send = (method: 'execute' | 'preview' | 'adjustLast', command: Command) =>
     mustAnnounce(callCore(() => core[method](JSON.stringify(command))));
@@ -65,12 +73,16 @@ export async function createSession(): Promise<CoreSession> {
   const ask = <T>(call: () => string) => JSON.parse(callCore(call)) as T;
 
   const session: CoreSession = {
+    jobs,
+    isCalculating: () => effects.isCalculating(),
+    watchCalculating: (listener) => effects.watch(listener),
     get revision() {
       return revision;
     },
     objects() {
-      if (listed?.revision !== revision) {
-        listed = { revision, objects: ask<ObjectInfo[]>(() => core.objects()) };
+      if (listed.revision !== revision) {
+        const update = ask<ObjectUpdate>(() => core.objectUpdate());
+        listed = { revision, objects: updated(listed.objects, update) };
       }
       return listed.objects;
     },
@@ -123,6 +135,7 @@ export async function createSession(): Promise<CoreSession> {
         core.elementsInArea(JSON.stringify(view), JSON.stringify(area), JSON.stringify(kind)),
       ),
     placeFor: (shape, [x, y]) => ask(() => core.placeFor(JSON.stringify(shape), x, y)),
+    placeForText: (text, [x, y]) => ask(() => core.placeForText(JSON.stringify(text), x, y)),
     offsetForCopies: (objects) => ask(() => core.offsetForCopies(JSON.stringify(objects))),
     execute: (command) => send('execute', command),
     preview: (command) => send('preview', command),
@@ -142,6 +155,7 @@ export async function createSession(): Promise<CoreSession> {
     paste: () => announce(callCore(() => core.paste())),
     save: (thumbnail) => callCore(() => core.save(thumbnail)),
     saveCopy: (thumbnail) => callCore(() => core.saveCopy(thumbnail)),
+    snapshot: () => callCore(() => core.snapshot()),
     markSaved: () => {
       callCore(() => {
         core.markSaved();
@@ -156,6 +170,7 @@ export async function createSession(): Promise<CoreSession> {
     begin: () => mustAnnounce(callCore(() => core.beginNew())),
     open: (file) => mustAnnounce(callCore(() => core.open(file))),
     takeJournal: () => callCore(() => core.takeJournal()),
+    needsCopy: () => callCore(() => core.needsCopy()),
     recover(file, journal) {
       const recovery = ask<Recovery>(() => core.recover(file ?? undefined, journal));
       tell(recovery.change);
@@ -163,9 +178,9 @@ export async function createSession(): Promise<CoreSession> {
     },
     thumbnailOf: (file) => callCore(() => Session.thumbnailOf(file)) ?? null,
     formats: () => ask<FormatInfo[]>(fileFormats),
-    importFile(file, options) {
-      type Result = ReturnType<CoreSession['importFile']>;
-      const result = ask<Result>(() => core.importFile(file, JSON.stringify(options)));
+    addParcel(parcel) {
+      type Result = ReturnType<CoreSession['addParcel']>;
+      const result = ask<Result>(() => core.addParcel(parcel));
       tell(result.change);
       return result;
     },
@@ -183,7 +198,6 @@ export async function createSession(): Promise<CoreSession> {
       mustAnnounce(callCore(() => core.addImage(file, JSON.stringify(image)))),
     images: () => ask<ImageInfo[]>(() => core.images()),
     imageBytes: (id) => callCore(() => core.imageBytes(id)) as Uint8Array<ArrayBuffer>,
-    exportFile: (options) => callCore(() => core.exportFile(JSON.stringify(options))),
     exportMeasures: (objects) => ask(() => core.exportMeasures(JSON.stringify(objects))),
     withRenderBuffers(meshId, read) {
       callCore(() => core.prepareRender(meshId));
@@ -193,6 +207,16 @@ export async function createSession(): Promise<CoreSession> {
     withEditBuffers(read) {
       const places = ask<EditPlaces>(() => core.prepareEdit());
       return read(viewEditBuffers(places, memory));
+    },
+    withMeshDrawing(meshId, isKnown, read) {
+      const places = ask<RenderPartPlaces | null>(() => core.prepareMeshDrawing(meshId, isKnown));
+      if (places) read.part(viewRenderPart(places, memory));
+      else read.whole(viewRenderBuffers(core, memory));
+    },
+    withEditDrawing(isKnown, read) {
+      const drawing = ask<EditDrawing>(() => core.prepareEditDrawing(isKnown));
+      if ('part' in drawing) read.part(viewEditUpdate(drawing.part, memory));
+      else read.whole(viewEditBuffers(drawing.whole, memory));
     },
     withSoftArea(soft, read) {
       const places = ask<SoftPlaces>(() => core.prepareSoft(JSON.stringify(soft)));
@@ -219,6 +243,8 @@ export async function createSession(): Promise<CoreSession> {
 
 /** Pointer and length of every array. */
 type EditPlaces = Record<keyof EditBuffers, [number, number]>;
+type RenderPartPlaces = Record<keyof RenderPart, [number, number]>;
+type EditDrawing = { whole: EditPlaces } | { part: Record<keyof EditUpdate, [number, number]> };
 type SoftPlaces = Record<keyof SoftArea, [number, number]>;
 type DirectionPlaces = Record<keyof FaceDirections, [number, number]>;
 
@@ -249,6 +275,26 @@ function viewEditBuffers(places: EditPlaces, { buffer }: WebAssembly.Memory): Ed
   };
 }
 
+function viewRenderPart(places: RenderPartPlaces, { buffer }: WebAssembly.Memory): RenderPart {
+  return {
+    runs: new Uint32Array(buffer, ...places.runs),
+    positions: new Float32Array(buffer, ...places.positions),
+    normals: new Float32Array(buffer, ...places.normals),
+    indices: new Uint32Array(buffer, ...places.indices),
+  };
+}
+
+function viewEditUpdate(
+  places: Record<keyof EditUpdate, [number, number]>,
+  { buffer }: WebAssembly.Memory,
+): EditUpdate {
+  return {
+    runs: new Uint32Array(buffer, ...places.runs),
+    points: new Float32Array(buffer, ...places.points),
+    markedTriangles: new Uint32Array(buffer, ...places.markedTriangles),
+  };
+}
+
 function viewSoftArea(places: SoftPlaces, { buffer }: WebAssembly.Memory): SoftArea {
   return {
     weights: new Float32Array(buffer, ...places.weights),
@@ -261,24 +307,4 @@ function viewFaceDirections(places: DirectionPlaces, memory: WebAssembly.Memory)
     middles: new Float32Array(memory.buffer, ...places.middles),
     areas: new Float32Array(memory.buffer, ...places.areas),
   };
-}
-
-function callCore<T>(call: () => T): T {
-  try {
-    return call();
-  } catch (thrown) {
-    throw toCoreError(thrown, 'core.crashed');
-  }
-}
-
-/** Anything but an error report means that the core did not load or that it panicked. */
-function toCoreError(thrown: unknown, fallbackCode: string): CoreError {
-  if (isErrorReport(thrown)) return new CoreError(thrown.code, thrown.messageKey, thrown.params);
-  const error = new CoreError(fallbackCode, `error.${fallbackCode}`);
-  error.cause = thrown;
-  return error;
-}
-
-function isErrorReport(value: unknown): value is ErrorReport {
-  return typeof value === 'object' && value !== null && 'code' in value && 'messageKey' in value;
 }

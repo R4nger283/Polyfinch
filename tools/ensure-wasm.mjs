@@ -40,6 +40,6 @@ if (!reason) process.exit(0);
 
 console.log(`${reason}; building it…`);
 // A single command string: npm is a .cmd file on Windows and needs the shell.
-const { status } = spawnSync('npm run wasm:dev', { cwd: root, stdio: 'inherit', shell: true });
-if (status !== 0) console.error('The WASM core could not be built. Details: npm run wasm:dev');
+const { status } = spawnSync('npm run wasm:quick', { cwd: root, stdio: 'inherit', shell: true });
+if (status !== 0) console.error('The WASM core could not be built. Details: npm run wasm:quick');
 process.exit(status ?? 1);

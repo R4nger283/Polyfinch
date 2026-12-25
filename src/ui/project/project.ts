@@ -1,5 +1,12 @@
-import type { CloseAnswer, FileFilter, FileRef, Platform, RecoveryEntry } from '../../platform';
-import type { CoreSession } from '../../session';
+import type {
+  CloseAnswer,
+  FileFilter,
+  FileRef,
+  OpenedFile,
+  Platform,
+  RecoveryEntry,
+} from '../../platform';
+import type { CoreSession, JobControl } from '../../session';
 import { createJournalKeeper, type OpenDocument } from './journalKeeper';
 
 export interface ProjectState extends OpenDocument {
@@ -20,6 +27,12 @@ export interface ProjectOptions {
   /** A small picture for the file; null when there is none. */
   picture(): Promise<Uint8Array | null>;
   askUnsaved(name: string): Promise<UnsavedAnswer>;
+  /** Carries out work that may take a while, and shows that. */
+  working<T>(
+    kind: 'opening' | 'saving',
+    name: string,
+    work: (control: JobControl) => Promise<T>,
+  ): Promise<T>;
   onState(state: ProjectState): void;
   onSaved(name: string): void;
   onProblem(error: unknown): void;
@@ -115,7 +128,10 @@ export function createProject(options: ProjectOptions): Project {
     return answer === 'save' ? save(current.file) : answer === 'discard';
   }
 
-  function load(bytes: Uint8Array, file: FileRef) {
+  async function load({ bytes: packed, file }: OpenedFile) {
+    const bytes = await options.working('opening', file.name, (control) =>
+      session.jobs.loosen(packed, control),
+    );
     replace(() => {
       session.open(bytes);
       // Saving must not write into a backup, so the document has no file until "save as".
@@ -126,6 +142,15 @@ export function createProject(options: ProjectOptions): Project {
     enter(document, isOwnFile ? null : bytes);
     if (current.file) remember(file);
   }
+
+  /** Large is better than not at all. */
+  const compressed = (file: FileRef, bytes: Uint8Array) =>
+    options
+      .working('saving', file.name, (control) => session.jobs.tighten(bytes, control))
+      .catch((error: unknown) => {
+        platform.log('warn', `The file could not be compressed: ${String(error)}`);
+        return bytes;
+      });
 
   /** The list is a convenience; trouble with it must not look like trouble with the file. */
   function remember(file: FileRef) {
@@ -143,7 +168,9 @@ export function createProject(options: ProjectOptions): Project {
     const document = { name: documentName(file.name), file };
     // A picture must never be the reason why somebody cannot save.
     const thumbnail = await options.picture().catch(() => null);
-    await keeper.save(document, thumbnail, (bytes) => platform.saveFile(file, bytes));
+    await keeper.save(document, thumbnail, async (bytes) => {
+      await platform.saveFile(file, await compressed(file, bytes));
+    });
     current = document;
     tellState();
     remember(file);
@@ -183,19 +210,18 @@ export function createProject(options: ProjectOptions): Project {
         // Asked first: choosing a file and then losing it to a "cancel" would be annoying.
         if (!(await mayLeave())) return;
         const opened = await platform.openFile(options.texts().filters);
-        if (opened) load(opened.bytes, opened.file);
+        if (opened) await load(opened);
       }, undefined),
     openFile: (file) =>
       run(async () => {
-        if (!(await mayLeave())) return;
-        load((await platform.readFile(file)).bytes, file);
+        if (await mayLeave()) await load(await platform.readFile(file));
       }, undefined),
     async openFromOutside(file) {
       while (running) await running;
       // The window is in front now, and that is all there is to do.
       if (current.file?.id === file.id) return;
       await run(async () => {
-        if (await mayLeave()) load((await platform.readFile(file)).bytes, file);
+        if (await mayLeave()) await load(await platform.readFile(file));
       }, undefined);
     },
     save: () => run(() => save(current.file), false),

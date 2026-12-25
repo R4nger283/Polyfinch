@@ -1,4 +1,5 @@
 /** Contract between the Rust core (through WASM) and everything that shows it. */
+import type { Jobs } from './jobs';
 import type { Axes } from './generated/Axes';
 import type { Change } from './generated/Change';
 import type { Command } from './generated/Command';
@@ -32,6 +33,7 @@ import type { SceneCounts } from './generated/SceneCounts';
 import type { ScreenArea } from './generated/ScreenArea';
 import type { ScreenView } from './generated/ScreenView';
 import type { Shape } from './generated/Shape';
+import type { Text } from './generated/Text';
 import type { Sight } from './generated/Sight';
 import type { SlideRail } from './generated/SlideRail';
 import type { SnapRest } from './generated/SnapRest';
@@ -40,7 +42,7 @@ import type { Soft } from './generated/Soft';
 
 // Generated from the Rust types by `cargo test -p polyfinch-core`; never write them by hand.
 export type { Change, Command, HistoryInfo, MeshId, ObjectId, ObjectInfo, Ray, RayHit };
-export type { GroupId, GroupInfo, HistorySteps, Recovery, Shape };
+export type { GroupId, GroupInfo, HistorySteps, Recovery, Shape, Text };
 export type { ExportMeasures, ExportOptions, FormatInfo, ImportOptions, ImportWarning };
 export type { CutHit, EditInfo, ElementHit, ElementKind, Elements, Sight, SlideRail };
 export type { PointRails };
@@ -62,7 +64,10 @@ export type { SelectHow } from './generated/SelectHow';
 export type { Unit } from './generated/Unit';
 export type { UpAxis } from './generated/UpAxis';
 export type { ChangeKind } from './generated/ChangeKind';
+export type { Modifier } from './generated/Modifier';
+export type { ModifierInfo } from './generated/ModifierInfo';
 export type { ObjectName } from './generated/ObjectName';
+export type { StackedModifier } from './generated/StackedModifier';
 export type { Transform } from './generated/Transform';
 
 /** An object or a group; they are numbered together, so an id never means both. */
@@ -83,6 +88,35 @@ export interface RenderBuffers {
   indices: Uint32Array;
   /** Face index of every triangle. */
   triangleFaces: Uint32Array;
+}
+
+/** Views like `RenderBuffers`: what to overwrite in them after points have moved. */
+export interface RenderPart {
+  /**
+   * Four numbers for each run of faces: its first vertex, how many vertices it has, its first
+   * place among the indices, and how many indices it has.
+   */
+  runs: Uint32Array;
+  /** Of all runs, one after the other; so are the others. */
+  positions: Float32Array;
+  normals: Float32Array;
+  indices: Uint32Array;
+}
+
+/** Views like `RenderBuffers`: the same for `EditBuffers`. */
+export interface EditUpdate {
+  /** Two numbers for each run of points that have moved: the first one, and how many. */
+  runs: Uint32Array;
+  /** All points, as they are now. */
+  points: Float32Array;
+  /** All of them, as many as before. */
+  markedTriangles: Uint32Array;
+}
+
+export interface DrawingReaders<Whole, Part> {
+  whole(buffers: Whole): void;
+  /** Only what is different from the last time. */
+  part(part: Part): void;
 }
 
 /** Views like `RenderBuffers`, for the object that is being edited. All indices count points. */
@@ -193,6 +227,7 @@ export interface CoreSession {
   elementsInArea(view: ScreenView, area: ScreenArea, kind: ElementKind): Elements;
   /** A free place on the ground for a new shape, close to `near` (x, y). */
   placeFor(shape: Shape, near: readonly [number, number]): [number, number, number];
+  placeForText(text: Text, near: readonly [number, number]): [number, number, number];
   /** How far to move copies of these objects so that they stand beside everything else. */
   offsetForCopies(objects: readonly ObjectId[]): [number, number, number];
 
@@ -212,13 +247,26 @@ export interface CoreSession {
   undo(): boolean;
   redo(): boolean;
 
+  /** Work that would hold up the window. */
+  readonly jobs: Jobs;
   /**
-   * The bytes of the user's file; `thumbnail` is a PNG. In this order a crash never loses
-   * anything: `save`, add `takeJournal` to the journal, write the file, `markSaved`.
+   * Whether an object may still show an older result of its effects, because the new one takes a
+   * while. It comes by itself, with an event of the kind `results`. Commands do not have to wait.
+   */
+  isCalculating(): boolean;
+  /** Called when a calculation begins and when all are done; answers with a way to stop. */
+  watchCalculating(listener: () => void): () => void;
+
+  /**
+   * The bytes of the user's file; `thumbnail` is a PNG. They are not compressed yet, which is for
+   * `jobs.tighten`. In this order a crash never loses anything: `save`, add `takeJournal` to the
+   * journal, write the file, `markSaved`.
    */
   save(thumbnail?: Uint8Array): Uint8Array;
   /** Like `save`, for automatic copies: the document does not count as saved. */
   saveCopy(thumbnail?: Uint8Array): Uint8Array;
+  /** The document for `jobs.convertFile`; leaves no trace. */
+  snapshot(): Uint8Array;
   /** What the last `save` returned is on the disk now. */
   markSaved(): void;
   /** The document is in no file of the user, for example because it came from a copy. */
@@ -231,6 +279,8 @@ export interface CoreSession {
   open(file: Uint8Array): Change;
   /** Text for the end of the journal; empty when nothing has happened since the last call. */
   takeJournal(): string;
+  /** Something was too large for the journal; `saveCopy` makes up for it. */
+  needsCopy(): boolean;
   /** After a crash: the last saved file, or null without one, and what the journal adds to it. */
   recover(file: Uint8Array | null, journal: string): Recovery;
   /** The PNG inside a file, without opening it. */
@@ -238,11 +288,8 @@ export interface CoreSession {
 
   /** The kinds of files that other programs share, in the order in which to offer them. */
   formats(): FormatInfo[];
-  /** Adds what is in a file as one step and selects it. */
-  importFile(
-    file: Uint8Array,
-    options: ImportOptions,
-  ): { change: Change; warnings: ImportWarning[] };
+  /** Adds what `jobs.readFile` has found as one step and selects it. */
+  addParcel(parcel: Uint8Array): { change: Change; warnings: ImportWarning[] };
   /** The largest picture file that `addImage` takes, in bytes. */
   largestImage(): number;
   /** Throws what `addImage` would throw about a file of so many bytes, before it is read. */
@@ -258,7 +305,6 @@ export interface CoreSession {
   images(): ImageInfo[];
   /** A copy of the file, unchanged. */
   imageBytes(id: ImageId): Uint8Array<ArrayBuffer>;
-  exportFile(options: ExportOptions): Uint8Array;
   /** The real size of what would be exported; null means everything visible. */
   exportMeasures(objects: readonly ObjectId[] | null): ExportMeasures;
 
@@ -276,6 +322,18 @@ export interface CoreSession {
   withRenderBuffers<T>(meshId: MeshId, read: (buffers: RenderBuffers) => T): T;
   /** Throws while no object is being edited. */
   withEditBuffers<T>(read: (buffers: EditBuffers) => T): T;
+  /**
+   * For the 3D view only, because the core remembers what it has read. With `isKnown` it still has
+   * what it got for this mesh the last time: then it gets only a part if nothing but points has
+   * moved since. If a reader throws, the view has to ask for everything the next time.
+   */
+  withMeshDrawing(
+    meshId: MeshId,
+    isKnown: boolean,
+    read: DrawingReaders<RenderBuffers, RenderPart>,
+  ): void;
+  /** The same for what is drawn on the object that is being edited. */
+  withEditDrawing(isKnown: boolean, read: DrawingReaders<EditBuffers, EditUpdate>): void;
   withSoftArea<T>(soft: Soft, read: (area: SoftArea) => T): T;
   withFaceDirections<T>(meshId: MeshId, read: (directions: FaceDirections) => T): T;
   subscribe(listener: (event: SessionEvent) => void): () => void;

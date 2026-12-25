@@ -222,7 +222,7 @@ impl Document {
                 let object = self.object(id)?;
                 if object.visible {
                     let space = LocalSpace::of(object);
-                    let points = self.evaluated(object)?.mesh.points().iter();
+                    let points = self.evaluated(id)?.mesh.points().iter();
                     places.extend(
                         points.map(|point| space.point_out(DVec3::from(point.map(f64::from)))),
                     );
@@ -267,17 +267,19 @@ impl Document {
             None => self.moving(),
         };
         let mut fixed = vec![];
-        for (id, object) in self.visible_objects() {
+        for (id, object) in self.seen_objects() {
             if moving.contains(&id) || object.image.is_some() {
                 continue;
             }
-            let mesh = self.evaluated(object)?.mesh;
+            let mut mesh = self.evaluated(id)?.mesh;
             let (dragged, marked) = match &edited {
                 // Linked copies change together.
                 Some((edited, dragged, moving)) if *edited == object.mesh => {
                     if rest == SnapRest::ComesAlong {
                         continue;
                     }
+                    // The marks are those of the source, not of what effects make of it.
+                    mesh = self.mesh(object.mesh)?;
                     (Some(Arc::clone(dragged)), moving.clone())
                 }
                 _ => (None, vec![]),
@@ -312,8 +314,10 @@ fn points_of(elements: &Elements, mesh: &MeshData) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::arrange::Axis;
     use crate::command::Command;
-    use crate::edit::{ElementKind, ExtrudeWay, SelectHow};
+    use crate::edit::{AxisSide, ElementKind, ExtrudeWay, SelectHow};
+    use crate::modifiers::Modifier;
     use crate::session::Session;
     use crate::shapes::{Shape, cube, plane_grid};
     use crate::transform::Transform;
@@ -357,6 +361,35 @@ mod tests {
         assert_eq!(find(&document, at(3.0, 0.5), SnapTo::Corner), None);
         // Its own corners do not.
         assert_eq!(find(&document, at(0.5, 1.0), SnapTo::Corner), None);
+    }
+
+    #[test]
+    fn effects_do_not_mix_up_what_is_dragged_while_editing() {
+        let (document, ids) = two_cubes();
+        let mut session = Session::new(document);
+        // Cut in half and mirrored it has other points, with other numbers.
+        let modifier = Modifier::Mirror {
+            axis: Axis::X,
+            keep: AxisSide::Negative,
+            offset: 0.0,
+        };
+        let objects = vec![ids[0]];
+        let (object, kind) = (ids[0], ElementKind::Points);
+        let (elements, how) = (Elements::Points(vec![4, 5, 6, 7]), SelectHow::Replace);
+        for command in [
+            Command::AddModifier { objects, modifier },
+            Command::StartEditing { object, kind },
+            Command::SelectElements { elements, how },
+        ] {
+            session.execute(command).unwrap();
+        }
+        let find = |x, z| find(session.document(), at(x, z), SnapTo::Corner);
+        for x in [-0.5, 0.5] {
+            assert_eq!(find(x, 1.0), None);
+            assert_eq!(find(x, 0.0), Some([x, -0.5, 0.0]));
+        }
+        // What the others show attracts, effects included.
+        assert_eq!(find(2.5, 1.0), Some([2.5, -0.5, 1.0]));
     }
 
     #[test]

@@ -1,5 +1,25 @@
-import { Box, ChevronDown, Eye, EyeOff, Folder, Image, Link2, Lock } from 'lucide-react';
-import { memo, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import {
+  Box,
+  ChevronDown,
+  CircleDashed,
+  Eye,
+  EyeOff,
+  Folder,
+  Image,
+  Link2,
+  Lock,
+  SquareDashed,
+} from 'lucide-react';
+import {
+  memo,
+  useEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Command, CoreSession, GroupId, ObjectId, ObjectInfo, SceneId } from '../../session';
 import { TextField } from '../components/ValueField';
@@ -10,7 +30,9 @@ import { attempt } from '../tools/runTool';
 import { ToolButton } from '../tools/ToolButton';
 import { useEditing } from '../tools/useEditing';
 import { objectName } from './objectName';
+import { ALWAYS_ALL, countRows, findRow, numberRows, rowsNeeded, slotsOf, type Row } from './rows';
 import { filterTree, type GroupNode, type SceneNode } from './tree';
+import { useSeenRows } from './useSeenRows';
 
 interface SceneListProps {
   session: CoreSession;
@@ -32,8 +54,6 @@ export function SceneList({ session, context, objects, tree }: SceneListProps) {
   const [state, setState] = useState<State>('all');
   const [closed, setClosed] = useState<ReadonlySet<GroupId>>(new Set());
 
-  const list = useSelectionInView(objects);
-
   const isFiltered = level === 'advanced' && (text.trim() !== '' || state !== 'all');
   const hasName = (node: SceneNode) => {
     const { id, name } = node.kind === 'object' ? node.object : node.group;
@@ -54,34 +74,57 @@ export function SceneList({ session, context, objects, tree }: SceneListProps) {
     const name = id === null ? undefined : namesById.get(id);
     return name && objectName(t, name);
   };
-  const rows = (nodes: readonly SceneNode[]): ReactNode =>
-    nodes.map((node) =>
-      node.kind === 'object' ? (
+  // What was searched for must not stay hidden in a closed group.
+  const isOpen = (node: GroupNode) =>
+    isFiltered || holds(node, renaming) || !closed.has(node.group.id);
+  const rows = numberRows(shown, isOpen);
+  const total = countRows(rows);
+  const list = useRef<HTMLUListElement>(null);
+  const seen = useSeenRows(list, total);
+  const fresh = useNewlySelected(list, objects, rows);
+  const [focused, setFocused] = useState<SceneId | null>(null);
+  const indexOf = (id: SceneId | null) =>
+    id === null ? [] : (findRow(rows, (node) => idOf(node) === id)?.index ?? []);
+  // Tab goes on to the neighbours of what has the focus, wherever the wheel has gone since.
+  const besideFocus = [indexOf(focused)].flat().flatMap((index) => [index - 1, index, index + 1]);
+  const isNeeded = rowsNeeded(
+    total,
+    seen,
+    [...besideFocus, indexOf(renaming), indexOf(fresh)].flat(),
+  );
+
+  const show = (level: readonly Row[]): ReactNode =>
+    slotsOf(level, isNeeded).map((slot) => {
+      if ('room' in slot) return <Room key={`room ${String(slot.before)}`} rows={slot.room} />;
+      const { node, children } = slot.row;
+      // Whoever cannot see the list hears how long it really is.
+      const place = total > ALWAYS_ALL ? { place: slot.place + 1, places: level.length } : {};
+      return node.kind === 'object' ? (
         <ObjectRow
           key={node.object.id}
+          {...place}
           session={session}
           id={node.object.id}
           name={objectName(t, node.object.name)}
           visible={node.object.visible}
           selected={node.object.selected}
           leader={nameOf(node.object.follows)}
-          isPicture={node.object.image !== undefined}
+          kind={kindOf(node.object)}
           isLocked={node.object.image?.look.locked ?? false}
         />
       ) : (
         <GroupRow
           key={node.group.id}
-          {...{ session, node }}
-          // What was searched for must not stay hidden in a closed group.
-          isOpen={isFiltered || holds(node, renaming) || !closed.has(node.group.id)}
+          {...{ session, node, ...place }}
+          isOpen={isOpen(node)}
           onToggle={() => {
             toggle(node.group.id);
           }}
         >
-          {rows(node.children)}
+          {show(children)}
         </GroupRow>
-      ),
-    );
+      );
+    });
 
   return (
     <>
@@ -124,8 +167,17 @@ export function SceneList({ session, context, objects, tree }: SceneListProps) {
         </div>
       )}
       {shown.length === 0 && <p className="text-soft">{t('panel.scene.nothingFound')}</p>}
-      <ul ref={list} className="-mx-1 flex max-h-[22vh] flex-col gap-0.5 overflow-y-auto">
-        {rows(shown)}
+      <ul
+        ref={list}
+        onFocus={(event) => {
+          setFocused(rowOf(event.target));
+        }}
+        onBlur={(event: FocusEvent) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setFocused(null);
+        }}
+        className="-mx-1 flex max-h-[22vh] flex-col gap-0.5 overflow-y-auto"
+      >
+        {show(rows)}
       </ul>
       <div className="-mx-1 mt-1 flex flex-wrap border-t border-line pt-1">
         {visibleTools(tools, level, isEditing)
@@ -144,18 +196,64 @@ export function SceneList({ session, context, objects, tree }: SceneListProps) {
   );
 }
 
-/** Something selected in the 3D view, or just added, may be further down in a long list. */
-function useSelectionInView(objects: readonly ObjectInfo[]) {
-  const list = useRef<HTMLUListElement>(null);
-  const before = useRef(new Set<string | undefined>());
+const idOf = (node: SceneNode): SceneId =>
+  node.kind === 'object' ? node.object.id : node.group.id;
+
+/** The object or group in whose row the element is. */
+function rowOf(element: Element): SceneId | null {
+  const id = element.closest<HTMLElement>('[data-row]')?.dataset['row'];
+  return id === undefined ? null : Number(id);
+}
+
+/**
+ * As high as so many rows, which nobody sees at the moment. With less motion every change is a
+ * transition, though a short one (theme.css): the list would be too short for a moment, and jump.
+ */
+function Room({ rows }: { rows: number }) {
+  const height = `calc(${String(rows)} * 2.125rem - 0.125rem)`;
+  const className = 'shrink-0 transition-none';
+  return <li aria-hidden role="presentation" className={className} style={{ height }} />;
+}
+
+/** What is selected of a group: all that can be seen of it, only a part, or nothing. */
+function isPressed({ members }: GroupNode): boolean | 'mixed' {
+  const seen = members.filter((member) => member.visible);
+  const chosen = members.filter((member) => member.selected).length;
+  return chosen > 0 && (chosen === seen.length || 'mixed');
+}
+
+/**
+ * Something selected in the 3D view, or just added, may be further down in a long list: then it is
+ * brought into view. Says which row that is, because it must be there for that.
+ */
+function useNewlySelected(
+  list: RefObject<HTMLUListElement | null>,
+  objects: readonly ObjectInfo[],
+  rows: readonly Row[],
+): SceneId | null {
+  const selected = useRef<SceneId[]>([]);
+  const before = useRef(new Set<SceneId>());
+  const [fresh, setFresh] = useState<{ id: SceneId } | null>(null);
   useEffect(() => {
-    const rows = [...(list.current?.querySelectorAll<HTMLElement>('[aria-pressed="true"]') ?? [])];
-    const idOf = (row: HTMLElement) => row.dataset['tutorialId'];
+    const collect = (level: readonly Row[]): SceneId[] =>
+      level.flatMap(({ node, children }) => {
+        const own = node.kind === 'object' ? node.object.selected : isPressed(node) === true;
+        return [...(own ? [idOf(node)] : []), ...collect(children)];
+      });
+    selected.current = collect(rows);
+  });
+  useEffect(() => {
     // The first of the new ones: of a whole group that is the group itself.
-    rows.find((row) => !before.current.has(idOf(row)))?.scrollIntoView({ block: 'nearest' });
-    before.current = new Set(rows.map(idOf));
+    const id = selected.current.find((id) => !before.current.has(id));
+    before.current = new Set(selected.current);
+    if (id !== undefined) setFresh({ id });
   }, [objects]);
-  return list;
+  useEffect(() => {
+    if (!fresh) return;
+    const row = list.current?.querySelector(`[data-row="${String(fresh.id)}"] [aria-pressed]`);
+    row?.scrollIntoView({ block: 'nearest' });
+  }, [list, fresh]);
+  return fresh?.id ?? null;
 }
 
 /** Whether the object or group with this id is somewhere in the group. */
@@ -182,6 +280,16 @@ function select(
   });
 }
 
+/** `partner`: at work in an effect of another object. */
+const looks = { shape: Box, picture: Image, hole: CircleDashed, partner: SquareDashed } as const;
+type Kind = keyof typeof looks;
+
+function kindOf({ image, hole, role }: ObjectInfo): Kind {
+  if (image) return 'picture';
+  if (hole) return 'hole';
+  return role === 'tool' ? 'partner' : 'shape';
+}
+
 interface ObjectRowProps {
   session: CoreSession;
   id: ObjectId;
@@ -190,9 +298,12 @@ interface ObjectRowProps {
   selected: boolean;
   /** Name of the object that it is attached to. */
   leader: string | undefined;
-  isPicture: boolean;
+  kind: Kind;
   /** Only a picture can be. */
   isLocked: boolean;
+  /** Which one it is of how many, if not all of them are elements of the page. */
+  place?: number;
+  places?: number;
 }
 
 /**
@@ -200,13 +311,21 @@ interface ObjectRowProps {
  * gets only what it shows, never the whole `ObjectInfo` or the list: those are new every time.
  */
 const ObjectRow = memo(function ObjectRow(props: ObjectRowProps) {
-  const { session, id, name, visible, selected, leader, isPicture, isLocked } = props;
+  const { session, id, name, visible, selected, leader, kind, isLocked } = props;
   const { t } = useTranslation();
   const attached = leader === undefined ? '' : t('object.attachedTo', { name: leader });
-  const Icon = isPicture ? Image : Box;
+  const Icon = looks[kind];
+  const isTool = kind === 'hole' || kind === 'partner';
+  // What it looks like in the 3D view needs a word here.
+  const role = isTool ? { role: 'img', 'aria-label': t(`object.is.${kind}`) } : {};
 
   return (
-    <li className="flex items-center gap-0.5">
+    <li
+      data-row={id}
+      aria-posinset={props.place}
+      aria-setsize={props.places}
+      className="flex items-center gap-0.5"
+    >
       <NameButton
         {...{ session, id, name, visible }}
         pressed={selected}
@@ -215,7 +334,15 @@ const ObjectRow = memo(function ObjectRow(props: ObjectRowProps) {
         onSelect={(event) => {
           select(session, [id], event);
         }}
-        icon={<Icon size={16} aria-hidden className="shrink-0 text-soft" />}
+        icon={
+          <span
+            {...role}
+            title={isTool ? t(`object.is.${kind}`) : undefined}
+            className="shrink-0 text-soft"
+          >
+            <Icon size={16} aria-hidden />
+          </span>
+        }
       >
         {isLocked && (
           <span
@@ -243,19 +370,21 @@ interface GroupRowProps {
   node: GroupNode;
   isOpen: boolean;
   onToggle: () => void;
+  place?: number;
+  places?: number;
   children: ReactNode;
 }
 
-function GroupRow({ session, node, isOpen, onToggle, children }: GroupRowProps) {
+function GroupRow(props: GroupRowProps) {
+  const { session, node, isOpen, onToggle, children } = props;
   const { t } = useTranslation();
   const { group, members } = node;
   const { id } = group;
   const name = objectName(t, group.name);
   const seen = members.filter((member) => member.visible);
-  const chosen = members.filter((member) => member.selected).length;
   const touched = seen.map((member) => member.id);
   return (
-    <li>
+    <li data-row={id} aria-posinset={props.place} aria-setsize={props.places}>
       <div className="flex items-center gap-0.5">
         <button
           type="button"
@@ -274,7 +403,7 @@ function GroupRow({ session, node, isOpen, onToggle, children }: GroupRowProps) 
         <NameButton
           {...{ session, id, name }}
           visible={seen.length > 0}
-          pressed={chosen > 0 && (chosen === seen.length || 'mixed')}
+          pressed={isPressed(node)}
           tutorialId={`scene.group.${String(id)}`}
           renameCommand={(text) => ({ name: 'group.rename', params: { group: id, text } })}
           onSelect={(event) => {

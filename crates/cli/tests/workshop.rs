@@ -172,6 +172,87 @@ fn answers_have_real_measures_and_find_what_floats() {
 }
 
 #[test]
+fn effects_are_told_and_measured() {
+    let mut bench = Bench::new("effects");
+    let mirror = json!({ "kind": "mirror", "axis": "x", "offset": 1.0 });
+    let answer = bench.run(json!([
+        cube("Ear", [0.0; 3]),
+        { "name": "modifier.add", "params": { "objects": ["Ear"], "modifier": mirror } },
+    ]));
+    let ear = &answer["added"][0];
+    assert_eq!(ear["size"], json!([3.0, 1.0, 1.0]));
+    assert_eq!(ear["effects"][0]["modifier"]["offset"], json!(1.0));
+    assert_eq!(ear["effects"][0]["enabled"], json!(true));
+    let answer = bench.run(json!([
+        { "name": "modifier.setEnabled", "params": { "objects": ["Ear"], "index": 0, "enabled": false } },
+    ]));
+    assert_eq!(answer["changed"][0]["size"], json!([1.0, 1.0, 1.0]));
+
+    let there_is_none = json!({ "objects": ["Ear"], "index": 1 });
+    let steps = json!({ "steps": [{ "name": "modifier.remove", "params": there_is_none }] });
+    let problem = bench.refused("run", steps);
+    assert!(
+        format!("{problem:?}").contains("modifier.notFound"),
+        "{problem:?}"
+    );
+}
+
+#[test]
+fn holes_and_partners_go_by_name_and_are_told() {
+    let mut bench = Bench::new("holes");
+    let with = json!({ "kind": "combine", "with": "Knob", "how": "join" });
+    bench.run(json!([
+        cube("Box", [0.0; 3]),
+        cube("Slot", [0.5, 0.0, 0.0]),
+        cube("Knob", [-0.5, 0.0, 0.5]),
+        { "name": "object.setHole", "params": { "objects": ["Slot"], "hole": true } },
+        { "name": "modifier.add", "params": { "objects": ["Box"], "modifier": with } },
+    ]));
+    let scene = bench.done("scene", json!({}));
+    let of = |scene: &Value, name: &str| {
+        let objects = scene["objects"].as_array().unwrap().iter();
+        let mut found = objects.filter(|object| object["name"] == name);
+        found.next().unwrap().clone()
+    };
+    assert_eq!(of(&scene, "Box")["effects"][0]["partner"], "Knob");
+    assert_eq!(of(&scene, "Box")["role"], Value::Null);
+    assert_eq!(of(&scene, "Box")["max"], json!([0.5, 0.5, 1.5]));
+    assert_eq!(of(&scene, "Slot")["role"], "hole");
+    assert_eq!(of(&scene, "Knob")["role"], "tool");
+
+    bench.run(json!([
+        { "name": "group.create", "params": { "objects": ["Box", "Slot"], "text": "Part" } },
+        { "name": "modifier.add", "params": { "objects": ["Slot"], "modifier": { "kind": "combine" } } },
+    ]));
+    let scene = bench.done("scene", json!({}));
+    // Half of the box is gone, and only what is left counts as the model.
+    assert_eq!(of(&scene, "Box")["max"], json!([0.0, 0.5, 1.5]));
+    assert_eq!(of(&scene, "Slot")["role"], "tool");
+    assert_eq!(of(&scene, "Slot")["problems"], json!(["noPartner"]));
+    assert_eq!(scene["scene"]["objects"], 1);
+    assert_eq!(scene["scene"]["max"], json!([0.0, 0.5, 1.5]));
+}
+
+#[test]
+fn a_name_plate_is_written_and_corrected() {
+    let mut bench = Bench::new("text");
+    let text = json!({ "words": "Ayse", "size": 0.01, "depth": 0.002 });
+    bench.run(json!([
+        cube("Plate", [0.0; 3]),
+        { "name": "object.setSize", "params": { "object": "Plate", "size": [0.08, 0.02, 0.003] } },
+        { "name": "text.add", "params": { "text": text, "position": [0.0, 0.0, 0.003] }, "as": "Name" },
+        { "name": "text.set", "params": { "object": "Name", "words": "Ay\u{15f}e" } },
+    ]));
+    let scene = bench.done("scene", json!({}));
+    let name = scene["objects"].as_array().unwrap().iter();
+    let mut name = name.filter(|object| object["name"] == "Name");
+    let name = name.next().unwrap();
+    assert_eq!(name["words"], "Ay\u{15f}e");
+    assert_eq!(name["size"][2], json!(0.002));
+    assert_eq!(scene["objects"][0]["words"], Value::Null);
+}
+
+#[test]
 fn files_go_out_and_come_back() {
     let mut bench = Bench::new("files");
     bench.run(json!([cube("Box", [0.0; 3])]));

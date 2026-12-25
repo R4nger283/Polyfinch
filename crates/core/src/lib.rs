@@ -11,9 +11,12 @@ mod catalog;
 mod clip;
 mod command;
 mod counts;
+mod cutting;
 mod directions;
 mod document;
+mod drawing;
 mod edit;
+mod errands;
 mod error;
 mod evaluate;
 #[cfg(any(test, feature = "catalog"))]
@@ -23,9 +26,11 @@ mod frames;
 mod image;
 pub mod io;
 mod journal;
+mod listing;
 mod magnet;
 mod mesh;
 mod mesh_json;
+mod modifiers;
 mod picking;
 mod placement;
 #[cfg(test)]
@@ -36,6 +41,9 @@ mod repeat;
 mod screen;
 mod session;
 pub mod shapes;
+mod sharing;
+mod table;
+mod text;
 mod transform;
 mod triangulate;
 
@@ -45,26 +53,32 @@ pub use catalog::{CommandExample, command_examples, command_schema};
 pub use clip::Clip;
 pub use command::{Command, ImportedObject};
 pub use counts::{Counter, Counts, SceneCounts};
+pub use cutting::Role;
 pub use directions::FaceDirections;
 pub use document::{
-    Difference, Document, GroupId, ImageId, MeshId, Object, ObjectId, ObjectInfo, ObjectName,
+    Difference, Document, GroupId, ImageId, MeshId, ModifierInfo, Object, ObjectId, ObjectInfo,
+    ObjectName,
 };
+pub use drawing::{Drawing, Drawn, EditUpdate, RenderPart};
 pub use edit::{
-    AxisSide, BisectKeep, CutHit, Edit, EditBuffers, EditInfo, EditPart, ElementHit, ElementKind,
-    Elements, ExtrudeWay, Falloff, KnifeHit, KnifeMemory, KnifePlace, MergeAt, OriginAt, PartName,
+    AxisSide, BisectKeep, Combining, CutHit, Edit, EditBuffers, EditInfo, EditPart, ElementHit,
+    ElementKind, Elements, ExtrudeWay, Falloff, KnifeHit, KnifePlace, MergeAt, OriginAt, PartName,
     PointRails, SelectBy, SelectHow, Sight, SlideRail, Soft, SoftArea,
 };
+pub use errands::Calculator;
 pub use error::{CoreError, ErrorParam, ErrorReport};
 pub use evaluate::Evaluated;
-pub use file::{FORMAT_VERSION, FileError, thumbnail};
+pub use file::{FORMAT_VERSION, FileError, Packing, repack, thumbnail};
 pub use frames::{Around, Axes};
 pub use image::{
     Card, Facing, Image, ImageBytes, ImageDepth, ImageError, ImageFormat, ImageInfo, ImageLook,
     NewImage,
 };
 pub use journal::{JOURNAL_VERSION, JournalError};
+pub use listing::{Listed, ObjectUpdate};
 pub use magnet::{SnapRest, SnapTo};
 pub use mesh::{Bounds, EdgeLook, Look, MeshData, MeshError};
+pub use modifiers::{Beside, End, Modifier, ModifierProblem, StackedModifier, WallSide};
 pub use picking::{Ray, RayHit};
 pub use relations::{Group, GroupInfo};
 pub use render::RenderBuffers;
@@ -72,4 +86,5 @@ pub use screen::{ScreenArea, ScreenView};
 pub use session::{
     Change, ChangeKind, HistoryInfo, HistoryLimits, HistorySteps, Recovery, Session,
 };
+pub use text::{Text, TextAlign};
 pub use transform::Transform;

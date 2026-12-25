@@ -2,6 +2,15 @@
   "app": {
     "loading": "Getting ready…"
   },
+  "job": {
+    "opening": "Opening: {{name}}",
+    "importing": "Importing: {{name}}",
+    "saving": "Saving: {{name}}",
+    "exporting": "Exporting: {{name}}",
+    "calculating": "Calculating the effect…",
+    "cancel": "Cancel",
+    "progress": "Progress"
+  },
   "notice": {
     "holdAndDrag": "Hold the button down and drag the mouse.",
     "settingsNotSaved": "Your settings could not be saved. This change may be lost when you close the app.",
@@ -20,6 +29,10 @@
     "pictureAdded": "Picture added: {{name}}. You can type its real width in the properties.",
     "exported": "Exported: {{name}}",
     "linksCut": "Linked copies are not linked any more: editing one no longer changes the other. Undo if you did not want that.",
+    "mirrorAdded": "Mirror added. Edit the object: what you do on one side happens on the other as well. You can move the mirror in Properties.",
+    "holeMade": "This is a hole now. Hold Shift and also select the object that is to get the hole, then press Group.",
+    "holeNeedsSolid": "There are only holes in this group. Also select the object that is to get the hole, and press Group again.",
+    "holeMisses": "The hole does not touch any object. Move it into the object: it is cut out by itself.",
     "onlyObjectAxes": "While editing, Resize works only along the object's own axes.",
     "copied_one": "{{count}} object copied. To paste it: Ctrl + V.",
     "copied_other": "{{count}} objects copied. To paste them: Ctrl + V.",
@@ -324,10 +337,20 @@
       "description": "Adds a sphere made of equal triangles (Ico Sphere).",
       "blender": "Ico Sphere"
     },
+    "addText": {
+      "name": "Text",
+      "description": "Adds words in thick letters to the scene. You type them in the Properties panel.",
+      "blender": "Text"
+    },
     "duplicate": {
       "name": "Duplicate",
       "description": "Puts a copy of the selected object next to it.",
       "blender": "Duplicate Objects"
+    },
+    "makeHole": {
+      "name": "Make Hole",
+      "description": "Turns the object into a hole. Select it together with another object and press Group to cut it out of that one. Press again to make it solid.",
+      "blender": "Boolean: Difference"
     },
     "duplicateLinked": {
       "name": "Linked Copy",
@@ -736,7 +759,7 @@
     },
     "join": {
       "name": "Join",
-      "description": "Makes one object out of the selected ones. Separate takes them apart again.",
+      "description": "Makes one object out of the selected ones. Holes among them are cut out for good. Separate takes them apart again.",
       "blender": "Join"
     },
     "originToBase": {
@@ -758,6 +781,76 @@
       "name": "Separate Shape",
       "description": "Gives the selected object a shape of its own. It no longer changes together with its linked copies.",
       "blender": "Make Single User"
+    },
+    "addEffect": {
+      "name": "Add Effect",
+      "description": "Puts a step on top of the object that you can change or remove at any time. The object itself stays as it is.",
+      "blender": "Add Modifier"
+    },
+    "mirrorEffect": {
+      "name": "Mirror Effect",
+      "description": "Keeps both sides of the object the same. An object that stands on one side gets its twin on the other.",
+      "blender": "Mirror"
+    },
+    "repeatEffect": {
+      "name": "Repeat in a Row",
+      "description": "Puts as many of the object side by side as you like: a fence, stairs, a shelf. Edit one of them and all of them change.",
+      "blender": "Array"
+    },
+    "repeatAroundEffect": {
+      "name": "Repeat in a Circle",
+      "description": "Puts the object around a centre: the legs of a table, the petals of a flower, spiral stairs. Edit one of them and all of them change.",
+      "blender": "Array, Circle"
+    },
+    "smoothSurfaceEffect": {
+      "name": "Smooth Surface",
+      "description": "Makes a rough shape with few faces round and soft, while you go on editing the rough one. Edges marked with Make Sharp stay sharp.",
+      "blender": "Subdivision Surface"
+    },
+    "thickenEffect": {
+      "name": "Add Thickness",
+      "description": "Gives thin surfaces a thickness: a flat face becomes a plate, and a box without a lid gets real walls. A closed shape becomes hollow. Stretching the object does not change the thickness.",
+      "blender": "Solidify"
+    },
+    "roundEdgesEffect": {
+      "name": "Round Edges Effect",
+      "description": "Rounds all sharp edges of the shape at once, and you can change the width later. For a few edges only, use the Round Edges tool in Edit mode.",
+      "blender": "Bevel"
+    },
+    "bendEffect": {
+      "name": "Bend",
+      "description": "Curves the object from one end to the other: a pipe elbow, a hook, an arch. It divides the surface by itself where needed.",
+      "blender": "Simple Deform, Bend"
+    },
+    "twistEffect": {
+      "name": "Twist",
+      "description": "Turns the object more and more from one end to the other, like a wrung towel: a twisted column, a rope, a drill bit.",
+      "blender": "Simple Deform, Twist"
+    },
+    "taperEffect": {
+      "name": "Taper",
+      "description": "Makes one end of the object narrower or wider: a pencil tip, a pyramid, a flower pot, a vase.",
+      "blender": "Simple Deform, Taper"
+    },
+    "simplifyEffect": {
+      "name": "Simplify",
+      "description": "Makes do with fewer faces and keeps the shape as well as it can. Makes scanned or very detailed models lighter. All faces become triangles.",
+      "blender": "Decimate"
+    },
+    "triangulateEffect": {
+      "name": "Split into Triangles Effect",
+      "description": "Turns all faces into triangles; the shape stays the same. Some game engines and printers only take triangles.",
+      "blender": "Triangulate"
+    },
+    "mergeNearEffect": {
+      "name": "Merge Close Points Effect",
+      "description": "Makes one point out of points that are very close to each other. Parts that only touch become one body.",
+      "blender": "Weld"
+    },
+    "combineEffect": {
+      "name": "Combine with Another Object",
+      "description": "Cuts the other object out of this one, joins them, or keeps only what they have in common. Move the other object, and the result follows.",
+      "blender": "Boolean"
     }
   },
   "command": {
@@ -783,11 +876,25 @@
       "attach": "Attaching",
       "detach": "Detaching",
       "join": "Joining",
+      "combine": "Combining shapes",
+      "setHole": "Making a hole",
       "setOrigin": "Moving the center point",
       "applyTransform": "Applying the transform",
       "makeUnique": "Making the shape independent",
       "setSmooth": "Surface look",
       "smoothByAngle": "Smooth by angle"
+    },
+    "text": {
+      "add": "Adding a text",
+      "set": "Changing the text"
+    },
+    "modifier": {
+      "add": "Adding an effect",
+      "set": "Effect settings",
+      "setEnabled": "Turning an effect on / off",
+      "move": "Order of effects",
+      "remove": "Removing an effect",
+      "makePermanent": "Making an effect permanent"
     },
     "selection": {
       "set": "Selecting"
@@ -1037,7 +1144,81 @@
     "sharedWith_other": "Shares its shape with {{count}} other objects. Editing one changes all of them.",
     "sharedSelected_one": "{{count}} of the selected objects shares its shape with others.",
     "sharedSelected_other": "{{count}} of the selected objects share their shape with others.",
-    "together": "Together"
+    "together": "Together",
+    "is": {
+      "hole": "Hole",
+      "partner": "Used in an effect of another object"
+    },
+    "role": {
+      "alone": "This object is a hole. Select it together with the object that is to get the hole, and press Group.",
+      "cuts": "This hole is cut out of the objects in its group. Move it, and the cut moves along. It is seen only while it alone is selected.",
+      "partner": "This object is used in an effect of another object, so it is seen only while it alone is selected.",
+      "amongOthers": "There is a hole among the selected objects. Press Group to cut it out of the others."
+    },
+    "uncut": {
+      "notClosed": "The hole could not be cut here: this object is open somewhere, so it has no clear inside. Close it with Close Holes in Edit mode, or add the effect Add Thickness.",
+      "partnerNotClosed": "The hole could not be cut here: the object that is the hole is open somewhere, so it has no clear inside. Close it with Close Holes in Edit mode.",
+      "nothingLeft": "The hole would leave nothing of this object, so it was not cut. Make the hole smaller or move it.",
+      "tooManyFaces": "The hole could not be cut here: the result would have too many faces. Give the hole or the object fewer of them.",
+      "tooFar": "The hole could not be cut here: the sizes of the two objects are too different.",
+      "circle": "The hole could not be cut here: the hole and this object wait for each other. Take one of them out of the effect of the other one.",
+      "notTouching": "The hole does not touch this object.",
+      "noPartner": "The hole could not be cut here. Move it a little and try again.",
+      "nothingToRound": "The hole could not be cut here. Move it a little and try again.",
+      "failed": "The hole could not be cut here. Move it a little and try again."
+    },
+    "text": {
+      "title": "Text",
+      "words": "Words of the text",
+      "first": "Text",
+      "size": "Letter height",
+      "depth": "Thickness",
+      "align": "Lines",
+      "left": "Left",
+      "center": "Center",
+      "right": "Right",
+      "whileEditing": "This object is a text. If you change any part of it here, it becomes an ordinary shape and its letters can no longer be typed."
+    }
+  },
+  "effect": {
+    "title": "Effects",
+    "kind": {
+      "mirror": "Mirror",
+      "repeat": "Repeat in a Row",
+      "repeatAround": "Repeat in a Circle",
+      "smoothSurface": "Smooth Surface",
+      "thicken": "Add Thickness",
+      "roundEdges": "Round Edges",
+      "bend": "Bend",
+      "twist": "Twist",
+      "taper": "Taper",
+      "simplify": "Simplify",
+      "triangulate": "Split into Triangles",
+      "mergeNear": "Merge Close Points",
+      "combine": "Combine with Another Object"
+    },
+    "on": "{{name}}: on",
+    "switchOn": "{{name}}: turn on",
+    "switchOff": "{{name}}: turn off",
+    "up": "{{name}}: move up",
+    "down": "{{name}}: move down",
+    "order": "Effects are applied in order, from top to bottom.",
+    "remove": "{{name}}: remove",
+    "removeHelp": "The object looks as it does without this effect.",
+    "problem": {
+      "tooManyFaces": "The result would have too many faces, so this effect does nothing for now. Lower its values or switch off an effect above it.",
+      "tooFar": "The result would be larger than an object can be, so this effect does nothing for now. Lower its values.",
+      "nothingToRound": "No edge of this shape is sharp enough to be rounded, or the edges are too close to each other, so this effect does nothing at the moment. Try a smaller least bend.",
+      "nothingLeft": "Nothing would be left of the object, so this effect does nothing at the moment. Try a smaller value.",
+      "notClosed": "This object is open somewhere, so it has no clear inside, and this effect does nothing at the moment. Close it with Close Holes in Edit mode, or put Add Thickness above this effect.",
+      "partnerNotClosed": "The other object is open somewhere, so it has no clear inside, and this effect does nothing at the moment. Close it with Close Holes in Edit mode.",
+      "noPartner": "This effect needs another object. Choose one in the list below.",
+      "circle": "These two objects wait for each other: the shape of the other one depends on this one as well. So this effect does nothing at the moment. Choose another object, or remove the effect of the other one.",
+      "notTouching": "These two objects do not touch each other, so this effect does nothing at the moment. Move them so that they overlap.",
+      "failed": "This effect could not be calculated, most likely because there was not enough memory. The object is shown without its effects. Lower the values and try again."
+    },
+    "makePermanent": "Make Permanent",
+    "makePermanentHelp": "What you see becomes the object's own shape. You can edit every part of it then, but the effect has no settings any more. Effects above it that are on become permanent with it."
   },
   "field": {
     "less": "{{name}}: less",
@@ -1098,7 +1279,23 @@
     "part": "What stays",
     "close": "Close the cut",
     "sides": "Which two sides",
-    "keptSide": "Side that stays"
+    "keptSide": "Side that stays",
+    "mirrorPlace": "Mirror position",
+    "copies": "How many",
+    "beside": "Direction",
+    "gap": "Gap",
+    "join": "Join where they touch",
+    "riseOfEach": "Rise of each",
+    "level": "Smoothness",
+    "thickness": "Thickness",
+    "wall": "Where to",
+    "how": "Result",
+    "partner": "Other object",
+    "noPartner": "Choose…",
+    "bendsTowards": "Bends towards",
+    "end": "End that changes",
+    "endSize": "Size of that end",
+    "share": "Faces that stay"
   },
   "shape": {
     "cube": "Cube",
@@ -1107,7 +1304,8 @@
     "cylinder": "Cylinder",
     "cone": "Cone",
     "plane": "Plane",
-    "torus": "Ring"
+    "torus": "Ring",
+    "text": "Text"
   },
   "tutorial": {
     "open": "Open lesson",
@@ -1253,12 +1451,21 @@
       "loadFailed": "The part that calculates models did not open. Nothing on your computer was harmed; try the steps below in order.",
       "crashed": "The part that calculates models stopped and cannot continue in this window. This is not your fault; start the app again."
     },
+    "job": {
+      "crashed": "This stopped halfway, most likely because there was not enough memory. Your model is unharmed. Close other programs and try again."
+    },
     "mesh": {
       "invalid": "This action would have produced a broken model, so it was not done. Change the values and try again."
     },
     "shape": {
       "sizeOutOfRange": "This size cannot be used. Enter a value between {{min, length}} and {{max, length}}.",
       "segmentsOutOfRange": "{{segments}} segments cannot be used. Enter a number between {{min}} and {{max}}."
+    },
+    "text": {
+      "empty": "A text cannot be empty. Type at least one letter.",
+      "tooLong": "This text is too long. You can type {{max}} letters at most; add a second text for the rest.",
+      "letterUnknown": "The character \"{{letter}}\" cannot be written. Remove it or type another one.",
+      "none": "This object is no longer a text but an ordinary shape. Add a new text to choose other words."
     },
     "document": {
       "objectNotFound": "This object is no longer in the scene (number {{id}}). Choose another one in the Scene List.",
@@ -1271,10 +1478,23 @@
       "followsItself": "An object cannot follow itself or something that follows it. Choose another object.",
       "notAttached": "The selected objects are not attached to anything."
     },
+    "combine": {
+      "notClosed": "One of the objects is open somewhere, so it has no clear inside. Close it with Close Holes in Edit mode, or use Add Thickness.",
+      "notTouching": "These objects do not touch each other. Move them so that they overlap, then try again.",
+      "impossible": "These objects could not be combined. Move one of them a little and try again."
+    },
     "selection": {
       "empty": "No object is selected. Select an object first, then try again.",
       "tooFew": "Select at least {{needed}} objects for this. Add to the selection by clicking with Shift.",
       "notOne": "Select a single object to edit, then try again."
+    },
+    "modifier": {
+      "notFound": "This object has no such effect.",
+      "tooMany": "An object can have at most {{max}} effects.",
+      "leans": "With the rotation fixed, the effect on this object would end up tilted. Make the effect permanent or remove it first.",
+      "failed": "The effect could not be calculated, so it cannot be made permanent. Lower its values and try again.",
+      "noPartner": "This effect needs another object. Choose one in its settings first.",
+      "shapesItself": "The shape of that object already depends on this one, so it cannot be chosen here. Choose another object."
     },
     "session": {
       "busy": "You are dragging something right now. Finish that first or press Esc to cancel it.",
@@ -1736,6 +1956,37 @@
       "front": "Front",
       "top": "Top",
       "bottom": "Bottom"
+    },
+    "beside": {
+      "right": "Right",
+      "left": "Left",
+      "back": "Back",
+      "front": "Forward",
+      "top": "Up",
+      "bottom": "Down",
+      "nothing": "By the gap"
+    },
+    "join": {
+      "no": "No",
+      "yes": "Yes"
+    },
+    "wall": {
+      "inside": "Inward",
+      "outside": "Outward",
+      "both": "Both ways"
+    },
+    "how": {
+      "cut": "Cut it out",
+      "join": "Join both",
+      "overlap": "Keep overlap"
+    },
+    "end": {
+      "top": "Top",
+      "bottom": "Bottom",
+      "left": "Left",
+      "right": "Right",
+      "front": "Front",
+      "back": "Back"
     }
   },
   "editing": {

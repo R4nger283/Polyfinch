@@ -4,11 +4,11 @@
 
 #![forbid(unsafe_code)]
 
-use polyfinch_core::io::{self, ImportWarning};
+use polyfinch_core::io::{self, ExportOptions, ImportWarning, Imported};
 use polyfinch_core::{
-    Change, Clip, Command, CoreError, Counter, Document, EditBuffers, FaceDirections, HistoryInfo,
-    Image, ImageId, KnifeMemory, KnifePlace, MeshId, NewImage, ObjectId, RenderBuffers, SoftArea,
-    thumbnail,
+    Change, Clip, Command, CoreError, Counter, Document, Drawing, Drawn, EditBuffers, EditUpdate,
+    FaceDirections, HistoryInfo, Image, ImageId, KnifePlace, Listed, MeshId, NewImage, ObjectId,
+    Packing, RenderBuffers, RenderPart, SoftArea, repack, thumbnail,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -19,6 +19,11 @@ extern "C" {
     // Binding the browser's own parser avoids a dependency only for building one object.
     #[wasm_bindgen(js_namespace = JSON, js_name = parse, catch)]
     fn parse_json(text: &str) -> Result<JsValue, JsValue>;
+
+    #[wasm_bindgen(typescript_type = "(part: number) => void")]
+    pub type OnProgress;
+    #[wasm_bindgen(method, js_name = call)]
+    fn tell(this: &OnProgress, this_argument: &JsValue, part: f32);
 }
 
 fn throw(error: CoreError) -> JsValue {
@@ -60,15 +65,67 @@ pub fn file_formats() -> Result<String, JsValue> {
     to_json(&io::formats())
 }
 
-/// Reads a file without a document, so that a worker can do it while the window stays responsive.
-/// `options` is JSON of `ImportOptions`; answers with JSON of `Imported`, whose command is then
-/// for `Session.execute`.
-#[wasm_bindgen(js_name = readFile)]
-pub fn read_file(bytes: &[u8], options: &str) -> Result<String, JsValue> {
-    to_json(&io::import(bytes, &from_json(options)?).map_err(throw)?)
+/// Calculates for `Session.nextErrand`, most often in a worker.
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct Calculator {
+    calculator: polyfinch_core::Calculator,
 }
 
-/// What `Session.importFile` answers.
+#[wasm_bindgen]
+impl Calculator {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// For `Session.finishErrand`. `undefined` when the question builds on an earlier one that
+    /// somebody else got.
+    pub fn answer(&mut self, question: &[u8]) -> Result<Option<Vec<u8>>, JsValue> {
+        self.calculator.answer(question).map_err(throw)
+    }
+}
+
+// The next four need no session: bytes in, bytes out. A worker can do them with a core of its own
+// while the window stays responsive.
+
+/// Reads a file of another program. `options` is JSON of `ImportOptions`; the answer is for
+/// `Session.addParcel`. `on_progress` hears now and then how much is done, from 0 to 1.
+#[wasm_bindgen(js_name = readFile)]
+pub fn read_file(
+    bytes: &[u8],
+    options: &str,
+    on_progress: &OnProgress,
+) -> Result<Vec<u8>, JsValue> {
+    let tell = |part: f32| on_progress.tell(&JsValue::NULL, part);
+    let imported = io::import_with_progress(bytes, &from_json(options)?, &tell);
+    imported
+        .and_then(|imported| imported.to_parcel())
+        .map_err(throw)
+}
+
+/// Writes a file for other programs. `file` is a `.polyfinch` file such as `Session.snapshot`
+/// makes, `options` JSON of `ExportOptions`.
+#[wasm_bindgen(js_name = convertFile)]
+pub fn convert_file(file: &[u8], options: &str) -> Result<Vec<u8>, JsValue> {
+    let options: ExportOptions = from_json(options)?;
+    let document = Document::from_file(file).map_err(throw)?;
+    document.export(&options).map_err(throw)
+}
+
+/// A `.polyfinch` file with the same content, small for the disk.
+#[wasm_bindgen]
+pub fn tighten(file: &[u8]) -> Result<Vec<u8>, JsValue> {
+    repack(file, Packing::Tight).map_err(throw)
+}
+
+/// A `.polyfinch` file with the same content, quick to open.
+#[wasm_bindgen]
+pub fn loosen(file: &[u8]) -> Result<Vec<u8>, JsValue> {
+    repack(file, Packing::Loose).map_err(throw)
+}
+
+/// What `Session.addParcel` answers.
 #[derive(Serialize)]
 struct ImportResult {
     change: Change,
@@ -89,10 +146,15 @@ pub struct Session {
     buffers: RenderBuffers,
     /// The same for `prepareEdit`.
     edit_buffers: EditBuffers,
+    /// The same for `prepareMeshDrawing` and `prepareEditDrawing`.
+    drawn: Drawn,
+    render_part: RenderPart,
+    edit_update: EditUpdate,
     soft_area: SoftArea,
     directions: FaceDirections,
     counter: Counter,
-    knife: KnifeMemory,
+    /// What `objectUpdate` has said.
+    listed: Listed,
     /// What was copied.
     clip: Option<Clip>,
 }
@@ -110,6 +172,45 @@ struct EditPlaces {
     marked_triangles: (usize, usize),
 }
 
+impl EditPlaces {
+    fn of(buffers: &EditBuffers) -> Self {
+        Self {
+            points: place(&buffers.points),
+            marked_points: place(&buffers.marked_points),
+            edges: place(&buffers.edges),
+            marked_edges: place(&buffers.marked_edges),
+            open_edges: place(&buffers.open_edges),
+            sharp_edges: place(&buffers.sharp_edges),
+            marked_triangles: place(&buffers.marked_triangles),
+        }
+    }
+}
+
+/// The same of `RenderPart`.
+#[derive(Serialize)]
+struct RenderPartPlaces {
+    runs: (usize, usize),
+    positions: (usize, usize),
+    normals: (usize, usize),
+    indices: (usize, usize),
+}
+
+/// The same of `EditUpdate`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EditUpdatePlaces {
+    runs: (usize, usize),
+    points: (usize, usize),
+    marked_triangles: (usize, usize),
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+enum EditDrawing {
+    Whole(EditPlaces),
+    Part(EditUpdatePlaces),
+}
+
 /// The same of `SoftArea`.
 #[derive(Serialize)]
 struct SoftPlaces {
@@ -122,6 +223,12 @@ struct SoftPlaces {
 struct DirectionPlaces {
     middles: (usize, usize),
     areas: (usize, usize),
+}
+
+/// An id is an f64 here because a u64 would be a BigInt in JavaScript. A value that is no whole
+/// number becomes 0, an id that is never given out.
+fn mesh_id(id: f64) -> MeshId {
+    MeshId(if id.fract() == 0.0 { id as u64 } else { 0 })
 }
 
 fn place<T>(list: &[T]) -> (usize, usize) {
@@ -138,17 +245,21 @@ impl Session {
             session: polyfinch_core::Session::new(Document::with_starting_cube().map_err(throw)?),
             buffers: RenderBuffers::default(),
             edit_buffers: EditBuffers::default(),
+            drawn: Drawn::default(),
+            render_part: RenderPart::default(),
+            edit_update: EditUpdate::default(),
             soft_area: SoftArea::default(),
             directions: FaceDirections::default(),
             counter: Counter::default(),
-            knife: KnifeMemory::default(),
+            listed: Listed::default(),
             clip: None,
         })
     }
 
-    /// JSON array of `ObjectInfo`.
-    pub fn objects(&self) -> Result<String, JsValue> {
-        to_json(&self.session.document().object_infos().map_err(throw)?)
+    /// JSON of `ObjectUpdate`: what is different since the last call. The first one gets all.
+    #[wasm_bindgen(js_name = objectUpdate)]
+    pub fn object_update(&mut self) -> Result<String, JsValue> {
+        to_json(&self.listed.update(self.session.document()).map_err(throw)?)
     }
 
     /// JSON of `HistoryInfo`.
@@ -265,11 +376,10 @@ impl Session {
     /// `path` is a JSON array of `KnifePlace`; answers with two places in the world for each
     /// piece of the line. Throws if the command would refuse the way from place to place.
     #[wasm_bindgen(js_name = knifeLine)]
-    pub fn knife_line(&mut self, path: &str, sight: &str) -> Result<String, JsValue> {
+    pub fn knife_line(&self, path: &str, sight: &str) -> Result<String, JsValue> {
         let (path, sight): (Vec<KnifePlace>, _) = (from_json(path)?, from_json(sight)?);
         let document = self.session.document();
-        let line = document.knife_line(&path, sight, &mut self.knife);
-        to_json(&line.map_err(throw)?)
+        to_json(&document.knife_line(&path, sight).map_err(throw)?)
     }
 
     /// `near` is JSON of a place in the world; answers with `SlideRail` or `null`.
@@ -364,6 +474,18 @@ impl Session {
         )
     }
 
+    /// `text` is JSON of `Text`; answers with a position.
+    #[wasm_bindgen(js_name = placeForText)]
+    pub fn place_for_text(&self, text: &str, near_x: f32, near_y: f32) -> Result<String, JsValue> {
+        let document = self.session.document();
+        let text = from_json(text)?;
+        to_json(
+            &document
+                .place_for_text(&text, [near_x, near_y])
+                .map_err(throw)?,
+        )
+    }
+
     /// `objects` is a JSON array of ids; answers with an offset.
     #[wasm_bindgen(js_name = offsetForCopies)]
     pub fn offset_for_copies(&self, objects: &str) -> Result<String, JsValue> {
@@ -448,8 +570,9 @@ impl Session {
         change_or_throw(self.session.execute(Command::PasteObjects { clip, offset }))
     }
 
-    /// The bytes of the user's `.polyfinch` file; `thumbnail` is a PNG. First add `takeJournal`
-    /// to the journal, then write the file, and call `markSaved` when that has worked.
+    /// The bytes of the user's `.polyfinch` file, not compressed yet: see `tighten`. `thumbnail`
+    /// is a PNG. First add `takeJournal` to the journal, then write the file, and call
+    /// `markSaved` when that has worked.
     pub fn save(&mut self, thumbnail: Option<Vec<u8>>) -> Result<Vec<u8>, JsValue> {
         self.session.save(thumbnail.as_deref()).map_err(throw)
     }
@@ -458,6 +581,11 @@ impl Session {
     #[wasm_bindgen(js_name = saveCopy)]
     pub fn save_copy(&mut self, thumbnail: Option<Vec<u8>>) -> Result<Vec<u8>, JsValue> {
         self.session.save_copy(thumbnail.as_deref()).map_err(throw)
+    }
+
+    /// The document as a file for `convertFile`. Leaves no trace in the journal.
+    pub fn snapshot(&self) -> Result<Vec<u8>, JsValue> {
+        self.session.snapshot().map_err(throw)
     }
 
     /// What the last `save` returned is on the disk now.
@@ -496,6 +624,51 @@ impl Session {
         self.session.take_journal()
     }
 
+    /// Effects that would take longer than about this many microseconds are not calculated at
+    /// once: see `nextErrand`.
+    #[wasm_bindgen(js_name = letEffectsWait)]
+    pub fn let_effects_wait(&mut self, microseconds: u32) {
+        self.session.let_effects_wait(microseconds.into());
+    }
+
+    /// A question for a `Calculator`, whose answer goes to `finishErrand`. `undefined` when
+    /// nothing waits, or while the last one is not answered.
+    #[wasm_bindgen(js_name = nextErrand)]
+    pub fn next_errand(&mut self) -> Result<Option<Vec<u8>>, JsValue> {
+        self.session.next_errand().map_err(throw)
+    }
+
+    /// Whether the document has changed so much that nobody needs the answer any more.
+    #[wasm_bindgen(js_name = isErrandOvertaken)]
+    pub fn is_errand_overtaken(&self) -> bool {
+        self.session.is_errand_overtaken()
+    }
+
+    /// JSON of `Change`, or `null` when it changes nothing about what is shown.
+    #[wasm_bindgen(js_name = finishErrand)]
+    pub fn finish_errand(&mut self, answer: &[u8]) -> Result<String, JsValue> {
+        to_json(&self.session.finish_errand(answer).map_err(throw)?)
+    }
+
+    /// There will be no answer, and the next question must not build on this one.
+    #[wasm_bindgen(js_name = abandonErrand)]
+    pub fn abandon_errand(&mut self) {
+        self.session.abandon_errand();
+    }
+
+    /// It cannot be calculated. JSON of `Change`, or `null` like `finishErrand`.
+    #[wasm_bindgen(js_name = failErrand)]
+    pub fn fail_errand(&mut self) -> Result<String, JsValue> {
+        to_json(&self.session.fail_errand())
+    }
+
+    /// Whether the journal leaves something out because it is too large for a line; `saveCopy`
+    /// makes up for it.
+    #[wasm_bindgen(js_name = needsCopy)]
+    pub fn needs_copy(&self) -> bool {
+        self.session.needs_copy()
+    }
+
     /// JSON of `Recovery`. `file` is the last saved file, or `undefined` when there is none.
     pub fn recover(&mut self, file: Option<Vec<u8>>, journal: &str) -> Result<String, JsValue> {
         let recovery = self.session.recover(file.as_deref(), journal);
@@ -508,12 +681,11 @@ impl Session {
         thumbnail(file).map_err(throw)
     }
 
-    /// Reads a file and adds what is in it as one step. `options` is JSON of `ImportOptions`;
-    /// answers with `{ change: Change, warnings: ImportWarning[] }`. The same as `readFile` and
-    /// `execute`, without sending the geometry back and forth.
-    #[wasm_bindgen(js_name = importFile)]
-    pub fn import_file(&mut self, bytes: &[u8], options: &str) -> Result<String, JsValue> {
-        let imported = io::import(bytes, &from_json(options)?).map_err(throw)?;
+    /// Adds what `readFile` has found as one step. Answers with
+    /// `{ change: Change, warnings: ImportWarning[] }`.
+    #[wasm_bindgen(js_name = addParcel)]
+    pub fn add_parcel(&mut self, parcel: &[u8]) -> Result<String, JsValue> {
+        let imported = Imported::from_parcel(parcel).map_err(throw)?;
         let change = self.session.execute(imported.command).map_err(throw)?;
         to_json(&ImportResult {
             change: without_geometry(change),
@@ -563,13 +735,6 @@ impl Session {
         Ok(image.bytes().to_vec())
     }
 
-    /// The bytes of a new file. `options` is JSON of `ExportOptions`.
-    #[wasm_bindgen(js_name = exportFile)]
-    pub fn export_file(&self, options: &str) -> Result<Vec<u8>, JsValue> {
-        let document = self.session.document();
-        document.export(&from_json(options)?).map_err(throw)
-    }
-
     /// `objects` is a JSON array of ids or `null` for everything visible; answers with JSON of
     /// `ExportMeasures`.
     #[wasm_bindgen(js_name = exportMeasures)]
@@ -581,14 +746,12 @@ impl Session {
 
     /// Computes the buffers of one mesh and keeps them for the getters below.
     /// Everything read from earlier buffers becomes invalid.
-    // The id is an f64 because a u64 would be a BigInt in JavaScript. A value that is no whole
-    // number becomes 0, an id that is never given out.
     #[wasm_bindgen(js_name = prepareRender)]
     pub fn prepare_render(&mut self, id: f64) -> Result<(), JsValue> {
-        let id = MeshId(if id.fract() == 0.0 { id as u64 } else { 0 });
         // Freed first, so that old and new buffers never need memory at the same time.
         self.buffers = RenderBuffers::default();
-        self.buffers = self.session.document().render_buffers(id).map_err(throw)?;
+        let document = self.session.document();
+        self.buffers = document.render_buffers(mesh_id(id)).map_err(throw)?;
         Ok(())
     }
 
@@ -598,16 +761,57 @@ impl Session {
     pub fn prepare_edit(&mut self) -> Result<String, JsValue> {
         self.edit_buffers = EditBuffers::default();
         self.edit_buffers = self.session.document().edit_buffers().map_err(throw)?;
-        let buffers = &self.edit_buffers;
-        to_json(&EditPlaces {
-            points: place(&buffers.points),
-            marked_points: place(&buffers.marked_points),
-            edges: place(&buffers.edges),
-            marked_edges: place(&buffers.marked_edges),
-            open_edges: place(&buffers.open_edges),
-            sharp_edges: place(&buffers.sharp_edges),
-            marked_triangles: place(&buffers.marked_triangles),
+        to_json(&EditPlaces::of(&self.edit_buffers))
+    }
+
+    /// For the one window that draws the scene. `is_known`: it still has what it got for this
+    /// mesh the last time. If only points have moved since, this answers with JSON of the places
+    /// of `RenderPart`; otherwise with `null`, and everything is there as after `prepareRender`.
+    #[wasm_bindgen(js_name = prepareMeshDrawing)]
+    pub fn prepare_mesh_drawing(&mut self, id: f64, is_known: bool) -> Result<String, JsValue> {
+        self.buffers = RenderBuffers::default();
+        self.render_part = RenderPart::default();
+        let document = self.session.document();
+        let part = match self.drawn.mesh(document, mesh_id(id), is_known) {
+            Ok(Drawing::Part(part)) => part,
+            Ok(Drawing::Whole(whole)) => {
+                self.buffers = whole;
+                return to_json(&None::<RenderPartPlaces>);
+            }
+            Err(error) => return Err(throw(error)),
+        };
+        self.render_part = part;
+        let part = &self.render_part;
+        to_json(&RenderPartPlaces {
+            runs: place(&part.runs),
+            positions: place(&part.positions),
+            normals: place(&part.normals),
+            indices: place(&part.indices),
         })
+    }
+
+    /// The same for what is drawn on the object that is being edited: JSON of the places either
+    /// of `EditUpdate`, as `part`, or of everything, as `whole`.
+    #[wasm_bindgen(js_name = prepareEditDrawing)]
+    pub fn prepare_edit_drawing(&mut self, is_known: bool) -> Result<String, JsValue> {
+        self.edit_buffers = EditBuffers::default();
+        self.edit_update = EditUpdate::default();
+        match self.drawn.edit(self.session.document(), is_known) {
+            Ok(Drawing::Whole(whole)) => {
+                self.edit_buffers = whole;
+                to_json(&EditDrawing::Whole(EditPlaces::of(&self.edit_buffers)))
+            }
+            Ok(Drawing::Part(part)) => {
+                self.edit_update = part;
+                let part = &self.edit_update;
+                to_json(&EditDrawing::Part(EditUpdatePlaces {
+                    runs: place(&part.runs),
+                    points: place(part.points()),
+                    marked_triangles: place(&part.marked_triangles),
+                }))
+            }
+            Err(error) => Err(throw(error)),
+        }
     }
 
     /// The same for how far a soft selection reaches; `soft` is JSON of `Soft`.
@@ -624,9 +828,9 @@ impl Session {
     /// The same for where the faces of a mesh look; the id is an f64 like in `prepareRender`.
     #[wasm_bindgen(js_name = prepareDirections)]
     pub fn prepare_directions(&mut self, id: f64) -> Result<String, JsValue> {
-        let id = MeshId(if id.fract() == 0.0 { id as u64 } else { 0 });
         self.directions = FaceDirections::default();
-        self.directions = self.session.document().face_directions(id).map_err(throw)?;
+        let document = self.session.document();
+        self.directions = document.face_directions(mesh_id(id)).map_err(throw)?;
         to_json(&DirectionPlaces {
             middles: place(&self.directions.middles),
             areas: place(&self.directions.areas),

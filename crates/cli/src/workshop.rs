@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use polyfinch_core::io::{self, ExportOptions, FormatInfo, ImportOptions, Unit, UpAxis};
-use polyfinch_core::{Command, Document, HistoryLimits, ObjectId, Session};
+use polyfinch_core::{Command, Document, HistoryLimits, ObjectId, Packing, Session, repack};
 use polyfinch_files::disk::PROJECT_EXTENSION;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -522,8 +522,8 @@ impl Workshop {
         };
         let imported = io::import(&bytes, &options)?;
         let left_out = imported.warnings.iter().map(|warning| {
-            let text = self.texts.get(warning.message_key);
-            let text = text.unwrap_or(warning.message_key);
+            let text = self.texts.get(&warning.message_key);
+            let text = text.unwrap_or(&warning.message_key);
             text.replace("{{count}}", &warning.count.to_string())
         });
         let left_out = left_out.collect();
@@ -545,7 +545,7 @@ impl Workshop {
         };
         let studio = Studio::new(self.document(), None, false)?;
         let picture = studio.map(|it| it.picture(View::Perspective, THUMBNAIL, THUMBNAIL).png);
-        let bytes = self.session.save(picture.as_deref())?;
+        let bytes = repack(&self.session.save(picture.as_deref())?, Packing::Tight)?;
         self.folder.write(&file, &bytes, input.replace)?;
         self.session.mark_saved();
         self.file = Some(file.clone());

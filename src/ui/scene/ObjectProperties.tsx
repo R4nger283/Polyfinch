@@ -15,7 +15,10 @@ import type { ToolContext } from '../tools/registry';
 import { ToolGroup } from '../tools/ToolGroup';
 import { AlignButtons } from './AlignButtons';
 import { AttachField } from './AttachField';
+import { Effects } from './Effects';
 import { objectName } from './objectName';
+import { ObjectRole } from './ObjectRole';
+import { ObjectText } from './ObjectText';
 import { PictureLook } from './PictureLook';
 import { SharedShape } from './SharedShape';
 import type { GroupNode } from './tree';
@@ -43,7 +46,7 @@ export function ObjectProperties({
   const execute = (command: Command) => {
     session.execute(command);
   };
-  const { id, image } = object;
+  const { id, image, text } = object;
   const shown = objectName(t, object.name);
   const counts = [
     { key: 'object.points', value: object.pointCount },
@@ -56,12 +59,14 @@ export function ObjectProperties({
       <TextField
         label={t('object.name')}
         shown={shown}
-        onEnter={(text) => {
-          execute({ name: 'object.rename', params: { object: id, text } });
+        onEnter={(name) => {
+          execute({ name: 'object.rename', params: { object: id, text: name } });
         }}
         tutorialId="object.name"
         className="font-medium"
       />
+      <ObjectRole {...{ object }} />
+      {text && <ObjectText key={`text.${String(id)}`} {...{ session, text, length }} object={id} />}
       <Vector3
         id="size"
         title={t('object.size')}
@@ -97,6 +102,7 @@ export function ObjectProperties({
           execute({ name: 'object.setRotation', params: { object: id, degrees: turned } });
         }}
       />
+      {!image && <Effects key={id} {...{ session, context, object }} />}
       {(level === 'advanced' || isAttaching || object.follows !== null) && (
         <AttachField session={session} selected={[object]} />
       )}
@@ -193,10 +199,13 @@ export function SelectionSummary({
   const { language, level, lengthUnit } = useUi((state) => state.settings);
   const isAttaching = useUi((state) => state.isAttaching);
   const group = whole?.group;
+  // Holes and partners are no part of the model.
+  const solid = objects.filter(({ role }) => role === 'solid');
+  const measured = solid.length > 0 ? solid : objects;
   const room = axes.map(
     (axis) =>
-      Math.max(...objects.map(({ boundsMax }) => boundsMax[axis])) -
-      Math.min(...objects.map(({ boundsMin }) => boundsMin[axis])),
+      Math.max(...measured.map(({ boundsMax }) => boundsMax[axis])) -
+      Math.min(...measured.map(({ boundsMin }) => boundsMin[axis])),
   );
   const unit = pickLengthUnit(Math.max(...room), lengthUnit);
   return (
@@ -221,7 +230,15 @@ export function SelectionSummary({
           </div>
         ))}
       </dl>
+      {objects.some(({ role }) => role === 'hole') && objects.some(({ hole }) => !hole) && (
+        <p data-tutorial-id="object.role" className="text-small text-soft">
+          {t('object.role.amongOthers')}
+        </p>
+      )}
       <AlignButtons session={session} objects={objects.map(({ id }) => id)} />
+      {objects.some(({ image }) => !image) && (
+        <ToolGroup title={t('effect.title')} group="effects" context={context} />
+      )}
       {(level === 'advanced' || isAttaching) && (
         <AttachField session={session} selected={objects} />
       )}

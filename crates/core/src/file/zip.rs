@@ -25,7 +25,7 @@ const DEFLATED: u16 = 8;
 const LEVEL: u8 = 1;
 
 #[derive(Default)]
-pub(super) struct ZipWriter {
+pub(crate) struct ZipWriter {
     bytes: Vec<u8>,
     /// The table of contents, which comes after all entries.
     directory: Vec<u8>,
@@ -108,9 +108,11 @@ struct Entry {
 }
 
 /// Trusts nothing in the file: every place and length is checked before it is used.
-pub(super) struct ZipReader<'a> {
+pub(crate) struct ZipReader<'a> {
     bytes: &'a [u8],
     entries: BTreeMap<&'a [u8], Entry>,
+    /// The names as the table of contents lists them.
+    order: Vec<&'a [u8]>,
 }
 
 impl<'a> ZipReader<'a> {
@@ -126,6 +128,7 @@ impl<'a> ZipReader<'a> {
         let count = u16_at(bytes, end + 10).ok_or_else(damaged)?;
         let mut at = usize_at(bytes, end + 16).ok_or_else(damaged)?;
         let mut entries = BTreeMap::new();
+        let mut order = Vec::new();
         for _ in 0..count {
             let (name, entry, next) = directory_entry(bytes, at).ok_or_else(damaged)?;
             if entries.insert(name, entry).is_some() {
@@ -134,9 +137,29 @@ impl<'a> ZipReader<'a> {
                     "two parts share one name",
                 ));
             }
+            order.push(name);
             at = next;
         }
-        Ok(Self { bytes, entries })
+        Ok(Self {
+            bytes,
+            entries,
+            order,
+        })
+    }
+
+    /// In the order of the file.
+    pub fn names(&self) -> impl Iterator<Item = Result<&'a str, FileError>> {
+        self.order.iter().map(|name| {
+            std::str::from_utf8(name)
+                .map_err(|_| FileError::unreadable("the archive", "a name that is no text"))
+        })
+    }
+
+    /// Name, checksum and unpacked size of every part, sorted by name: the same whatever way the
+    /// parts are packed.
+    pub fn contents(&self) -> impl Iterator<Item = (&'a [u8], u32, usize)> {
+        let entries = self.entries.iter();
+        entries.map(|(&name, entry)| (name, entry.checksum, entry.size))
     }
 
     pub fn contains(&self, name: &str) -> bool {

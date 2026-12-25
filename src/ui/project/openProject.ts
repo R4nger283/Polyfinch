@@ -2,6 +2,7 @@ import i18next from 'i18next';
 import { platform, type FileRef } from '../../platform';
 import type { CoreSession } from '../../session';
 import { showProblem } from '../errors/showProblem';
+import { finishJobs, holdsUpWindow, withJob } from '../jobs/withJob';
 import { useUi } from '../state/store';
 import { offerStartScreen, startFacts } from '../welcome/startScreen';
 import { createProject, type Project } from './project';
@@ -31,6 +32,7 @@ export function openProject(session: CoreSession): Project {
           },
         });
       }),
+    working: withJob,
     onState: (state) => {
       const { project: known } = useUi.getState();
       const isKnown = (['name', 'file', 'modified'] as const).every((k) => known[k] === state[k]);
@@ -48,7 +50,11 @@ export function openProject(session: CoreSession): Project {
   });
 
   // Behind the crash screen nobody can answer a question. The recovery data stays.
-  platform.onCloseRequest(() => (useUi.getState().fatal ? 'close' : project.close()));
+  platform.onCloseRequest(async () => {
+    if (useUi.getState().fatal) return 'close';
+    await finishJobs();
+    return project.close();
+  });
   setInterval(() => {
     // Making the copy takes a moment, which would be felt in the middle of a movement.
     if (!useUi.getState().dragging) void project.autosave();
@@ -74,8 +80,9 @@ export function openProject(session: CoreSession): Project {
 function openFromOutside(project: Project, onFile: () => void): void {
   let waiting: FileRef | null = null;
   function openWhenFree() {
-    const { dialog, openDialog, dragging, fatal } = useUi.getState();
+    const { dialog, openDialog, dragging, fatal, jobs } = useUi.getState();
     if (!waiting || dragging || fatal || dialog === 'recovery') return;
+    if (jobs.some(holdsUpWindow)) return;
     const file = waiting;
     waiting = null;
     if (dialog) openDialog(null);

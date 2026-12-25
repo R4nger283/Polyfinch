@@ -11,6 +11,8 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
+use std::time::Instant;
 
 use base64::prelude::{BASE64_STANDARD, Engine};
 use glam::DVec3;
@@ -20,11 +22,13 @@ use crate::arrange::{AlignTo, Axis};
 use crate::command::{Command, ImportedObject};
 use crate::counts::Counter;
 use crate::document::{Document, ObjectId};
+use crate::drawing::tests::Window;
 use crate::edit::{
-    AxisSide, BisectKeep, ElementKind, ElementTrait, Elements, ExtrudeWay, Falloff, KnifeMemory,
+    AxisSide, BisectKeep, Combining, ElementKind, ElementTrait, Elements, ExtrudeWay, Falloff,
     KnifePlace, MergeAt, OriginAt, SelectBy, SelectHow, Sight, SimilarBy, Soft, Topology,
     TriangleWay,
 };
+use crate::errands::Calculator;
 use crate::examples;
 use crate::frames::{Around, Axes};
 use crate::image::{Facing, ImageDepth, ImageLook};
@@ -32,10 +36,12 @@ use crate::io::ExportOptions;
 use crate::journal::Patch;
 use crate::magnet::{SnapRest, SnapTo};
 use crate::mesh::{Look, MeshData, sides};
+use crate::modifiers::{Beside, End, Modifier, WallSide};
 use crate::picking::Ray;
 use crate::screen::{ScreenArea, ScreenView};
 use crate::session::Session;
 use crate::shapes::{Shape, cube, plane_grid};
+use crate::text::{Text, TextAlign};
 use crate::transform::Transform;
 
 mod promises;
@@ -426,6 +432,26 @@ impl Chance {
                 ]),
                 look: self.look(),
             },
+            Command::AddText { .. } => Command::AddText {
+                text: self.words(),
+                position: self.lengths(),
+            },
+            Command::SetText { .. } => {
+                let infos = document.object_infos().unwrap();
+                let texts = infos.iter().filter(|info| info.text.is_some());
+                let texts: Vec<_> = texts.map(|info| info.id).collect();
+                let new = self.words();
+                Command::SetText {
+                    object: match texts.is_empty() || self.one_in(5) {
+                        true => self.object(document),
+                        false => self.pick(&texts),
+                    },
+                    words: self.one_in(2).then_some(new.words),
+                    size: self.one_in(2).then_some(new.size),
+                    depth: self.one_in(2).then_some(new.depth),
+                    align: self.one_in(2).then_some(new.align),
+                }
+            }
             Command::SetImageLook { .. } => {
                 let look = self.look();
                 let objects = match self.one_in(3) {
@@ -541,6 +567,17 @@ impl Chance {
                     objects,
                 }
             }
+            Command::CombineObjects { .. } => {
+                let objects = self.objects(document);
+                Command::CombineObjects {
+                    into: match objects.is_empty() || self.one_in(20) {
+                        true => self.object(document),
+                        false => self.pick(&objects),
+                    },
+                    objects,
+                    how: self.combining(),
+                }
+            }
             Command::SetOrigin { .. } => Command::SetOrigin {
                 objects: self.objects(document),
                 at: self.pick(&[OriginAt::Base, OriginAt::Center]),
@@ -562,6 +599,51 @@ impl Chance {
                 objects: self.objects(document),
                 smooth: self.one_in(2),
             },
+            Command::AddModifier { .. } => Command::AddModifier {
+                objects: self.objects(document),
+                modifier: self.modifier(document),
+            },
+            Command::SetModifier { .. } => {
+                let (objects, index) = self.step(document);
+                let object = objects.first().and_then(|&id| document.object(id).ok());
+                let old = object.and_then(|it| it.modifiers.get(index as usize));
+                let kind = std::mem::discriminant::<Modifier>;
+                let mut modifier = self.modifier(document);
+                // It must be the same kind.
+                for _ in 0..60 {
+                    if old.is_none_or(|old| kind(&old.modifier) == kind(&modifier)) {
+                        break;
+                    }
+                    modifier = self.modifier(document);
+                }
+                Command::SetModifier {
+                    objects,
+                    index,
+                    modifier,
+                }
+            }
+            Command::SetModifierEnabled { .. } => {
+                let (objects, index) = self.step(document);
+                let enabled = self.one_in(2);
+                Command::SetModifierEnabled {
+                    objects,
+                    index,
+                    enabled,
+                }
+            }
+            Command::MoveModifier { .. } => {
+                let (objects, index) = self.step(document);
+                let to = self.count(2);
+                Command::MoveModifier { objects, index, to }
+            }
+            Command::RemoveModifier { .. } => {
+                let (objects, index) = self.step(document);
+                Command::RemoveModifier { objects, index }
+            }
+            Command::MakeModifierPermanent { .. } => {
+                let (objects, index) = self.step(document);
+                Command::MakeModifierPermanent { objects, index }
+            }
             Command::StartEditing { .. } => Command::StartEditing {
                 object: match self.one_in(2) {
                     true => one().unwrap_or(self.object(document)),
@@ -780,6 +862,10 @@ impl Chance {
             Command::MarkSharp { .. } => Command::MarkSharp {
                 sharp: self.one_in(2),
             },
+            Command::SetHole { .. } => Command::SetHole {
+                objects: self.objects(document),
+                hole: !self.one_in(4),
+            },
             Command::SetVisible { .. } => Command::SetVisible {
                 objects: self.objects(document),
                 visible: !self.one_in(3),
@@ -792,6 +878,152 @@ impl Chance {
             },
             // Without values, or not known here yet.
             other => other.clone(),
+        }
+    }
+
+    fn combining(&mut self) -> Combining {
+        self.pick(&[Combining::Join, Combining::Cut, Combining::Overlap])
+    }
+
+    /// Most often one object that has effects, and the number of one of them: by chance alone
+    /// hardly any command would meet one.
+    fn step(&mut self, document: &Document) -> (Vec<ObjectId>, u32) {
+        let steps = document.objects().map(|(id, it)| (id, it.modifiers.len()));
+        let steps: Vec<_> = steps.filter(|(_, count)| *count > 0).collect();
+        if steps.is_empty() || self.one_in(4) {
+            return (self.objects(document), self.count(2));
+        }
+        let (id, count) = self.pick(&steps);
+        (vec![id], self.below(count) as u32)
+    }
+
+    fn modifier(&mut self, document: &Document) -> Modifier {
+        let sides = [
+            [Beside::Right, Beside::Left, Beside::Back, Beside::Front],
+            [Beside::Top, Beside::Bottom, Beside::Nothing, Beside::Right],
+        ];
+        let count = match self.one_in(30) {
+            true => self.pick(&[0, 1, 1000, 10_001, u32::MAX]),
+            false => 2 + self.below(4) as u32,
+        };
+        let join = !self.one_in(3);
+        match self.below(13) {
+            0 => {
+                let gap = self.numbers().map(|it| it * self.size);
+                return Modifier::Repeat {
+                    count,
+                    beside: self.pick(&sides.concat()),
+                    gap: if self.one_in(2) { [0.0; 3] } else { gap },
+                    join,
+                };
+            }
+            1 => {
+                let center = self.numbers().map(|it| it * self.size);
+                return Modifier::RepeatAround {
+                    count,
+                    axis: self.axis(),
+                    angle: match self.one_in(2) {
+                        true => std::f32::consts::TAU,
+                        false => self.numbers()[0] * std::f32::consts::PI,
+                    },
+                    center: if self.one_in(2) { [0.0; 3] } else { center },
+                    rise: if self.one_in(2) { 0.0 } else { self.length() },
+                    join,
+                };
+            }
+            2 => {
+                let level = match self.one_in(20) {
+                    true => self.pick(&[0, 4, 5, u32::MAX]),
+                    false => 1 + self.below(2) as u32,
+                };
+                return Modifier::SmoothSurface { level };
+            }
+            3 => {
+                return Modifier::Thicken {
+                    thickness: match self.one_in(20) {
+                        true => self.pick(&[0.0, -1.0, 1e-6, 1e6, f32::NAN]),
+                        false => self.length().abs(),
+                    },
+                    side: self.pick(&[WallSide::Inside, WallSide::Outside, WallSide::Both]),
+                };
+            }
+            4 => {
+                return Modifier::RoundEdges {
+                    width: match self.one_in(20) {
+                        true => self.pick(&[0.0, -1.0, 1e-6, 1e6, f32::NAN]),
+                        false => self.length().abs() / 4.0,
+                    },
+                    segments: match self.one_in(20) {
+                        true => self.pick(&[0, 32, 33, u32::MAX]),
+                        false => 1 + self.below(4) as u32,
+                    },
+                    angle: self.pick(&[0.0, 0.5, 1.0, 3.2, std::f32::consts::PI]),
+                };
+            }
+            5 => {
+                return Modifier::Bend {
+                    end: self.end(),
+                    angle: self.numbers()[0] * std::f32::consts::TAU,
+                    direction: self.numbers()[0] * std::f32::consts::PI,
+                    steps: self.steps(),
+                };
+            }
+            6 => {
+                return Modifier::Twist {
+                    end: self.end(),
+                    angle: self.numbers()[0] * 10.0,
+                    steps: self.steps(),
+                };
+            }
+            7 => {
+                return Modifier::Taper {
+                    end: self.end(),
+                    size: self.pick(&[0.0, 0.0, 0.3, 1.0, 2.0, 11.0, -1.0, f32::NAN]),
+                };
+            }
+            8 => {
+                let share = self.pick(&[0.0, 0.1, 0.5, 0.9, 1.0, 1.1, f32::NAN]);
+                return Modifier::Simplify { share };
+            }
+            9 => return Modifier::Triangulate,
+            10 => {
+                return Modifier::MergeNear {
+                    distance: match self.one_in(20) {
+                        true => self.pick(&[0.0, -1.0, 1e-6, 1e6, f32::NAN]),
+                        false => self.length().abs() / 4.0,
+                    },
+                };
+            }
+            11 => {
+                return Modifier::Combine {
+                    with: (!self.one_in(8)).then(|| self.object(document)),
+                    how: self.combining(),
+                };
+            }
+            _ => {}
+        }
+        Modifier::Mirror {
+            axis: self.axis(),
+            keep: self.pick(&[AxisSide::Positive, AxisSide::Negative]),
+            offset: match self.one_in(3) {
+                true => 0.0,
+                false => self.length(),
+            },
+        }
+    }
+
+    fn end(&mut self) -> End {
+        let ends = [End::Top, End::Bottom, End::Right, End::Left];
+        match self.one_in(3) {
+            true => self.pick(&[End::Back, End::Front]),
+            false => self.pick(&ends),
+        }
+    }
+
+    fn steps(&mut self) -> u32 {
+        match self.one_in(20) {
+            true => self.pick(&[0, 40, 257, u32::MAX]),
+            false => 1 + self.below(6) as u32,
         }
     }
 
@@ -851,6 +1083,16 @@ impl Chance {
         }
     }
 
+    fn words(&mut self) -> Text {
+        let words = ["Ağ", "i:\n%8", "Öß Ω", "8", "", "🙂"];
+        Text {
+            words: self.pick(&words).to_owned(),
+            size: self.positive() * self.size,
+            depth: self.positive() * self.size,
+            align: self.pick(&[TextAlign::Left, TextAlign::Center, TextAlign::Right]),
+        }
+    }
+
     fn text(&mut self, text: &str) -> String {
         let long = "ş".repeat(101);
         self.pick(&[text, "", "  ", "Masa\u{0}\n", &long])
@@ -868,8 +1110,8 @@ impl Chance {
 
 /// The geometry of the object that is being edited.
 fn edited(document: &Document) -> Option<&MeshData> {
-    let object = document.edit()?.object;
-    document.mesh_of(object).ok().map(|mesh| &**mesh)
+    let object = document.object(document.edit()?.object).ok()?;
+    document.mesh(object.mesh).ok().map(|mesh| &**mesh)
 }
 
 /// The middle of the first face that a path touches, and the direction that it faces.
@@ -978,7 +1220,7 @@ fn two_cubes() -> MeshData {
     MeshData::new(points, starts, corners.collect()).unwrap()
 }
 
-const SCENES: usize = 7;
+const SCENES: usize = 8;
 
 fn start(scene: usize) -> Document {
     let mut document = match scene {
@@ -1035,7 +1277,7 @@ fn start(scene: usize) -> Document {
             add(two_cubes(), crooked([-4.0, 0.0, 0.0], [1.0, 2.0, 0.5]));
         }
         // Far from the origin of the object itself.
-        _ => {
+        6 => {
             let mesh = round.mesh().unwrap();
             let far = |point: &[f32; 3]| [point[0] + 1000.0, point[1], point[2] - 500.0];
             let points = mesh.points().iter().map(far).collect();
@@ -1044,8 +1286,37 @@ fn start(scene: usize) -> Document {
                 crooked([0.0; 3], [1.0; 3]),
             );
         }
+        // They shape each other.
+        _ => {
+            add(cube(1.0).unwrap(), Transform::default());
+            add(cube(1.0).unwrap(), Transform::at([0.7, 0.3, 0.3]));
+            add(round.mesh().unwrap(), crooked([0.2, 0.0, 0.5], [0.5; 3]));
+        }
     }
     let mut session = Session::new(document);
+    if scene == 7 {
+        let ids: Vec<_> = session.document().object_ids().collect();
+        let modifier = Modifier::Combine {
+            with: Some(ids[1]),
+            how: Combining::Join,
+        };
+        for command in [
+            Command::AddModifier {
+                objects: vec![ids[0]],
+                modifier,
+            },
+            Command::SetHole {
+                objects: vec![ids[2]],
+                hole: true,
+            },
+            Command::CreateGroup {
+                objects: vec![ids[0], ids[2]],
+                text: String::new(),
+            },
+        ] {
+            session.execute(command).unwrap();
+        }
+    }
     let first = session.document().object_ids().last().unwrap();
     if scene % 2 == 1 {
         session.execute(examples::image_command()).unwrap();
@@ -1088,10 +1359,14 @@ fn check(document: &Document) {
         for edge in mesh.loose_edges() {
             assert!(!of_faces.contains(edge), "{edge:?} is not loose");
         }
+        let mut others = document.meshes().filter(|(other, _)| *other < id);
+        let is_twice = |other: &Arc<MeshData>| other == mesh && !Arc::ptr_eq(other, mesh);
+        assert!(!others.any(|(_, it)| is_twice(it)), "twice in memory");
     }
     for (id, object) in document.objects() {
         assert_eq!(object.transform.restored().as_ref(), Ok(&object.transform));
         assert!(document.exact_bounds(id).unwrap().is_some());
+        document.mesh_of(id).unwrap().validate().unwrap();
     }
     for (id, _) in document.images() {
         let mut cards = document.objects().filter_map(|(_, object)| object.image);
@@ -1122,6 +1397,126 @@ struct Run {
     worked: BTreeMap<&'static str, usize>,
     /// How often one worked although nothing is different afterwards.
     idle: BTreeMap<&'static str, usize>,
+    patient: Patient,
+    /// A step took so long that the next ones would as well.
+    is_slow: bool,
+}
+
+/// Does the same in a session whose effects are calculated elsewhere, by somebody who is slow and
+/// unreliable. When their results come must make no difference.
+struct Patient {
+    session: Session,
+    journal: String,
+    file: Option<Vec<u8>>,
+    calculator: Calculator,
+    question: Option<Vec<u8>>,
+    chance: Chance,
+    window: Window,
+}
+
+impl Patient {
+    fn new(scene: usize) -> Self {
+        let mut session = Session::new(start(scene));
+        session.let_effects_wait(0);
+        Self {
+            session,
+            journal: String::new(),
+            file: None,
+            calculator: Calculator::default(),
+            question: None,
+            chance: Chance {
+                state: scene as u64,
+                size: 1.0,
+            },
+            window: Window::default(),
+        }
+    }
+
+    fn act(&mut self, action: Action) {
+        let session = &mut self.session;
+        match action {
+            Action::Execute(command) => drop(session.execute(command)),
+            Action::Drag(commands) => {
+                for command in commands {
+                    let _ = self.session.preview(command);
+                    self.calculate();
+                }
+                self.session.commit();
+            }
+            Action::Cancel(command) => {
+                let _ = session.preview(command);
+                self.calculate();
+                self.session.cancel();
+            }
+            Action::Adjust(command) => drop(session.adjust_last(command)),
+            Action::Repeat => drop(session.repeat_last()),
+            Action::Undo => drop(session.undo().unwrap()),
+            Action::Redo => drop(session.redo().unwrap()),
+            Action::Save => {
+                self.file = Some(session.save(None).unwrap());
+                session.mark_saved();
+            }
+            Action::Walk(way) => {
+                let (done, undone) = {
+                    let steps = session.steps();
+                    (steps.done.len() as i32, steps.undone.len() as i32)
+                };
+                if session.walk(way).unwrap().is_some() {
+                    self.calculate();
+                    self.session.walk(-way.clamp(-done, undone)).unwrap();
+                }
+            }
+            Action::Look(_) => {}
+        }
+        self.calculate();
+    }
+
+    /// Now and then: asks, answers, or forgets what was asked.
+    fn calculate(&mut self) {
+        for _ in 0..self.chance.below(4) {
+            match self.question.take() {
+                Some(_) if self.chance.one_in(6) => {
+                    self.session.abandon_errand();
+                    self.calculator = Calculator::default();
+                }
+                Some(question) => self.answer(&question),
+                None => self.question = self.session.next_errand().unwrap(),
+            }
+        }
+        self.window.look(self.session.document());
+    }
+
+    fn answer(&mut self, question: &[u8]) {
+        let answer = self.calculator.answer(question).unwrap().unwrap();
+        let is_overtaken = self.session.is_errand_overtaken();
+        let change = self.session.finish_errand(&answer).unwrap();
+        assert!(is_overtaken || change.is_some(), "a result that got lost");
+    }
+
+    /// Everything but what is shown for the moment.
+    fn is_like(&mut self, other: &Session) {
+        let (own, others) = (self.session.document(), other.document());
+        let [a, b] = [own, others].map(Document::without_results);
+        assert_eq!(a, b, "it matters when results come");
+        assert_eq!(self.session.steps(), other.steps());
+        assert_eq!(self.session.is_modified(), other.is_modified());
+        own.object_infos().unwrap();
+        self.journal.push_str(&self.session.take_journal());
+    }
+
+    fn finish(&mut self, other: &Session) {
+        self.journal.push_str(&self.session.take_journal());
+        let recovery = Session::default().recover(self.file.as_deref(), &self.journal);
+        assert_eq!(recovery.unwrap().lost, 0, "lines of the journal were lost");
+        if let Some(question) = self.question.take() {
+            self.answer(&question);
+        }
+        while let Some(question) = self.session.next_errand().unwrap() {
+            self.answer(&question);
+        }
+        // Now also what is shown.
+        assert_eq!(self.session.document(), other.document(), "other results");
+    }
 }
 
 impl Run {
@@ -1134,6 +1529,8 @@ impl Run {
             file: None,
             worked: BTreeMap::new(),
             idle: BTreeMap::new(),
+            patient: Patient::new(scene),
+            is_slow: false,
         }
     }
 
@@ -1143,6 +1540,21 @@ impl Run {
     }
 
     fn act(&mut self, action: Action) {
+        let start = Instant::now();
+        self.patient.act(action.clone());
+        self.act_alone(action.clone());
+        self.patient.is_like(&self.session);
+        // No failure, but somebody should have a look: the user would wait for it as well.
+        let time = start.elapsed().as_secs();
+        if time >= 5 {
+            let sizes = self.session.document().object_infos().unwrap();
+            let sizes: Vec<_> = sizes.iter().map(|it| it.face_count).collect();
+            eprintln!("slow, {time} s with now {sizes:?} faces: {action:?}");
+            self.is_slow = true;
+        }
+    }
+
+    fn act_alone(&mut self, action: Action) {
         let session = &mut self.session;
         let before = session.document().clone();
         let steps = session.steps();
@@ -1299,6 +1711,7 @@ impl Run {
 
     fn finish(mut self, scene: usize) -> Self {
         self.recovers();
+        self.patient.finish(&self.session);
         let end = self.session.document().clone();
         let had_undone = !self.session.steps().undone.is_empty();
         while self.session.undo().unwrap().is_some() {}
@@ -1347,7 +1760,7 @@ fn look(document: &Document, seed: u64) {
     let hit = document.knife_query(ray, reach, sight);
     let mut path = chance.knife_path(document);
     path.extend(hit.ok().flatten().map(|hit| hit.place));
-    let _ = document.knife_line(&path, sight, &mut KnifeMemory::default());
+    let _ = document.knife_line(&path, sight);
     let mut corner = |x: f64, y: f64| Ray {
         origin: [origin[0] + x * far, origin[1] + y * far, origin[2]],
         direction: match chance.one_in(30) {
@@ -1380,13 +1793,17 @@ fn look(document: &Document, seed: u64) {
     document.edit_buffers().map(drop).unwrap_or_default();
     document.edit_parts(5).unwrap();
     let _ = document.box_around_marked();
-    for (id, mesh) in document.meshes() {
-        document.render_buffers(id).unwrap();
-        document.face_directions(id).unwrap();
-        let object = document.objects().find(|(_, object)| object.mesh == id);
-        let face = chance.below(mesh.face_count() + 1);
-        let corners = document.face_corners(object.unwrap().0, face as u32);
-        assert_eq!(corners.unwrap().is_empty(), face == mesh.face_count());
+    let objects = document.object_ids();
+    let shown: BTreeMap<_, _> = objects
+        .map(|id| (document.evaluated(id).unwrap().id, id))
+        .collect();
+    for (mesh, id) in shown {
+        document.render_buffers(mesh).unwrap();
+        document.face_directions(mesh).unwrap();
+        let count = document.mesh_of(id).unwrap().face_count();
+        let face = chance.below(count + 1);
+        let corners = document.face_corners(id, face as u32);
+        assert_eq!(corners.unwrap().is_empty(), face == count);
     }
     document.image_infos();
     document.group_infos();
@@ -1710,7 +2127,88 @@ fn prepared_objects(chance: &mut Chance, document: &Document) -> Vec<Command> {
     };
     let kind = chance.kind();
     let object = chance.object(document);
-    match chance.below(5) {
+    let add = |chance: &mut Chance| Command::AddModifier {
+        objects: objects.clone(),
+        modifier: chance.modifier(document),
+    };
+    // Most often it stands in the object, or half of it does.
+    let inside = |chance: &mut Chance| {
+        let bounds = document.exact_bounds(object).ok().flatten();
+        let bounds = bounds.unwrap_or_default();
+        let position = std::array::from_fn(|axis| {
+            let part = chance.positive();
+            bounds.min[axis] + part * bounds.size()[axis]
+        });
+        let size = bounds.size().into_iter().fold(0.0, f32::max).max(0.001) * 0.6;
+        let shape = match chance.one_in(2) {
+            true => Shape::Cube { size },
+            false => Shape::Cylinder {
+                radius: size / 2.0,
+                height: 2.0 * size,
+                segments: 7,
+            },
+        };
+        // Its geometry gets the first number.
+        let new = ObjectId(document.last_id() + 2);
+        (new, Command::AddObject { shape, position })
+    };
+    match chance.below(10) {
+        8 => {
+            let (new, add_new) = inside(chance);
+            let set_hole = Command::SetHole {
+                objects: vec![new],
+                hole: true,
+            };
+            let group = Command::CreateGroup {
+                objects: vec![object, new],
+                text: String::new(),
+            };
+            let last = match chance.below(3) {
+                0 => Command::JoinObjects {
+                    objects: vec![object, new],
+                    into: object,
+                },
+                1 => turned(chance),
+                _ => apply,
+            };
+            vec![add(chance), add_new, set_hole, group, last]
+        }
+        9 => {
+            let (new, add_new) = inside(chance);
+            let with_new = Command::AddModifier {
+                objects: vec![object],
+                modifier: Modifier::Combine {
+                    with: Some(new),
+                    how: chance.combining(),
+                },
+            };
+            let last = match chance.below(3) {
+                0 => Command::MakeModifierPermanent {
+                    objects: vec![object],
+                    index: chance.below(2) as u32,
+                },
+                1 => turned(chance),
+                _ => apply,
+            };
+            vec![add_new, with_new, add(chance), last]
+        }
+        5 => vec![
+            copies,
+            add(chance),
+            Command::StartEditing { object, kind },
+            turned(chance),
+        ],
+        6 => {
+            let (first, second) = (add(chance), add(chance));
+            let index = chance.below(2) as u32;
+            let permanent = Command::MakeModifierPermanent { objects, index };
+            vec![first, second, copies, permanent]
+        }
+        7 => {
+            let at = chance.pick(&[OriginAt::Base, OriginAt::Center]);
+            let add = add(chance);
+            vec![copies, add, Command::SetOrigin { objects, at }, apply]
+        }
         // Linked copies in different shapes that get their own one again.
         0 => vec![copies, turned(chance), apply],
         1 => vec![copies, Command::MakeUnique { objects }, turned(chance)],
@@ -1745,7 +2243,10 @@ fn prepared_objects(chance: &mut Chance, document: &Document) -> Vec<Command> {
 
 fn is_too_large(document: &Document) -> bool {
     let corners: usize = document.meshes().map(|(_, mesh)| mesh.corner_count()).sum();
-    corners > MOST_CORNERS || document.object_ids().count() > MOST_OBJECTS
+    // Every mirror can double what is shown.
+    let shown = document.object_ids().map(|id| document.mesh_of(id));
+    let shown: usize = shown.map(|mesh| mesh.unwrap().corner_count()).sum();
+    corners.max(shown) > MOST_CORNERS || document.object_ids().count() > MOST_OBJECTS
 }
 
 /// What the panic said.
@@ -1811,13 +2312,18 @@ fn every_command_in_any_order() {
                     actions.push(action.clone());
                     run.act(action);
                 }
-                if is_too_large(run.session.document()) {
+                if run.is_slow || is_too_large(run.session.document()) {
                     break;
                 }
             }
             run.finish(scene)
         };
-        match catch_unwind(AssertUnwindSafe(run)) {
+        let start = Instant::now();
+        let result = catch_unwind(AssertUnwindSafe(run));
+        if start.elapsed().as_secs() >= 10 {
+            eprintln!("slow, run {seed}");
+        }
+        match result {
             Ok(run) => {
                 for (all, of_run) in [(&mut worked, run.worked), (&mut idle, run.idle)] {
                     for (name, count) in of_run {
@@ -1919,12 +2425,81 @@ fn a_file_with_any_wrong_value_is_refused_or_harmless() {
     for scene in [1, 3] {
         let mut session = Session::new(start(scene));
         let object = session.document().object_ids().last().unwrap();
-        let kind = ElementKind::Edges;
-        session
-            .execute(Command::StartEditing { object, kind })
-            .unwrap();
-        let by = SelectBy::All;
-        session.execute(Command::SelectBy { by }).unwrap();
+        let (kind, by) = (ElementKind::Edges, SelectBy::All);
+        let modifier = Modifier::Mirror {
+            axis: Axis::Z,
+            keep: AxisSide::Negative,
+            offset: 0.25,
+        };
+        let row = Modifier::Repeat {
+            count: 2,
+            beside: Beside::Right,
+            gap: [0.0, 0.5, 0.0],
+            join: true,
+        };
+        let circle = Modifier::RepeatAround {
+            count: 3,
+            axis: Axis::Y,
+            angle: 1.0,
+            center: [0.0, 0.0, 2.0],
+            rise: 0.25,
+            join: false,
+        };
+        let effect = |modifier| Command::AddModifier {
+            objects: vec![object],
+            modifier,
+        };
+        // Not all of them on one: that would be a large object, calculated anew for every value.
+        let other = session.document().object_ids().next().unwrap();
+        let effect_on_other = |modifier| Command::AddModifier {
+            objects: vec![other],
+            modifier,
+        };
+        for command in [
+            effect(modifier),
+            effect(row),
+            effect(circle),
+            effect(Modifier::SmoothSurface { level: 1 }),
+            effect_on_other(Modifier::MergeNear { distance: 0.001 }),
+            effect_on_other(Modifier::Triangulate),
+            effect_on_other(Modifier::Simplify { share: 0.5 }),
+            effect_on_other(Modifier::Thicken {
+                thickness: 0.1,
+                side: WallSide::Both,
+            }),
+            effect_on_other(Modifier::RoundEdges {
+                width: 0.01,
+                segments: 2,
+                angle: 0.5,
+            }),
+            effect_on_other(Modifier::Bend {
+                end: End::Left,
+                angle: 0.5,
+                direction: 0.5,
+                steps: 2,
+            }),
+            effect_on_other(Modifier::Twist {
+                end: End::Top,
+                angle: 0.5,
+                steps: 2,
+            }),
+            effect_on_other(Modifier::Taper {
+                end: End::Back,
+                size: 0.5,
+            }),
+            effect_on_other(Modifier::Combine {
+                with: Some(object),
+                how: Combining::Join,
+            }),
+            Command::SetHole {
+                objects: vec![object],
+                hole: true,
+            },
+            Command::StartEditing { object, kind },
+            Command::SelectBy { by },
+        ] {
+            session.execute(command).unwrap();
+        }
         let good = Patch::between(&Document::default(), session.document());
         let good = serde_json::to_value(good).unwrap();
         let mut places = vec![];
@@ -1956,11 +2531,15 @@ fn a_file_with_any_wrong_value_is_refused_or_harmless() {
                         let command = &examples[chance.below(examples.len())];
                         let _ = session.execute(command.clone());
                     }
-                    session.document().object_infos().unwrap();
-                    for (_, mesh) in session.document().meshes() {
+                    let now = session.document();
+                    now.object_infos().unwrap();
+                    for (_, mesh) in now.meshes() {
                         mesh.validate().unwrap();
                     }
-                    saves(session.document());
+                    for id in now.object_ids() {
+                        now.mesh_of(id).unwrap().validate().unwrap();
+                    }
+                    saves(now);
                 };
                 let result = catch_unwind(AssertUnwindSafe(use_it));
                 assert!(result.is_ok(), "{what}: {}", why(&*result.unwrap_err()));

@@ -98,17 +98,21 @@ export function isMeantForElement(target: EventTarget | null, code: string): boo
   if (isInPopover && /^F\d/.test(code)) return false;
   if (isTyping(target)) return true;
   if (!(target instanceof HTMLElement)) return false;
+  // They move a slider.
+  if (target.matches('input[type="range"]') && /^(Arrow|Page|Home$|End$)/.test(code)) return true;
   if (target.closest('[role="dialog"], [role="menu"]')) return true;
   // Tab goes on to the next button, unless nothing has the focus.
   if (code === 'Tab') return target !== document.body;
   return (code === 'Space' || code === 'Enter') && target.matches('button, a, input, [role]');
 }
 
-/** Letters typed into a field are text, not shortcuts. A box that was ticked takes no text. */
+/** Letters typed into a field are text, not shortcuts. A ticked box or a slider takes no text. */
 export function isTyping(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
     (target.isContentEditable ||
-      target.matches('input:not([type="checkbox"], [type="radio"]), textarea, select'))
+      target.matches(
+        'input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select',
+      ))
   );
 }

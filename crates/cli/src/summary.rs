@@ -2,7 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use polyfinch_core::{Bounds, CoreError, Document, EditPart, ElementKind, ObjectId, PartName};
+use polyfinch_core::{
+    Bounds, CoreError, Document, EditPart, ElementKind, ModifierProblem, Object, ObjectId,
+    PartName, Role, StackedModifier,
+};
 use serde::Serialize;
 
 use crate::texts::Texts;
@@ -50,11 +53,33 @@ pub struct ObjectView {
     group: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     attached_to: Option<String>,
+    /// What a text says. Gone as soon as its parts have been changed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    words: Option<String>,
+    /// In the order in which they are applied; the size and the box are those of the result.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    effects: Vec<EffectView>,
+    /// `hole`: meant to cut, but in no group with something solid. `tool`: at work in others, as a
+    /// hole or in one of their effects, and no part of the model itself. Left out for all others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    role: Option<Role>,
+    /// Why effects do nothing at the moment, and why holes are not cut out of it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    problems: Vec<ModifierProblem>,
     #[serde(skip_serializing_if = "is_false")]
     hidden: bool,
     /// A photo or drawing to look at while modelling, not a part of the model.
     #[serde(skip_serializing_if = "is_false")]
     reference_picture: bool,
+}
+
+#[derive(Serialize)]
+struct EffectView {
+    #[serde(flatten)]
+    step: StackedModifier,
+    /// The object that `with` means.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    partner: Option<String>,
 }
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde wants a reference")]
@@ -177,12 +202,27 @@ impl<'a> Reader<'a> {
         )
     }
 
+    fn words(&self, object: &Object) -> Option<String> {
+        let text = self.document.mesh(object.mesh).ok()?.text()?;
+        Some(text.words.clone())
+    }
+
+    fn effects(&self, object: &Object) -> Vec<EffectView> {
+        let steps = object.modifiers.iter().cloned();
+        let view = |step: StackedModifier| EffectView {
+            partner: step.modifier.partner().map(|id| self.name(id)),
+            step,
+        };
+        steps.map(view).collect()
+    }
+
     /// These objects as far as they exist, and how many were left out.
     pub fn views(
         &self,
         wanted: &BTreeSet<ObjectId>,
     ) -> Result<(Vec<ObjectView>, usize), CoreError> {
         let mut views = Vec::new();
+        let roles = self.document.roles();
         for &id in wanted.iter().take(MOST_LISTED) {
             let object = self.document.object(id)?;
             let transform = object.transform;
@@ -199,6 +239,7 @@ impl<'a> Reader<'a> {
             views.push(ObjectView {
                 name: self.texts.shown(&object.name),
                 id,
+                words: self.words(object),
                 size: size.map(tidy),
                 position: transform.position.map(tidy),
                 degrees: (degrees != [0.0; 3]).then_some(degrees),
@@ -206,6 +247,9 @@ impl<'a> Reader<'a> {
                 max: bounds.map(|bounds| bounds.max.map(tidy)),
                 group: group.map(|group| self.texts.shown(&group.name)),
                 attached_to: object.follows.map(|id| self.name(id)),
+                effects: self.effects(object),
+                role: roles.get(&id).copied().filter(|role| *role != Role::Solid),
+                problems: self.document.problems(id)?,
                 hidden: !object.visible,
                 reference_picture: object.image.is_some(),
             });
@@ -263,10 +307,11 @@ impl<'a> Reader<'a> {
 
     pub fn totals(&self) -> Result<Totals, CoreError> {
         let mut boxes = Vec::new();
-        for id in self.document.object_ids() {
+        for (id, role) in self.document.roles() {
             let object = self.document.object(id)?;
             if object.visible
                 && object.image.is_none()
+                && role == Role::Solid
                 && let Some(bounds) = self.document.exact_bounds(id)?
             {
                 boxes.push((id, bounds));

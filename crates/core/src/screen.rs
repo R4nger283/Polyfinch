@@ -371,8 +371,8 @@ impl Document {
             return Ok(vec![]);
         };
         let mut found = vec![];
-        for (id, object) in self.visible_objects() {
-            let mesh = self.evaluated(object)?.mesh;
+        for (id, object) in self.seen_objects() {
+            let mesh = self.evaluated(id)?.mesh;
             let space = LocalSpace::of(object);
             // Like in the box: a picture often lies behind everything else.
             let is_found = match object.image {

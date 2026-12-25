@@ -12,5 +12,7 @@ export default defineConfig({
     watch: { ignored: ['**/target/**', '**/src-tauri/**', '**/tools/**'] },
   },
   build: { target: 'es2023', chunkSizeWarningLimit: 1500 },
+  // The worker imports the core like the window does.
+  worker: { format: 'es' },
   test: { include: ['src/**/*.test.ts'], environment: 'node' },
 });

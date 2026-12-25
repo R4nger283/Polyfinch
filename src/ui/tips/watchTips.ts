@@ -59,8 +59,9 @@ export function watchForTips({ session, viewport, viewSize, guide }: TipOptions)
     };
   };
   function isBusy(): boolean {
-    const { dialog, unsavedQuestion, fatal, renaming } = getState();
-    const isInTheWay = Boolean(dialog ?? unsavedQuestion ?? fatal) || renaming !== null;
+    const { dialog, unsavedQuestion, fatal, renaming, jobs } = getState();
+    const isInTheWay =
+      Boolean(dialog ?? unsavedQuestion ?? fatal) || renaming !== null || jobs.length > 0;
     return isInTheWay || guide.getSnapshot().phase !== 'idle';
   }
 

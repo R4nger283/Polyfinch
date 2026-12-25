@@ -1,7 +1,10 @@
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use thiserror::Error;
+
+use crate::edit::Links;
+use crate::text::Text;
 
 /// Compact mesh storage: what the document keeps and what display code reads.
 ///
@@ -12,7 +15,7 @@ use thiserror::Error;
 /// Each array is its own `Arc`, so changing one later does not copy the others.
 ///
 /// [`validate`]: MeshData::validate
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct MeshData {
     points: Arc<Vec<[f32; 3]>>,
     /// One entry per face plus a final one equal to the corner count:
@@ -27,8 +30,38 @@ pub struct MeshData {
     smooth: Arc<Vec<bool>>,
     /// Edges of faces with a look of their own: the lower point first, sorted, each once.
     edge_looks: Arc<Vec<EdgeLook>>,
+    /// What it was written from. Every other change makes it a shape like any other, so all that
+    /// builds or changes a mesh leaves this out.
+    text: Option<Arc<Text>>,
     /// Kept because every list of objects asks for it.
     bounds: Option<Bounds>,
+    links: KnownLinks,
+}
+
+/// Who is next to whom, which is the same for all meshes with these faces and edges. Known as
+/// long as somebody keeps it: the table is larger than the mesh.
+#[derive(Debug, Clone, Default)]
+struct KnownLinks(Arc<Mutex<Weak<Links>>>);
+
+/// Costs nothing for copies, which share their arrays, however large they are.
+impl PartialEq for MeshData {
+    fn eq(&self, other: &Self) -> bool {
+        same(&self.points, &other.points)
+            && self.has_same_parts(other)
+            && self.looks_like(other)
+            && self.text == other.text
+    }
+}
+
+fn same<T: PartialEq>(a: &Arc<Vec<T>>, b: &Arc<Vec<T>>) -> bool {
+    Arc::ptr_eq(a, b) || a == b
+}
+
+impl KnownLinks {
+    fn lock(&self) -> MutexGuard<'_, Weak<Links>> {
+        // Nothing in there can be left half done.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 /// How the surface goes on across an edge between two smooth faces. Edges without a look of their
@@ -82,7 +115,7 @@ impl MeshError {
 }
 
 /// Axis-aligned box in metres.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Bounds {
     pub min: [f32; 3],
     pub max: [f32; 3],
@@ -135,6 +168,8 @@ impl MeshData {
             loose_edges: Arc::default(),
             smooth: Arc::default(),
             edge_looks: Arc::default(),
+            text: None,
+            links: KnownLinks::default(),
         };
         mesh.validate()?;
         Ok(mesh)
@@ -159,18 +194,27 @@ impl MeshData {
             edges.retain(|edge| !of_faces.contains(edge));
         }
         self.loose_edges = Arc::new(edges);
+        self.links = KnownLinks::default();
+        self.text = None;
         self.validate_extras()?;
         Ok(self)
     }
 
     /// The same faces and edges with their points elsewhere; there must be as many as before.
     pub fn with_points(&self, points: Vec<[f32; 3]>) -> Result<Self, MeshError> {
-        let mesh = Self {
+        let mut mesh = Self {
             bounds: Bounds::of(&points),
             points: Arc::new(points),
+            text: None,
             ..self.clone()
         };
-        mesh.validate()?;
+        if mesh.point_count() == self.point_count() {
+            // Everything else has been checked.
+            mesh.validate_points()?;
+        } else {
+            mesh.links = KnownLinks::default();
+            mesh.validate()?;
+        }
         Ok(mesh)
     }
 
@@ -181,6 +225,7 @@ impl MeshData {
         }
         let has_any = smooth.contains(&true);
         self.smooth = Arc::new(if has_any { smooth } else { vec![] });
+        self.text = None;
         Ok(self)
     }
 
@@ -200,7 +245,15 @@ impl MeshData {
         let mut exists = self.are_edges_of_faces(&looks).into_iter();
         looks.retain(|_| exists.next() == Some(true));
         self.edge_looks = Arc::new(looks);
+        self.text = None;
         Ok(self)
+    }
+
+    /// Remembers what it was written from. The last thing to say about a mesh: whatever comes
+    /// later forgets it.
+    pub(crate) fn with_text(mut self, text: Option<Arc<Text>>) -> Self {
+        self.text = text;
+        self
     }
 
     /// The same from two lists.
@@ -241,13 +294,7 @@ impl MeshData {
         if u32::try_from(self.points.len()).is_err() || u32::try_from(self.corners.len()).is_err() {
             return Err(MeshError::TooLarge);
         }
-        if let Some(point) = self
-            .points
-            .iter()
-            .position(|point| point.iter().any(|value| !value.is_finite()))
-        {
-            return Err(MeshError::PointNotFinite { point });
-        }
+        self.validate_points()?;
         let ends_match = self.face_starts.first() == Some(&0)
             && self.face_starts.last().map(|&end| end as usize) == Some(self.corners.len());
         if !ends_match {
@@ -276,6 +323,14 @@ impl MeshData {
             }
         }
         self.validate_extras()
+    }
+
+    fn validate_points(&self) -> Result<(), MeshError> {
+        let is_wrong = |point: &[f32; 3]| point.iter().any(|value| !value.is_finite());
+        match self.points.iter().position(is_wrong) {
+            Some(point) => Err(MeshError::PointNotFinite { point }),
+            None => Ok(()),
+        }
     }
 
     fn validate_extras(&self) -> Result<(), MeshError> {
@@ -387,19 +442,36 @@ impl MeshData {
         self.corner_count().saturating_sub(2 * self.face_count())
     }
 
+    /// The words that it was written from, if nothing else has changed it since.
+    pub fn text(&self) -> Option<&Arc<Text>> {
+        self.text.as_ref()
+    }
+
     /// `None` when the mesh has no points.
     pub fn bounds(&self) -> Option<Bounds> {
         self.bounds
     }
 
-    /// Whether it shares its faces and edges with `other`, as after [`with_points`]. Equal ones in
-    /// an array of their own do not count.
-    ///
-    /// [`with_points`]: MeshData::with_points
-    pub(crate) fn has_parts_of(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.face_starts, &other.face_starts)
-            && Arc::ptr_eq(&self.corners, &other.corners)
-            && Arc::ptr_eq(&self.loose_edges, &other.loose_edges)
+    /// The same faces and edges, compared one by one if need be.
+    pub(crate) fn has_same_parts(&self, other: &Self) -> bool {
+        self.point_count() == other.point_count()
+            && same(&self.face_starts, &other.face_starts)
+            && same(&self.corners, &other.corners)
+            && same(&self.loose_edges, &other.loose_edges)
+    }
+
+    /// Its faces and edges are smooth or sharp like those of the other one.
+    pub(crate) fn looks_like(&self, other: &Self) -> bool {
+        same(&self.smooth, &other.smooth) && same(&self.edge_looks, &other.edge_looks)
+    }
+
+    /// The table of [`Topology`](crate::edit::Topology), if somebody has it.
+    pub(crate) fn links(&self) -> Option<Arc<Links>> {
+        self.links.lock().upgrade()
+    }
+
+    pub(crate) fn remember_links(&self, links: &Arc<Links>) {
+        *self.links.lock() = Arc::downgrade(links);
     }
 
     /// Bytes that this mesh needs and `other` does not already hold.

@@ -5,13 +5,15 @@ use crate::arrange::{AlignTo, Axis};
 use crate::command::{Command, ImportedObject};
 use crate::document::{Document, GroupId, ObjectId};
 use crate::edit::{
-    AxisSide, BisectKeep, ElementKind, ElementTrait, Elements, ExtrudeWay, Falloff, KnifePlace,
-    MergeAt, OriginAt, SelectBy, SelectHow, SimilarBy, Soft, TriangleWay,
+    AxisSide, BisectKeep, Combining, ElementKind, ElementTrait, Elements, ExtrudeWay, Falloff,
+    KnifePlace, MergeAt, OriginAt, SelectBy, SelectHow, SimilarBy, Soft, TriangleWay,
 };
 use crate::error::CoreError;
 use crate::frames::Around;
 use crate::image::{Facing, ImageBytes, ImageDepth, ImageLook};
+use crate::modifiers::{Beside, End, Modifier, WallSide};
 use crate::shapes::Shape;
+use crate::text::{Text, TextAlign};
 use crate::transform::Transform;
 
 const CUBE: Shape = Shape::Cube { size: 1.0 };
@@ -57,6 +59,18 @@ pub(crate) fn import_command(count: usize) -> Result<Command, CoreError> {
 /// A PNG of one grey pixel.
 pub(crate) const PIXEL: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x00\x00\x00\x00:~\x9bU\x00\x00\x00\nIDATx\x9cch\x00\x00\x00\x82\x00\x81w\xcdr\xb6\x00\x00\x00\x00IEND\xaeB`\x82";
 
+fn text_command() -> Command {
+    Command::AddText {
+        text: Text {
+            words: "Ayşe".to_owned(),
+            size: 0.5,
+            depth: 0.2,
+            align: TextAlign::Center,
+        },
+        position: [-4.0, 0.0, 0.0],
+    }
+}
+
 pub(crate) fn image_command() -> Command {
     Command::AddImage {
         data: ImageBytes::from(PIXEL),
@@ -68,6 +82,38 @@ pub(crate) fn image_command() -> Command {
         look: ImageLook::default(),
     }
 }
+
+/// The seat gets a twin 1.5 m to its left.
+const TWIN: Modifier = Modifier::Mirror {
+    axis: Axis::X,
+    keep: AxisSide::Positive,
+    offset: -0.75,
+};
+
+/// The upper half stands on its head.
+const HOURGLASS: Modifier = Modifier::Mirror {
+    axis: Axis::Z,
+    keep: AxisSide::Positive,
+    offset: 0.25,
+};
+
+/// Four of them, each one 20 cm higher and right behind the one before.
+const STAIRS: Modifier = Modifier::Repeat {
+    count: 4,
+    beside: Beside::Back,
+    gap: [0.0, 0.0, 0.2],
+    join: true,
+};
+
+/// Twelve around a place 3 m to the left.
+const CIRCLE: Modifier = Modifier::RepeatAround {
+    count: 12,
+    axis: Axis::Z,
+    angle: std::f32::consts::TAU,
+    center: [-3.0, 0.0, 0.0],
+    rise: 0.0,
+    join: true,
+};
 
 /// What has to be done in [`scene`] before an example works: commands that change the points,
 /// edges and faces need an object that is being edited and something selected. Nothing for the
@@ -85,6 +131,7 @@ pub(crate) fn before(command: &Command, ids: [ObjectId; 5]) -> Vec<Command> {
     let top = || select(Elements::Faces(vec![1]));
     match command {
         Command::SetImageLook { .. } => vec![image_command()],
+        Command::SetText { .. } => vec![text_command()],
         Command::FillGap { .. } => vec![
             start,
             top(),
@@ -148,6 +195,20 @@ pub(crate) fn before(command: &Command, ids: [ObjectId; 5]) -> Vec<Command> {
             offset: [0.0, 3.0, 0.0],
             linked: true,
         }],
+        Command::SetModifier { objects, .. }
+        | Command::SetModifierEnabled { objects, .. }
+        | Command::RemoveModifier { objects, .. }
+        | Command::MakeModifierPermanent { objects, .. } => vec![Command::AddModifier {
+            objects: objects.clone(),
+            modifier: TWIN,
+        }],
+        Command::MoveModifier { objects, .. } => {
+            let add = |modifier| Command::AddModifier {
+                objects: objects.clone(),
+                modifier,
+            };
+            vec![add(TWIN), add(HOURGLASS)]
+        }
         _ if command.needs_editing() => vec![start, top()],
         _ => vec![],
     }
@@ -159,7 +220,7 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
     let (object, objects) = (seat, vec![seat]);
     let three = vec![cushion, table, lamp];
     Ok(vec![
-        // The first four add something and need no object.
+        // The first five add something and need no object.
         Command::AddObject {
             shape: Shape::Torus {
                 radius: 1.0,
@@ -175,6 +236,15 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
             offset: [0.0, 4.0, 0.0],
         },
         image_command(),
+        text_command(),
+        Command::SetText {
+            // The text that `before` adds: its geometry got the id between.
+            object: ObjectId(group.0 + 2),
+            words: Some("Ayşe and Ece".to_owned()),
+            size: Some(0.75),
+            depth: None,
+            align: Some(TextAlign::Left),
+        },
         Command::SetImageLook {
             // The picture that `before` adds: its geometry and its bytes got the two ids between.
             objects: vec![ObjectId(group.0 + 3)],
@@ -263,6 +333,11 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
             objects: vec![seat, back],
             into: seat,
         },
+        Command::CombineObjects {
+            objects: vec![seat, back],
+            into: seat,
+            how: Combining::Join,
+        },
         Command::SetOrigin {
             objects: objects.clone(),
             at: OriginAt::Center,
@@ -283,6 +358,103 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
         Command::SmoothByAngle {
             objects: objects.clone(),
             angle: 0.52,
+        },
+        Command::AddModifier {
+            objects: objects.clone(),
+            modifier: TWIN,
+        },
+        Command::AddModifier {
+            objects: objects.clone(),
+            modifier: STAIRS,
+        },
+        Command::AddModifier {
+            objects: objects.clone(),
+            modifier: CIRCLE,
+        },
+        Command::AddModifier {
+            objects: objects.clone(),
+            modifier: Modifier::SmoothSurface { level: 2 },
+        },
+        Command::AddModifier {
+            objects: vec![table],
+            modifier: Modifier::Thicken {
+                thickness: 0.02,
+                side: WallSide::Inside,
+            },
+        },
+        Command::AddModifier {
+            objects: vec![table],
+            modifier: Modifier::RoundEdges {
+                width: 0.02,
+                segments: 3,
+                angle: std::f32::consts::FRAC_PI_6,
+            },
+        },
+        Command::AddModifier {
+            objects: vec![table],
+            modifier: Modifier::Bend {
+                end: End::Right,
+                angle: 0.5,
+                direction: 0.0,
+                steps: 12,
+            },
+        },
+        Command::AddModifier {
+            objects: vec![table],
+            modifier: Modifier::Twist {
+                end: End::Top,
+                angle: 0.5,
+                steps: 12,
+            },
+        },
+        Command::AddModifier {
+            objects: vec![table],
+            modifier: Modifier::Taper {
+                end: End::Top,
+                size: 0.8,
+            },
+        },
+        Command::AddModifier {
+            objects: vec![table],
+            modifier: Modifier::Simplify { share: 0.5 },
+        },
+        Command::AddModifier {
+            objects: vec![table],
+            modifier: Modifier::Triangulate,
+        },
+        Command::AddModifier {
+            objects: vec![table],
+            modifier: Modifier::MergeNear { distance: 0.001 },
+        },
+        Command::AddModifier {
+            objects: vec![seat],
+            modifier: Modifier::Combine {
+                with: Some(back),
+                how: Combining::Join,
+            },
+        },
+        Command::SetModifier {
+            objects: objects.clone(),
+            index: 0,
+            modifier: HOURGLASS,
+        },
+        Command::SetModifierEnabled {
+            objects: objects.clone(),
+            index: 0,
+            enabled: false,
+        },
+        Command::MoveModifier {
+            objects: objects.clone(),
+            index: 1,
+            to: 0,
+        },
+        Command::RemoveModifier {
+            objects: objects.clone(),
+            index: 0,
+        },
+        Command::MakeModifierPermanent {
+            objects: objects.clone(),
+            index: 0,
         },
         Command::StartEditing {
             object: table,
@@ -442,6 +614,10 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
         Command::SetFacesSmooth { smooth: true },
         Command::MarkSharp { sharp: true },
         Command::SeparateFaces {},
+        Command::SetHole {
+            objects: objects.clone(),
+            hole: true,
+        },
         Command::SetVisible {
             objects: objects.clone(),
             visible: false,

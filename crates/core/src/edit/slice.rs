@@ -70,7 +70,7 @@ pub(super) struct Slicing<'a> {
 }
 
 /// A side of a face from point to point, and whether that face is smooth.
-type Side = ([u32; 2], bool);
+pub(super) type Side = ([u32; 2], bool);
 
 pub(super) struct Sliced {
     pub mesh: MeshData,
@@ -231,7 +231,7 @@ fn directed(outline: &[u32]) -> impl Iterator<Item = [u32; 2]> + '_ {
 
 /// Closes every opening that these sides of faces surround. They all lie in one plane; `outside`
 /// is the direction in which nothing is left.
-fn close(draft: &mut Draft, mut open: Vec<Side>, outside: DVec3) {
+pub(super) fn close(draft: &mut Draft, mut open: Vec<Side>, outside: DVec3) {
     let Some(outside) = outside.try_normalize() else {
         return;
     };
@@ -243,12 +243,19 @@ fn close(draft: &mut Draft, mut open: Vec<Side>, outside: DVec3) {
         true => (right, up),
         false => (up, right),
     };
-    let mut flat = HashMap::new();
-    for &point in open.iter().flat_map(|(side, _)| side) {
+    // Numbered anew without gaps and in the same order: looking up places is most of the work.
+    let mut points: Vec<u32> = open.iter().flat_map(|(side, _)| *side).collect();
+    points.sort_unstable();
+    points.dedup();
+    let flat = points.iter().map(|&point| {
         let place = exact(draft.point(point));
-        flat.insert(point, DVec2::new(place.dot(right), place.dot(up)));
+        DVec2::new(place.dot(right), place.dot(up))
+    });
+    let flat: Vec<_> = flat.collect();
+    for (side, _) in &mut open {
+        *side = side.map(|point| points.partition_point(|&it| it < point) as u32);
     }
-    let place = |point: u32| flat.get(&point).copied().unwrap_or_default();
+    let place = |point: u32| flat.get(point as usize).copied().unwrap_or_default();
 
     let mut rings = rings(&open, &place);
     for ring in &mut rings {
@@ -305,6 +312,9 @@ fn close(draft: &mut Draft, mut open: Vec<Side>, outside: DVec3) {
         let mut push = |mut face: Vec<u32>| {
             if votes < 0 {
                 face.reverse();
+            }
+            for point in &mut face {
+                *point = points[*point as usize];
             }
             draft.push(&face, smooth);
         };

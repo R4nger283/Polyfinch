@@ -32,24 +32,108 @@ pub enum AxisSide {
     Negative,
 }
 
+impl AxisSide {
+    fn sign(self) -> f64 {
+        match self {
+            Self::Positive => 1.0,
+            Self::Negative => -1.0,
+        }
+    }
+
+    pub(crate) fn other(self) -> Self {
+        match self {
+            Self::Positive => Self::Negative,
+            Self::Negative => Self::Positive,
+        }
+    }
+}
+
+/// The plane between the two sides, across one of the object's own axes.
+#[derive(Clone, Copy)]
+struct Middle {
+    axis: usize,
+    /// Where it crosses the axis.
+    at: f32,
+    /// The side that stays.
+    keep: AxisSide,
+}
+
+impl Middle {
+    fn cut(self, old: &MeshData) -> Cut {
+        let bounds = old.bounds().unwrap_or_default();
+        let sign = self.keep.sign();
+        // How large it will be at most.
+        let mut size = DVec3::from_array(bounds.size().map(f64::from));
+        let end = match self.keep {
+            AxisSide::Positive => bounds.max,
+            AxisSide::Negative => bounds.min,
+        };
+        let height = (f64::from(end[self.axis]) - f64::from(self.at)) * sign;
+        size[self.axis] = 2.0 * height.max(0.0);
+        Cut {
+            towards: DVec3::AXES[self.axis] * sign,
+            offset: -f64::from(self.at) * sign,
+            near: size.max_element() * PRECISION,
+        }
+    }
+
+    fn image(self, mut place: [f32; 3]) -> [f32; 3] {
+        let from = f64::from(place[self.axis]);
+        place[self.axis] = (2.0 * f64::from(self.at) - from) as f32;
+        place
+    }
+}
+
 /// Keeps one side of the object, seen from its origin along one of its own axes.
 pub(crate) fn symmetrize(work: &Work, axis: Axis, keep: AxisSide) -> Result<Outcome, CoreError> {
     let old = work.topology.mesh;
     let axis = axis as usize;
-    let sign = match keep {
-        AxisSide::Positive => 1.0,
-        AxisSide::Negative => -1.0,
+    let middle = Middle {
+        axis,
+        at: 0.0,
+        keep,
     };
-    let bounds = old.bounds().ok_or(CoreError::NothingLeft)?;
-    // How large it will be at most.
-    let mut size = DVec3::from_array(bounds.size().map(f64::from));
-    let end = if sign > 0.0 { bounds.max } else { bounds.min };
-    size[axis] = 2.0 * (f64::from(end[axis]) * sign).max(0.0);
-    let cut = Cut {
-        towards: DVec3::AXES[axis] * sign,
-        offset: 0.0,
-        near: size.max_element() * PRECISION,
+    let Some((mesh, new)) = with_image(work.topology, middle)? else {
+        let cut = middle.cut(old);
+        // Flat, and as it should be already, or nothing there.
+        let is_flat = old.points().iter().all(|&it| cut.side(it) == 0);
+        return Err(match is_flat && old.point_count() > 0 {
+            true => CoreError::NothingChanges,
+            false => CoreError::NothingLeft,
+        });
     };
+    if is_same_shape(old, &mesh) {
+        return Err(CoreError::NothingChanges);
+    }
+    Ok(Outcome::with_faces(mesh, new, work.kind))
+}
+
+/// The same for the effect, across any place on the axis. An object that lies on one side only is
+/// mirrored as a whole, whichever side is meant to stay: it never disappears. `None` if nothing
+/// changes.
+pub(crate) fn mirrored(
+    old: &MeshData,
+    axis: Axis,
+    at: f32,
+    keep: AxisSide,
+) -> Result<Option<MeshData>, CoreError> {
+    let topology = Topology::of(old);
+    let axis = axis as usize;
+    for keep in [keep, keep.other()] {
+        if let Some((mesh, _)) = with_image(&topology, Middle { axis, at, keep })? {
+            return Ok((!is_same_shape(old, &mesh)).then_some(mesh));
+        }
+    }
+    Ok(None)
+}
+
+/// One side with its mirror image, and the numbers of the faces of the image. `None` if nothing
+/// is there beside the middle.
+fn with_image(
+    topology: &Topology,
+    middle: Middle,
+) -> Result<Option<(MeshData, Vec<u32>)>, CoreError> {
+    let cut = middle.cut(topology.mesh);
     let half = Slicing {
         cut,
         keep: 1,
@@ -57,26 +141,22 @@ pub(crate) fn symmetrize(work: &Work, axis: Axis, keep: AxisSide) -> Result<Outc
         keeps_flat: true,
         faces: None,
     };
-    let half = match prepared(work.topology, &cut, axis)? {
+    let half = match prepared(topology, &cut, middle)? {
         Some(mesh) => half.run(&Topology::of(&mesh), &[])?.mesh,
-        None => half.run(work.topology, &[])?.mesh,
+        None => half.run(topology, &[])?.mesh,
     };
     let topology = Topology::of(&half);
     let count = half.point_count() as u32;
     let is_middle: Vec<_> = half.points().iter().map(|&it| cut.side(it) == 0).collect();
     if !is_middle.contains(&false) {
-        // Flat, and as it should be already, or nothing there.
-        return Err(match old.points().iter().all(|&it| cut.side(it) == 0) {
-            true => CoreError::NothingChanges,
-            false => CoreError::NothingLeft,
-        });
+        return Ok(None);
     }
 
     let mut draft = Draft::with_edges(&topology);
     let mut together = Sets::new(half.point_count());
     for point in (0..count).filter(|&point| is_middle[point as usize]) {
         let mut place = draft.point(point);
-        place[axis] = 0.0;
+        place[middle.axis] = middle.at;
         draft.move_point(point, place);
     }
     // What was a short way across the middle has no length any more.
@@ -89,8 +169,7 @@ pub(crate) fn symmetrize(work: &Work, axis: Axis, keep: AxisSide) -> Result<Outc
     draft.merge_looks(&own);
     let mut image = own.clone();
     for point in (0..count).filter(|&point| !is_middle[point as usize]) {
-        let mut place = draft.point(point);
-        place[axis] = -place[axis];
+        let place = middle.image(draft.point(point));
         image[point as usize] = draft.add_copy(point, place);
         if topology.edges_at(point).is_empty() {
             draft.keep_point(image[point as usize]);
@@ -121,23 +200,19 @@ pub(crate) fn symmetrize(work: &Work, axis: Axis, keep: AxisSide) -> Result<Outc
         let [a, b] = edge.map(|end| image[end as usize]);
         draft.add_edge(a, b);
     }
-    let mesh = draft.finish()?.mesh;
-    if is_same_shape(old, &mesh) {
-        return Err(CoreError::NothingChanges);
-    }
-    Ok(Outcome::with_faces(mesh, new, work.kind))
+    Ok(Some((draft.finish()?.mesh, new)))
 }
 
 /// The object with its seam in the middle and without the walls there, so that the cut leaves
 /// neither slivers nor loose faces. `None` if it is like that already.
-fn prepared(topology: &Topology, cut: &Cut, axis: usize) -> Result<Option<MeshData>, CoreError> {
+fn prepared(topology: &Topology, cut: &Cut, middle: Middle) -> Result<Option<MeshData>, CoreError> {
     let points = topology.mesh.points().iter();
     let mut sides: Vec<_> = points.map(|&point| cut.side(point)).collect();
     let mut draft = Draft::with_edges(topology);
     let seam = seam(topology.mesh, cut, &sides);
     for &point in &seam {
         let mut place = draft.point(point);
-        place[axis] = 0.0;
+        place[middle.axis] = middle.at;
         draft.move_point(point, place);
         sides[point as usize] = 0;
     }

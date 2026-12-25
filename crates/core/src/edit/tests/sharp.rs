@@ -899,6 +899,12 @@ proptest! {
             if is_other {
                 continue;
             }
+            // Only points have moved. One edge may lie now where another one was. But a cut can put
+            // a new point in the place of one that it takes away: then the numbers say nothing.
+            if name != "mesh.bisect" && before.has_same_parts(after) {
+                prop_assert_eq!(before.edge_looks(), after.edge_looks(), "{}", name);
+                continue;
+            }
             for (line, look) in &new {
                 if let Some(was) = old.get(line) {
                     let is_wire = |mesh: &MeshData| {
@@ -909,6 +915,13 @@ proptest! {
                     // One that came to lie on it may have had one; of two the sharp one counts.
                     let joins = name.starts_with("mesh.merge") || name == "mesh.weld";
                     let is_joined = joins && (was.is_none() || *look == Some(Look::Sharp));
+                    // So it is when the point in the middle of a line beside it goes.
+                    let beside = |other: &Line| {
+                        other != line && other.iter().any(|end| line.contains(end))
+                    };
+                    let had = |(other, had): (&Line, &Option<Look>)| had == look && beside(other);
+                    let is_joined = is_joined
+                        || (name == "mesh.dissolve" && look.is_some() && old.iter().any(had));
                     if !is_wire(after) && !is_wire(&before) && !is_joined {
                         prop_assert_eq!(was, look, "{} {:?}", name, line);
                     }

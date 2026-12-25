@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/cli", "crates/core", "crates/core-wasm", "crates/files", "src-tauri"]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.0"
 edition = "2024"
 publish = false
 
@@ -12,11 +12,13 @@ base64 = { version = "0.23.1", default-features = false, features = ["alloc"] }
 crc32fast = "1.5.6"
 glam = { version = "0.34.4", features = ["scalar-math"] }
 log = "0.4.35"
+manifold-rust = { version = "0.19.10", default-features = false }
 miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
 schemars = "1.2.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
 thiserror = "2.0.24"
 
 [workspace.lints.clippy]
@@ -28,3 +30,20 @@ panic = "warn"
 [profile.release]
 lto = true
 codegen-units = 1
+
+# They calculate so much that the tests would take minutes. Our own code keeps its checks.
+[profile.dev.package.manifold-rust]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package."*"]
+opt-level = 2
+# The checks for overflow and `debug_assert` stay.
+[profile.dev.package.polyfinch-core]
+opt-level = 1
+
+# While working: a little slower to run, many times quicker to build. Never for users.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true

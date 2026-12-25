@@ -3,6 +3,7 @@ import type { Command, CoreError, ElementKind, SceneId } from '../../session';
 import type { FileErrorCode, RecoveryEntry, UpdateSearch } from '../../platform';
 import type { DragInfo, Shading, Viewport, ViewTool } from '../../viewport';
 import type { FatalProblem } from '../errors/classify';
+import type { RunningJob } from '../jobs/withJob';
 import type { ProjectState, UnsavedAnswer } from '../project/project';
 import type { Tip } from '../tips/rules';
 import type { ToolDefinition } from '../tools/registry';
@@ -57,6 +58,12 @@ export type Notice =
         | 'recoveryNotKept'
         /** Fixing a transform has given linked copies different shapes. */
         | 'linksCut'
+        /** Nothing may be seen of it at first. */
+        | 'mirrorAdded'
+        /** What to do with a hole now, and why a group with one looks as before. */
+        | 'holeMade'
+        | 'holeNeedsSolid'
+        | 'holeMisses'
         /** Parts can be stretched only along the axes of their object. */
         | 'onlyObjectAxes';
     };
@@ -74,6 +81,8 @@ export interface UiState {
   recoverable: readonly RecoveryEntry[];
   /** What the import window is about. */
   imported: ImportReview | null;
+  /** Files that are being read or written, oldest first. */
+  jobs: readonly RunningJob[];
   /** For actions that do not start in a component. */
   viewport: Viewport | null;
   /** What a drag in the 3D view does; null is the plain select tool. */
@@ -140,6 +149,7 @@ export const useUi = create<UiState>()((set) => ({
   unsavedQuestion: null,
   recoverable: [],
   imported: null,
+  jobs: [],
   viewport: null,
   activeTool: 'move',
   elementKind: 'faces',

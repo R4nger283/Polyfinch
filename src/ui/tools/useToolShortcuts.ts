@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { holdsUpWindow } from '../jobs/withJob';
 import { useUi } from '../state/store';
 import { addPastedPictures, isFollowedByPaste, picturesIn } from '../transfer/pasting';
 import { tools, visibleTools, type ToolContext } from './registry';
@@ -10,8 +11,8 @@ export function useToolShortcuts(context: ToolContext | null): void {
   useEffect(() => {
     if (!context) return;
     const isBusy = () => {
-      const { fatal, dialog, unsavedQuestion } = useUi.getState();
-      return Boolean(fatal ?? dialog ?? unsavedQuestion);
+      const { fatal, dialog, unsavedQuestion, jobs } = useUi.getState();
+      return Boolean(fatal ?? dialog ?? unsavedQuestion) || jobs.some(holdsUpWindow);
     };
     function onKeyDown(event: KeyboardEvent) {
       if (!context || isMeantForElement(event.target, event.code) || isBusy()) return;

@@ -28,18 +28,18 @@ export interface AdjustableValue {
 }
 
 /** One of a few ways to do it. */
-export interface AdjustableChoice {
+export interface AdjustableChoice<Result = Command> {
   /** Like the one of a number. */
   id: string;
   label: TextKey;
   value: string;
   choices: readonly { value: string; text: TextKey }[];
-  with(value: string): Command;
+  with(value: string): Result;
 }
 
 type Vector = [number, number, number];
 const axes = ['X', 'Y', 'Z'] as const;
-const worldAxes = ['x', 'y', 'z'] as const;
+export const worldAxes = ['x', 'y', 'z'] as const;
 
 const shapeLabels: Partial<Record<string, TextKey>> = {
   size: 'field.size',
@@ -536,7 +536,7 @@ const falloffs = ['smooth', 'round', 'linear', 'sharp'] as const;
 const extrudeWays = ['together', 'evenThickness', 'each'] as const;
 const mergePlaces = ['center', 'eachPiece'] as const;
 const triangleWays = ['corners', 'center'] as const;
-const yesNo = ['no', 'yes'] as const;
+export const yesNo = ['no', 'yes'] as const;
 const cutParts = ['front', 'back', 'both'] as const;
 /** The side where the axis points comes first. */
 const sidesAlong = {
@@ -639,24 +639,7 @@ export function adjustableChoices(
     }
     case 'mesh.symmetrize': {
       const { params } = command;
-      const { axis = 'x', keep = 'positive' } = params;
-      const [positive, negative] = sidesAlong[axis];
-      return [
-        choice('sides', 'field.sides', ['x', 'y', 'z'], axis, (next) => ({
-          ...command,
-          params: { ...params, axis: next },
-        })),
-        choice(
-          'side',
-          'field.keptSide',
-          [positive, negative],
-          keep === 'positive' ? positive : negative,
-          (side) => ({
-            ...command,
-            params: { ...params, keep: side === positive ? 'positive' : 'negative' },
-          }),
-        ),
-      ];
+      return sideChoices(params, (sides) => ({ ...command, params: { ...params, ...sides } }));
     }
     case 'mesh.spin': {
       const { axis = [0, 0, 1] } = command.params;
@@ -766,13 +749,36 @@ function frameChoices(
   ];
 }
 
-function choice<Value extends string>(
+interface Sides {
+  axis?: (typeof worldAxes)[number];
+  keep?: 'positive' | 'negative';
+}
+
+/** Which two sides are made the same, and which one of them stays. */
+export function sideChoices<Result>(
+  { axis = 'x', keep = 'positive' }: Sides,
+  build: (sides: Sides) => Result,
+): AdjustableChoice<Result>[] {
+  const [positive, negative] = sidesAlong[axis];
+  return [
+    choice('sides', 'field.sides', worldAxes, axis, (next) => build({ axis: next, keep })),
+    choice(
+      'side',
+      'field.keptSide',
+      [positive, negative],
+      keep === 'positive' ? positive : negative,
+      (side) => build({ axis, keep: side === positive ? 'positive' : 'negative' }),
+    ),
+  ];
+}
+
+export function choice<Value extends string, Result>(
   id: string,
   label: TextKey,
   values: readonly Value[],
   value: Value,
-  build: (value: Value) => Command,
-): AdjustableChoice {
+  build: (value: Value) => Result,
+): AdjustableChoice<Result> {
   return {
     ...{ id, label, value },
     // Their texts are in `choice.<id>.<value>`; the test looks whether all of them exist.

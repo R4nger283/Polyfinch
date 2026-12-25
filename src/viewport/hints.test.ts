@@ -124,7 +124,7 @@ describe('focusBounds', () => {
   });
 
   it('has nothing to say about a hidden or missing object', () => {
-    const hidden = { ...box(1), visible: false };
+    const hidden = { ...box(1), visible: false, seen: false };
     expect(focusBounds([hidden], { focus: 1, ghost: null })).toBeNull();
     expect(focusBounds([box(1)], { focus: 7, ghost: null })).toBeNull();
     expect(focusBounds([box(1)], { focus: null, ghost })).toBeNull();

@@ -1,6 +1,8 @@
 //! What can be wrong with a file, and what an import leaves out.
 
-use serde::Serialize;
+use std::borrow::Cow;
+
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::error::ErrorParam::{self, Count, Length};
@@ -170,12 +172,12 @@ impl Loss {
 }
 
 /// Tells the user what an import left out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ImportWarning {
     /// i18n key of the text, e.g. `warning.import.materials`.
-    pub message_key: &'static str,
+    pub message_key: Cow<'static, str>,
     /// How many there were, at least 1; fills `{{count}}` in the text.
     pub count: u32,
 }

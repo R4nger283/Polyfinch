@@ -18,11 +18,18 @@ import {
   type WebGLRenderer,
 } from 'three';
 
-import type { CoreSession, EditInfo, ObjectInfo, SoftArea } from '../session';
+import type {
+  CoreSession,
+  EditBuffers,
+  EditInfo,
+  EditUpdate,
+  ObjectInfo,
+  SoftArea,
+} from '../session';
 import type { ScreenSize } from './camera';
 import type { Eye } from './gizmo';
-import { uploadOnce } from './mirror';
 import type { ViewportTheme } from './theme';
+import { overwrite, uploadOnce } from './uploads';
 import type { Vec3 } from './vectors';
 
 export interface ElementOverlay {
@@ -37,14 +44,14 @@ export interface ElementOverlay {
   setGuide(line: readonly Vec3[]): void;
   /**
    * Call after the surfaces have been drawn: what they hide stays hidden, unless the user looks
-   * `through` them.
+   * `through` them. As a cage, the object stands around what its effects make of it.
    */
   draw(
     renderer: WebGLRenderer,
     eye: Eye,
     size: ScreenSize,
     pixelRatio: number,
-    through: boolean,
+    { through, isCage }: { through: boolean; isCage: boolean },
   ): void;
   setTheme(theme: ViewportTheme): void;
   clear(): void;
@@ -173,6 +180,18 @@ const POINT_FRAGMENT = /* glsl */ `
   }
 `;
 
+/** What is drawn, as far as it changes when points move. */
+interface Shown {
+  positions: BufferAttribute;
+  /** The corners of the selected faces. */
+  markedTriangles: BufferAttribute | null;
+  /** With two points for each line. */
+  lines: { geometry: InstancedBufferGeometry; edges: Uint32Array }[];
+  mirror: { pane: BufferGeometry; rim: InstancedBufferGeometry } | null;
+  /** As it was given. */
+  softArea: SoftArea | null;
+}
+
 export function createElementOverlay(theme: ViewportTheme): ElementOverlay {
   const scene = new Scene();
   const place = new Group();
@@ -180,9 +199,11 @@ export function createElementOverlay(theme: ViewportTheme): ElementOverlay {
   let geometries: BufferGeometry[] = [];
   let guide: Mesh<BufferGeometry, ShaderMaterial> | null = null;
   let softArea: SoftArea | null = null;
+  let shown: Shown | null = null;
 
   const colors = {
     line: { value: theme.meshLine },
+    cage: { value: theme.cage },
     rim: { value: theme.edge },
     marked: { value: theme.selection },
     open: { value: theme.backface },
@@ -218,6 +239,7 @@ export function createElementOverlay(theme: ViewportTheme): ElementOverlay {
     }),
     faces: plain(colors.marked, FACE_OPACITY),
     edges: plain(colors.line, 0.75),
+    cage: plain(colors.cage, 1),
     openEdges: thick(colors.open),
     thinOpenEdges: plain(colors.open, 1),
     sharpEdges: thick(colors.sharp, 1, sharpWidth),
@@ -247,6 +269,7 @@ export function createElementOverlay(theme: ViewportTheme): ElementOverlay {
       geometry.dispose();
     });
     geometries = [];
+    shown = null;
   }
 
   function dropGuide() {
@@ -268,66 +291,110 @@ export function createElementOverlay(theme: ViewportTheme): ElementOverlay {
     return geometry;
   }
 
+  function build(object: ObjectInfo, edited: EditInfo | null, buffers: EditBuffers) {
+    clear();
+    const positions = uploadOnce(buffers.points.slice(), 3);
+    const next: Shown = { positions, softArea, lines: [], mirror: null, markedTriangles: null };
+    const indexed = (indices: Uint32Array) => {
+      const geometry = new BufferGeometry();
+      geometry.setAttribute('position', positions);
+      geometry.setIndex(uploadOnce(indices.slice(), 1));
+      return keep(geometry);
+    };
+    const lines = (edges: Uint32Array, wide: ShaderMaterial, thin: ShaderMaterial) => {
+      if (edges.length === 0) return;
+      if (edges.length > 2 * MOST_THICK_LINES) {
+        add(new LineSegments(indexed(edges), thin));
+        return;
+      }
+      const geometry = keep(thickLines(buffers.points, edges));
+      next.lines.push({ geometry, edges: edges.slice() });
+      add(new Mesh(geometry, wide));
+    };
+
+    if (edited?.mirror) {
+      const { points, outline } = mirrorFrame(object);
+      const pane = keep(new BufferGeometry());
+      pane.setAttribute('position', new BufferAttribute(points, 3));
+      pane.setIndex([0, 1, 2, 0, 2, 3]);
+      add(new Mesh(pane, materials.mirror));
+      const rim = keep(thickLines(points, outline));
+      add(new Mesh(rim, materials.mirrorRim));
+      next.mirror = { pane, rim };
+    }
+    if (softArea && softArea.triangles.length > 0 && softArea.weights.length === positions.count) {
+      const geometry = indexed(softArea.triangles);
+      geometry.setAttribute('weight', uploadOnce(softArea.weights.slice(), 1));
+      add(new Mesh(geometry, materials.soft));
+    }
+    if (buffers.markedTriangles.length > 0) {
+      const geometry = indexed(buffers.markedTriangles);
+      next.markedTriangles = geometry.index;
+      add(new Mesh(geometry, materials.faces));
+    }
+    const all = indexed(buffers.edges);
+    for (const name of ['edges', 'cage'] as const) {
+      const shape = new LineSegments(all, materials[name]);
+      shape.name = name;
+      add(shape);
+    }
+    lines(buffers.openEdges, materials.openEdges, materials.thinOpenEdges);
+    lines(buffers.sharpEdges, materials.sharpEdges, materials.thinSharpEdges);
+    lines(buffers.markedEdges, materials.markedEdges, materials.thinMarkedEdges);
+    if (edited?.kind === 'points') {
+      const geometry = new BufferGeometry();
+      geometry.setAttribute('position', positions);
+      geometry.setAttribute('marked', uploadOnce(buffers.markedPoints.slice(), 1));
+      add(new Points(keep(geometry), materials.points));
+    }
+    shown = next;
+  }
+
+  function movePoints(object: ObjectInfo, { runs, points, markedTriangles }: EditUpdate) {
+    if (!shown) return;
+    for (let run = 0; run < runs.length; run += 2) {
+      const [first = 0, count = 0] = runs.subarray(run);
+      overwrite(shown.positions, 3 * first, points.subarray(3 * first, 3 * (first + count)));
+    }
+    if (shown.markedTriangles) overwrite(shown.markedTriangles, 0, markedTriangles);
+    for (const { geometry, edges } of shown.lines) moveLines(geometry, points, edges);
+    if (shown.mirror) {
+      const { pane, rim } = shown.mirror;
+      const frame = mirrorFrame(object);
+      const corners = pane.getAttribute('position') as BufferAttribute;
+      corners.copyArray(frame.points).needsUpdate = true;
+      moveLines(rim, frame.points, frame.outline);
+    }
+  }
+
   return {
     setSoftArea(area) {
       softArea = area;
     },
     sync(session, object, edited) {
-      clear();
-      if (!object?.visible) return;
+      if (!object?.visible) {
+        clear();
+        return;
+      }
       place.position.set(...object.transform.position);
       place.quaternion.set(...object.transform.rotation);
       place.scale.set(...object.transform.scale);
-      session.withEditBuffers((buffers) => {
-        const positions = uploadOnce(buffers.points.slice(), 3);
-        const indexed = (indices: Uint32Array) => {
-          const geometry = new BufferGeometry();
-          geometry.setAttribute('position', positions);
-          geometry.setIndex(uploadOnce(indices.slice(), 1));
-          return keep(geometry);
-        };
-        const lines = (edges: Uint32Array, wide: ShaderMaterial, thin: ShaderMaterial) => {
-          if (edges.length === 0) return;
-          if (edges.length > 2 * MOST_THICK_LINES) {
-            add(new LineSegments(indexed(edges), thin));
-            return;
-          }
-          add(new Mesh(keep(thickLines(buffers.points, edges)), wide));
-        };
-
-        if (edited?.mirror) {
-          const { points, outline } = mirrorFrame(object);
-          const pane = new BufferGeometry();
-          pane.setAttribute('position', new BufferAttribute(points, 3));
-          pane.setIndex([0, 1, 2, 0, 2, 3]);
-          add(new Mesh(keep(pane), materials.mirror));
-          add(new Mesh(keep(thickLines(points, outline)), materials.mirrorRim));
-        }
-        if (
-          softArea &&
-          softArea.triangles.length > 0 &&
-          softArea.weights.length === positions.count
-        ) {
-          const geometry = indexed(softArea.triangles);
-          geometry.setAttribute('weight', uploadOnce(softArea.weights.slice(), 1));
-          add(new Mesh(geometry, materials.soft));
-        }
-        if (buffers.markedTriangles.length > 0) {
-          add(new Mesh(indexed(buffers.markedTriangles), materials.faces));
-        }
-        const all = new LineSegments(indexed(buffers.edges), materials.edges);
-        all.userData.onlyOnSurfaces = true;
-        add(all);
-        lines(buffers.openEdges, materials.openEdges, materials.thinOpenEdges);
-        lines(buffers.sharpEdges, materials.sharpEdges, materials.thinSharpEdges);
-        lines(buffers.markedEdges, materials.markedEdges, materials.thinMarkedEdges);
-        if (edited?.kind === 'points') {
-          const geometry = new BufferGeometry();
-          geometry.setAttribute('position', positions);
-          geometry.setAttribute('marked', uploadOnce(buffers.markedPoints.slice(), 1));
-          add(new Points(keep(geometry), materials.points));
-        }
-      });
+      const hasMirror = edited?.mirror ?? false;
+      const isKnown =
+        shown !== null && shown.softArea === softArea && hasMirror === (shown.mirror !== null);
+      try {
+        session.withEditDrawing(isKnown, {
+          whole(buffers) {
+            build(object, edited, buffers);
+          },
+          part(update) {
+            movePoints(object, update);
+          },
+        });
+      } catch (error) {
+        clear();
+        throw error;
+      }
     },
     setGuide(line) {
       dropGuide();
@@ -340,7 +407,7 @@ export function createElementOverlay(theme: ViewportTheme): ElementOverlay {
       guide.renderOrder = GUIDE_ORDER;
       scene.add(guide);
     },
-    draw(renderer, eye, size, pixelRatio, through) {
+    draw(renderer, eye, size, pixelRatio, { through, isCage }) {
       if (place.children.length === 0) return;
       halfView.value.set(size.width / 2, size.height / 2);
       pointSize.value = POINT_SIZE * pixelRatio;
@@ -350,7 +417,8 @@ export function createElementOverlay(theme: ViewportTheme): ElementOverlay {
       if (opacity) opacity.value = through ? FACE_OPACITY_THROUGH : FACE_OPACITY;
       for (const child of place.children) {
         // The wire frame and the X-ray view draw these lines themselves, in their own colour.
-        if (child.userData.onlyOnSurfaces) child.visible = !through;
+        if (child.name === 'edges') child.visible = !through && !isCage;
+        if (child.name === 'cage') child.visible = !through && isCage;
       }
       eye.layers.set(0);
       renderer.autoClear = false;
@@ -359,6 +427,7 @@ export function createElementOverlay(theme: ViewportTheme): ElementOverlay {
     },
     setTheme(next) {
       colors.line.value = next.meshLine;
+      colors.cage.value = next.cage;
       colors.rim.value = next.edge;
       colors.marked.value = next.selection;
       colors.open.value = next.backface;
@@ -401,19 +470,39 @@ export function mirrorFrame({ localMin, localMax }: Pick<ObjectInfo, 'localMin' 
 
 function thickLines(points: Float32Array, edges: Uint32Array): InstancedBufferGeometry {
   const count = edges.length / 2;
-  const [start, end] = [new Float32Array(3 * count), new Float32Array(3 * count)];
-  for (let line = 0; line < count; line += 1) {
-    const [from, to] = [3 * (edges[2 * line] ?? 0), 3 * (edges[2 * line + 1] ?? 0)];
-    start.set(points.subarray(from, from + 3), 3 * line);
-    end.set(points.subarray(to, to + 3), 3 * line);
-  }
   const geometry = new InstancedBufferGeometry();
   // x: which side of the line; y: which end.
   const corners = new Float32Array([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0]);
   geometry.setAttribute('position', new BufferAttribute(corners, 3));
   geometry.setIndex([0, 1, 2, 0, 2, 3]);
-  geometry.setAttribute('start', new InstancedBufferAttribute(start, 3));
-  geometry.setAttribute('end', new InstancedBufferAttribute(end, 3));
+  geometry.setAttribute('start', new InstancedBufferAttribute(new Float32Array(3 * count), 3));
+  geometry.setAttribute('end', new InstancedBufferAttribute(new Float32Array(3 * count), 3));
   geometry.instanceCount = count;
+  moveLines(geometry, points, edges);
   return geometry;
+}
+
+/** Puts the ends of lines where their points are now. */
+function moveLines(geometry: InstancedBufferGeometry, points: Float32Array, edges: Uint32Array) {
+  for (const [name, end] of [
+    ['start', 0],
+    ['end', 1],
+  ] as const) {
+    const attribute = geometry.getAttribute(name) as InstancedBufferAttribute;
+    const known = attribute.array;
+    let [first, last] = [known.length, -1];
+    for (let place = 0; place < known.length; place += 3) {
+      const from = 3 * (edges[(2 * place) / 3 + end] ?? 0);
+      for (let axis = 0; axis < 3; axis += 1) {
+        const value = points[from + axis] ?? 0;
+        if (known[place + axis] === value) continue;
+        known[place + axis] = value;
+        first = Math.min(first, place);
+        last = place + 3;
+      }
+    }
+    if (last < 0) continue;
+    attribute.addUpdateRange(first, last - first);
+    attribute.needsUpdate = true;
+  }
 }

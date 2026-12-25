@@ -52,7 +52,7 @@ impl Document {
         std::iter::successors(group, |&id| self.group(id).ok()?.parent)
     }
 
-    fn groups_around(&self, id: ObjectId) -> impl Iterator<Item = GroupId> + '_ {
+    pub(crate) fn groups_around(&self, id: ObjectId) -> impl Iterator<Item = GroupId> + '_ {
         self.groups_from(self.object(id).ok().and_then(|object| object.group))
     }
 

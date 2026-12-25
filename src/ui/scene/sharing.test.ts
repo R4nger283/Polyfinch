@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { objectInfo } from '../../viewport/testing';
 import { sharingOf } from './sharing';
 
-const [a, b, c, alone] = [5, 5, 5, 6].map((meshId, index) => objectInfo(index + 1, { meshId }));
+const [a, b, c, alone] = [5, 5, 5, 6].map((sourceId, index) => objectInfo(index + 1, { sourceId }));
 
 it('counts the others that change together with an object', () => {
   if (!a || !b || !c || !alone) throw new Error('four objects expected');

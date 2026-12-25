@@ -3,4 +3,4 @@
 /**
  * Why the document changed.
  */
-export type ChangeKind = "execute" | "preview" | "commit" | "cancel" | "undo" | "redo" | "adjust" | "reset";
+export type ChangeKind = "execute" | "preview" | "commit" | "cancel" | "undo" | "redo" | "adjust" | "reset" | "results";

@@ -190,6 +190,40 @@ pub enum CoreError {
     NotWithMirror,
     #[error("no way over the surface leads from one to the other")]
     NotConnected,
+    #[error("the object has no such effect at place {index}, counted from 0")]
+    ModifierNotFound { index: u32 },
+    #[error("an object can have at most {max} effects")]
+    TooManyModifiers { max: usize },
+    #[error(
+        "an effect of the object would lean afterwards; make the effect permanent, remove it, or \
+         keep the rotation"
+    )]
+    ModifierLeans,
+    /// An effect broke off while it was calculated.
+    #[error("the effect could not be calculated")]
+    ModifierFailed,
+    #[error("the effect needs another object: name it in its value `with`")]
+    NoPartner,
+    #[error("an object cannot give itself its shape, also not by way of others")]
+    ShapesItself,
+    /// Nobody can say what is inside of it.
+    #[error("object {0:?} is not closed all around; use mesh.closeHoles, or thicken it")]
+    NotClosed(ObjectId),
+    #[error("the objects do not touch each other, so there is nothing to cut or to share")]
+    NotTouching,
+    #[error("these objects cannot be combined; move one of them a little")]
+    CannotCombine,
+    #[error("a text needs at least one letter")]
+    TextEmpty,
+    #[error("a text has at most {max} letters")]
+    TextTooLong { max: usize },
+    #[error("there is no shape for the letter {letter:?}")]
+    LetterUnknown { letter: char },
+    #[error(
+        "this is no text, or its shape has been changed since; only what comes from text.add can \
+         be written anew"
+    )]
+    NotText,
     #[error("the last step is not a {0}")]
     NotAdjustable(&'static str),
     #[error("not a command: {0}")]
@@ -215,11 +249,12 @@ pub struct ErrorReport {
 pub enum ErrorParam {
     Count(u64),
     Length(f32),
+    Letter(char),
 }
 
 impl CoreError {
     pub fn report(&self) -> ErrorReport {
-        use ErrorParam::{Count, Length};
+        use ErrorParam::{Count, Length, Letter};
 
         let (code, message_key, params) = match *self {
             Self::Mesh(ref error) => (error.code(), "error.mesh.invalid", vec![]),
@@ -322,6 +357,13 @@ impl CoreError {
             Self::AlreadyGrouped => ("group.already", "error.group.already", vec![]),
             Self::NotGrouped => ("group.none", "error.group.none", vec![]),
             Self::FollowsItself => ("object.followsItself", "error.object.followsItself", vec![]),
+            Self::NotClosed(id) => (
+                "combine.notClosed",
+                "error.combine.notClosed",
+                vec![("id", Count(id.0))],
+            ),
+            Self::NotTouching => ("combine.notTouching", "error.combine.notTouching", vec![]),
+            Self::CannotCombine => ("combine.impossible", "error.combine.impossible", vec![]),
             Self::NotAttached => ("object.notAttached", "error.object.notAttached", vec![]),
             Self::NothingToRepeat => (
                 "session.nothingToRepeat",
@@ -340,6 +382,18 @@ impl CoreError {
                 "error.object.nameTooLong",
                 vec![("max", Count(max as u64))],
             ),
+            Self::TextEmpty => ("text.empty", "error.text.empty", vec![]),
+            Self::TextTooLong { max } => (
+                "text.tooLong",
+                "error.text.tooLong",
+                vec![("max", Count(max as u64))],
+            ),
+            Self::LetterUnknown { letter } => (
+                "text.letterUnknown",
+                "error.text.letterUnknown",
+                vec![("letter", Letter(letter))],
+            ),
+            Self::NotText => ("text.none", "error.text.none", vec![]),
             Self::UnknownFormat(_) => ("format.unknown", "error.format.unknown", vec![]),
             Self::NothingToExport => ("export.empty", "error.export.empty", vec![]),
             Self::ExportTooLarge => ("export.tooLarge", "error.export.tooLarge", vec![]),
@@ -422,6 +476,22 @@ impl CoreError {
             Self::CannotRip => ("edit.cannotRip", "error.edit.cannotRip", vec![]),
             Self::NotWithMirror => ("edit.notWithMirror", "error.edit.notWithMirror", vec![]),
             Self::NotConnected => ("edit.notConnected", "error.edit.notConnected", vec![]),
+            Self::ModifierNotFound { .. } => {
+                ("modifier.notFound", "error.modifier.notFound", vec![])
+            }
+            Self::TooManyModifiers { max } => (
+                "modifier.tooMany",
+                "error.modifier.tooMany",
+                vec![("max", Count(max as u64))],
+            ),
+            Self::ModifierLeans => ("modifier.leans", "error.modifier.leans", vec![]),
+            Self::ModifierFailed => ("modifier.failed", "error.modifier.failed", vec![]),
+            Self::NoPartner => ("modifier.noPartner", "error.modifier.noPartner", vec![]),
+            Self::ShapesItself => (
+                "modifier.shapesItself",
+                "error.modifier.shapesItself",
+                vec![],
+            ),
             Self::Busy => ("session.busy", "error.session.busy", vec![]),
             Self::NotAdjustable(_) => (
                 "session.notAdjustable",

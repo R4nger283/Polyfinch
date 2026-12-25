@@ -19,7 +19,9 @@ export async function startInterface(root: HTMLElement, openGuide: OpenGuide): P
   watchForCoreCrashes();
   blockBrowserMenu();
   releaseFocusAfterClick();
-  const session = createSession();
+  const session = createSession((message) => {
+    platform.log('warn', message);
+  });
   // It may fail before React is there to catch it; App still receives the same rejection.
   session.catch(() => undefined);
 
@@ -73,7 +75,7 @@ function releaseFocusAfterClick(): void {
   };
   document.addEventListener('click', ({ detail }) => {
     if (detail === 0) return;
-    release('button');
+    release('button, input[type="range"]');
     // One of several choices gets the focus only after the click on its label.
     setTimeout(() => {
       release('input[type="radio"]');

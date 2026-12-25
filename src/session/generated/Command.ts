@@ -5,6 +5,7 @@ import type { Axes } from "./Axes";
 import type { Axis } from "./Axis";
 import type { AxisSide } from "./AxisSide";
 import type { BisectKeep } from "./BisectKeep";
+import type { Combining } from "./Combining";
 import type { ElementKind } from "./ElementKind";
 import type { ElementTrait } from "./ElementTrait";
 import type { Elements } from "./Elements";
@@ -17,6 +18,7 @@ import type { ImportedObject } from "./ImportedObject";
 import type { KnifePlace } from "./KnifePlace";
 import type { MergeAt } from "./MergeAt";
 import type { MeshData } from "./MeshData";
+import type { Modifier } from "./Modifier";
 import type { ObjectId } from "./ObjectId";
 import type { OriginAt } from "./OriginAt";
 import type { SelectBy } from "./SelectBy";
@@ -24,6 +26,8 @@ import type { SelectHow } from "./SelectHow";
 import type { Shape } from "./Shape";
 import type { SimilarBy } from "./SimilarBy";
 import type { Soft } from "./Soft";
+import type { Text } from "./Text";
+import type { TextAlign } from "./TextAlign";
 import type { Transform } from "./Transform";
 import type { TriangleWay } from "./TriangleWay";
 
@@ -35,7 +39,27 @@ shape: Shape,
 /**
  * Where the middle of its base stands, in metres. Z is up, the front faces -Y.
  */
-position: [number, number, number], } } | { "name": "object.import", "params": { 
+position: [number, number, number], } } | { "name": "text.add", "params": { text: Text, 
+/**
+ * Where the middle of its base lies, in metres.
+ */
+position: [number, number, number], } } | { "name": "text.set", "params": { object: ObjectId, 
+/**
+ * 1 to 250 letters. A line break begins a new line.
+ */
+words?: string, 
+/**
+ * How high a capital letter is, in metres as measured in the scene.
+ */
+size?: number, 
+/**
+ * How thick the letters are, in metres as measured in the scene.
+ */
+depth?: number, 
+/**
+ * How several lines stand to each other.
+ */
+align?: TextAlign, } } | { "name": "object.import", "params": { 
 /**
  * Points and faces, each mesh once. At least one; no coordinate beyond 1 000 000 m.
  */
@@ -255,7 +279,15 @@ text: string, } } | { "name": "object.setVisible", "params": {
 /**
  * At least one.
  */
-objects: Array<ObjectId>, visible: boolean, } } | { "name": "object.join", "params": { 
+objects: Array<ObjectId>, visible: boolean, } } | { "name": "object.setHole", "params": { 
+/**
+ * At least one; no reference pictures.
+ */
+objects: Array<ObjectId>, 
+/**
+ * `false` makes them solid again.
+ */
+hole: boolean, } } | { "name": "object.join", "params": { 
 /**
  * At least two.
  */
@@ -263,7 +295,19 @@ objects: Array<ObjectId>,
 /**
  * One of them. It keeps its name, place and origin; the others disappear.
  */
-into: ObjectId, } } | { "name": "object.setOrigin", "params": { 
+into: ObjectId, } } | { "name": "object.combine", "params": { 
+/**
+ * At least two.
+ */
+objects: Array<ObjectId>, 
+/**
+ * One of them. It keeps its name, place and origin; the others disappear.
+ */
+into: ObjectId, 
+/**
+ * `join`, `cut` (the others out of `into`) or `overlap`.
+ */
+how: Combining, } } | { "name": "object.setOrigin", "params": { 
 /**
  * At least one.
  */
@@ -304,7 +348,63 @@ objects: Array<ObjectId>,
  * In radians, 0 (every bend is sharp) to half a turn (none is). 0.52 (30 degrees) suits
  * most shapes.
  */
-angle: number, } } | { "name": "edit.start", "params": { 
+angle: number, } } | { "name": "modifier.add", "params": { 
+/**
+ * At least one. An object can have at most 32 effects.
+ */
+objects: Array<ObjectId>, modifier: Modifier, } } | { "name": "modifier.set", "params": { 
+/**
+ * At least one; each must have an effect of this kind at that place.
+ */
+objects: Array<ObjectId>, 
+/**
+ * The place of the effect in the object's list, counted from 0.
+ */
+index: number, 
+/**
+ * All values: what is left out gets its default value, not the one from before.
+ */
+modifier: Modifier, } } | { "name": "modifier.setEnabled", "params": { 
+/**
+ * At least one.
+ */
+objects: Array<ObjectId>, 
+/**
+ * The place of the effect in the object's list, counted from 0.
+ */
+index: number, 
+/**
+ * `false` switches it off.
+ */
+enabled: boolean, } } | { "name": "modifier.move", "params": { 
+/**
+ * At least one.
+ */
+objects: Array<ObjectId>, 
+/**
+ * The place of the effect in the object's list, counted from 0.
+ */
+index: number, 
+/**
+ * The place that it gets, counted without itself.
+ */
+to: number, } } | { "name": "modifier.remove", "params": { 
+/**
+ * At least one.
+ */
+objects: Array<ObjectId>, 
+/**
+ * The place of the effect in the object's list, counted from 0.
+ */
+index: number, } } | { "name": "modifier.makePermanent", "params": { 
+/**
+ * At least one.
+ */
+objects: Array<ObjectId>, 
+/**
+ * The place of the effect in the object's list, counted from 0. It must be switched on.
+ */
+index: number, } } | { "name": "edit.start", "params": { 
 /**
  * Must not be hidden. It becomes the only selected object.
  */

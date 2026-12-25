@@ -2,8 +2,10 @@ import i18next from 'i18next';
 import { platform, type FileFilter, type FileRef, type OpenedFile } from '../../platform';
 import { CoreError, type CoreSession, type FormatInfo, type ImportOptions } from '../../session';
 import { showProblem } from '../errors/showProblem';
+import { withJob } from '../jobs/withJob';
 import { useUi } from '../state/store';
 import type { ToolContext } from '../tools/registry';
+import type { ImportReview } from './ImportDialog';
 import { addDroppedPicture, isPicture } from './pictures';
 
 const extensionOf = (name: string) => /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase() ?? '';
@@ -20,7 +22,7 @@ export async function importChosenFile(context: ToolContext): Promise<void> {
       extensions: formats.flatMap(({ extensions }) => extensions),
     };
     const opened = await platform.openFile([all]);
-    if (opened) addFile(context, opened);
+    if (opened) await addFile(context, opened);
   } catch (error) {
     showProblem(error);
   }
@@ -44,7 +46,7 @@ export async function takeDroppedFiles(
       }
       // Before reading: somebody may drop a film of several gigabytes.
       if (!formatOf(context.session.formats(), file.name)) throw unknownFormat();
-      addFile(context, await platform.readFile(file));
+      await addFile(context, await platform.readFile(file));
     } catch (error) {
       showProblem(error);
       return;
@@ -52,33 +54,44 @@ export async function takeDroppedFiles(
   }
 }
 
-function addFile({ session, viewport }: ToolContext, { file, bytes }: OpenedFile): void {
+async function addFile(
+  { session, viewport }: ToolContext,
+  { file, bytes }: OpenedFile,
+): Promise<void> {
   const format = formatOf(session.formats(), file.name);
   if (!format) throw unknownFormat();
   const name = file.name.replace(/\.[^.]+$/, '');
   const options = { format: format.id, name, unit: format.unit, up: format.up };
+  const parcel = await read(session, file.name, bytes, options);
   const wasEditing = session.editInfo() !== null;
-  const { warnings } = session.importFile(bytes, options);
+  const { warnings } = session.addParcel(parcel);
   viewport.showSelected();
   const { notify } = useUi.getState();
   if (wasEditing) notify({ kind: 'editingEnded', name });
   if (format.options.length > 0 || warnings.length > 0) {
-    useUi.setState({ dialog: 'import', imported: { bytes, options, format, warnings } });
+    useUi.setState({
+      dialog: 'import',
+      imported: { file: file.name, bytes, options, format, warnings },
+    });
   } else if (!wasEditing) notify({ kind: 'imported', name });
 }
 
+const read = (session: CoreSession, name: string, bytes: Uint8Array, options: ImportOptions) =>
+  withJob('importing', name, (control) => session.jobs.readFile(bytes, options, control));
+
 /** Repeats the last import with another unit or axis; it stays one step. */
-export function importAgain(
+export async function importAgain(
   session: CoreSession,
-  bytes: Uint8Array,
+  { file, bytes }: Pick<ImportReview, 'file' | 'bytes'>,
   options: ImportOptions,
-): boolean {
-  session.undo();
+): Promise<boolean> {
   try {
-    session.importFile(bytes, options);
+    // Read first: if that fails or is called off, the model stays as it is.
+    const parcel = await read(session, file, bytes, options);
+    session.undo();
+    session.addParcel(parcel);
     return true;
   } catch (error) {
-    session.redo();
     showProblem(error);
     return false;
   }

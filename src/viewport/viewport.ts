@@ -38,7 +38,7 @@ import { createHintLayer, focusBounds } from './hints';
 import { attachKnife, createKnife, keepsPlaces } from './knife';
 import { createMeasurer } from './measurer';
 import { attachMenuPress } from './menuPress';
-import { boundsOf, createSceneMirror } from './mirror';
+import { asEdited, boundsOf, createSceneMirror } from './mirror';
 import { attachNavigation } from './navigation';
 import { createSelectionOutline } from './outline';
 import { placeForPicture } from './picture-place';
@@ -93,7 +93,7 @@ export function createViewport(options: ViewportOptions): Viewport {
   const overlay = createElementOverlay(theme);
   const directions = createDirectionLines(theme);
   const hintLayer = createHintLayer(theme, requestDraw);
-  const mirror = createSceneMirror(look.surface, look.edges);
+  const mirror = createSceneMirror(look.materials);
   const pictures = createPictureCards({
     ...{ theme, limits: renderer.capabilities },
     onChange() {
@@ -255,13 +255,16 @@ export function createViewport(options: ViewportOptions): Viewport {
     if (sceneIsStale) syncScene();
     if (cssSize.width === 0 || cssSize.height === 0) return;
     const eye = placeEye();
-    look.draw(renderer, scene, eye, shading, pictures);
+    mirror.follow(eye);
+    const isCage = mirror.showsCage();
+    look.draw(renderer, scene, eye, shading, pictures, isCage);
     if (isPicture) return;
     const cut = cutPlace && isCutting() ? picker.cut(cutPlace) : null;
     overlay.setGuide(cut?.line ?? welder.guide());
-    if (session.editInfo()) overlay.draw(renderer, eye, cssSize, pixelRatio, shading !== 'solid');
+    const through = shading !== 'solid';
+    if (session.editInfo()) overlay.draw(renderer, eye, cssSize, pixelRatio, { through, isCage });
     else if (mirror.showsSelection()) outline.draw(renderer, scene, eye, pixelRatio);
-    directions.draw(renderer, eye, cssSize, shading !== 'solid');
+    directions.draw(renderer, eye, cssSize, through);
     hintLayer.draw(renderer, eye, cssSize, pixelRatio);
     transformer.draw(renderer, eye);
   }
@@ -284,14 +287,19 @@ export function createViewport(options: ViewportOptions): Viewport {
     changedImages = new Set();
     sceneIsStale = false;
     try {
-      mirror.sync(session, changed, shading !== 'solid');
-      pictures.sync(session, mirror.objects(), images);
       const edited = session.editInfo();
-      const object = mirror.objects().find(({ id }) => id === edited?.object);
+      mirror.sync(session, changed, {
+        ...{ withEdges: shading !== 'solid', edited: edited?.object },
+        // Seen through each other, their colours mix in the order in which they are drawn.
+        inBatches: shading !== 'xray',
+      });
+      const objects = mirror.objects().map((it) => (it.id === edited?.object ? asEdited(it) : it));
+      pictures.sync(session, objects, images);
+      const object = objects.find(({ id }) => id === edited?.object);
       if (!transformer.isDragging()) measureSoftArea();
       overlay.sync(session, object ?? null, edited);
-      directions.sync(session, showsDirections ? withDirections(mirror.objects()) : [], changed);
-      hintLayer.sync(session, mirror.objects(), changed);
+      directions.sync(session, showsDirections ? withDirections(objects) : [], changed);
+      hintLayer.sync(session, objects, changed);
       transformer.follow();
     } catch (error) {
       // Goes to the diagnostics like any uncaught error, but the view stays usable.

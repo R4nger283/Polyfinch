@@ -15,9 +15,17 @@ function box(id: number, size: Vec3, position: Vec3, extra: Partial<ObjectInfo> 
     position[2] + height,
   ];
   return {
-    ...{ id, meshId: id, name: { key: 'shape.cube', custom: null, number: 1 } },
+    ...{
+      id,
+      ...{ meshId: id, shapeId: id, sourceId: id },
+      ...{ sourceMin: [-x / 2, -y / 2, 0], sourceMax: [x / 2, y / 2, z] },
+      modifiers: [],
+      ...{ hole: false, role: 'solid', uncut: null },
+      name: { key: 'shape.cube', custom: null, number: 1 },
+    },
     transform: { position, rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
-    ...{ degrees: [0, 0, 0], visible: true, selected: false, group: null, follows: null },
+    ...{ degrees: [0, 0, 0], visible: true, seen: true, selected: false },
+    ...{ group: null, follows: null },
     ...{ pointCount: 8, faceCount: 6, triangleCount: 12, size },
     ...{ localMin: [-x / 2, -y / 2, 0], localMax: [x / 2, y / 2, z] },
     ...{ boundsMin: corner(-1, 0), boundsMax: corner(1, z) },

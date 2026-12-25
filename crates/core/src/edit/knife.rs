@@ -2,7 +2,6 @@
 //! follows the plane through both of them and the eye, from face to face over the surface.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::{Arc, Weak};
 
 use glam::{DVec2, DVec3};
 use serde::{Deserialize, Serialize};
@@ -15,11 +14,10 @@ use super::ring::{area, cut_out, touches, ways_out};
 use super::sight::Sight;
 use super::slice::{crosses, nearness};
 use super::space::{Space, area_normal};
-use super::topology::{Links, Topology};
+use super::topology::Topology;
 use super::{ElementKind, Elements, Outcome, Work};
 use crate::document::Document;
 use crate::error::CoreError;
-use crate::mesh::MeshData;
 use crate::picking::Ray;
 
 /// Places in one path.
@@ -857,24 +855,6 @@ impl Cut<'_> {
     }
 }
 
-/// Who is next to whom in the mesh that the knife was last over. Looking that up takes most of
-/// the time of a line, and it stays the same from one movement of the pointer to the next.
-#[derive(Debug, Default)]
-pub struct KnifeMemory(Option<(Weak<MeshData>, Arc<Links>)>);
-
-impl KnifeMemory {
-    fn topology<'a>(&mut self, mesh: &'a Arc<MeshData>) -> Topology<'a> {
-        if let Some((known, links)) = &self.0
-            && Weak::ptr_eq(known, &Arc::downgrade(mesh))
-        {
-            return Topology::with(mesh, links.clone());
-        }
-        let topology = Topology::of(mesh);
-        self.0 = Some((Arc::downgrade(mesh), topology.links()));
-        topology
-    }
-}
-
 impl Document {
     /// Which place of the edited object is meant by a line of sight: a point within reach, the
     /// middle of an edge, a place on an edge, or one inside a face. The arguments are those of
@@ -934,12 +914,11 @@ impl Document {
         &self,
         path: &[KnifePlace],
         sight: Sight,
-        memory: &mut KnifeMemory,
     ) -> Result<Vec<[f64; 3]>, CoreError> {
         let edit = self.editing()?;
         let object = self.object(edit.object)?;
         let (mesh, space) = (self.mesh(object.mesh)?, Space::of(object.transform));
-        let topology = memory.topology(mesh);
+        let topology = Topology::of(mesh);
         let mirror = edit.mirror.then(|| Mirror::of(&topology));
         let ways = ways(
             &topology,

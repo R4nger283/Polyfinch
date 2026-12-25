@@ -50,8 +50,10 @@ import { copyObjects } from '../transfer/pasting';
 import { addChosenPicture } from '../transfer/pictures';
 import { situationOf } from '../view/menuDirections';
 import { editTools } from './editTools';
+import { effectTools } from './effectTools';
 import { formTools } from './formTools';
 import { finderTools } from './finderTools';
+import { groupSelected, holeTool } from './holeTool';
 import { watchLinks } from './links';
 import {
   changeSomething,
@@ -61,6 +63,7 @@ import {
   selectedIds,
 } from './selected';
 import type { Shortcut } from './shortcuts';
+import { textTool } from './textTool';
 import { turnTools } from './turnTools';
 import { usableTool } from './useEditing';
 
@@ -118,6 +121,9 @@ export interface ToolDefinition {
     /** In the menu of a tool there, see `menu`. */
     | 'trait'
     | 'similar'
+    /** In the properties of objects, and in the menu there. */
+    | 'effects'
+    | 'effect'
     | 'surface'
     | 'cleanup'
     | 'form'
@@ -574,6 +580,7 @@ export const tools: readonly ToolDefinition[] = [
     { kind: 'icosphere', radius: 0.5, subdivisions: 3 },
     'advanced',
   ),
+  textTool,
 
   {
     id: 'duplicate',
@@ -603,6 +610,7 @@ export const tools: readonly ToolDefinition[] = [
     },
     'advanced',
   ),
+  holeTool,
   {
     id: 'dropToGround',
     command: 'object.dropToGround',
@@ -693,9 +701,7 @@ export const tools: readonly ToolDefinition[] = [
     { code: 'KeyG', ctrl: true },
     Group,
     'scene',
-    (session, objects) => {
-      session.execute({ name: 'group.create', params: { objects, text: '' } });
-    },
+    groupSelected,
   ),
   selectionTool(
     'ungroup',
@@ -787,6 +793,7 @@ export const tools: readonly ToolDefinition[] = [
   ...formTools,
   ...turnTools,
   ...finderTools,
+  ...effectTools,
 
   dialogTool('commandSearch', 'commands', 'Space', Search),
   {

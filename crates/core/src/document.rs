@@ -3,15 +3,20 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::cutting::Role;
 use crate::edit::Edit;
 use crate::error::CoreError;
-use crate::evaluate::Evaluated;
+use crate::evaluate::{Evaluated, Results};
 use crate::file::FileError;
 use crate::image::{Card, Image, ImageError};
 use crate::mesh::{Bounds, MeshData};
+use crate::modifiers::{MAX_MODIFIERS, Modifier, ModifierProblem, StackedModifier};
 use crate::relations::Group;
 use crate::render::RenderBuffers;
 use crate::shapes;
+use crate::sharing::{Meshes, share_equal};
+use crate::table::Table;
+use crate::text::{self, Text};
 use crate::transform::Transform;
 
 /// In characters, for names given by the user or found in an imported file.
@@ -88,10 +93,16 @@ pub struct Object {
     pub name: ObjectName,
     pub transform: Transform,
     pub visible: bool,
+    /// The source: what is edited. For what is shown see [`Document::evaluated`].
     pub mesh: MeshId,
+    /// Effects, calculated one after the other on top of the mesh. Never on a reference picture.
+    pub modifiers: Vec<StackedModifier>,
     /// Makes it a reference picture; the mesh is then the flat card of [`Image::card`], which
     /// only other cards share.
     pub image: Option<Card>,
+    /// It is not a part of the model, but cut out of what is solid in its group: see `cutting.rs`.
+    /// Never a reference picture.
+    pub hole: bool,
     /// The innermost group that it is in.
     pub group: Option<GroupId>,
     /// Moves, turns and stretches along with this object. Its own transform is in world space
@@ -102,17 +113,21 @@ pub struct Object {
 /// The whole scene as a value: cloning copies pointers, not geometry. The selection belongs to
 /// it, so undo brings it back as well.
 ///
-/// Tables are `BTreeMap`s because their order is fixed; the same steps always give the same result.
+/// Every step of the history has one, so its tables share what is equal (`table.rs`). Their order
+/// is fixed; the same steps always give the same result.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Document {
-    objects: BTreeMap<ObjectId, Arc<Object>>,
-    meshes: BTreeMap<MeshId, Arc<MeshData>>,
+    objects: Table<ObjectId, Arc<Object>>,
+    /// What is equal is in memory once (`sharing.rs`).
+    meshes: Meshes,
     /// Never changed once they are here; no two are the same.
-    images: BTreeMap<ImageId, Arc<Image>>,
-    groups: BTreeMap<GroupId, Arc<Group>>,
+    images: Table<ImageId, Arc<Image>>,
+    groups: Table<GroupId, Arc<Group>>,
     selection: BTreeSet<ObjectId>,
     /// What is being edited; then it is the only selected object.
     edit: Option<Edit>,
+    /// Follows from the objects and the meshes; see `evaluate.rs`.
+    pub(crate) results: Results,
     /// Objects, meshes, pictures and groups draw from one counter. Ids are never used twice within one history;
     /// undo takes the counter back too, so that repeating a command gives the same ids.
     last_id: u64,
@@ -126,17 +141,40 @@ pub struct Document {
 pub struct ObjectInfo {
     pub id: ObjectId,
     pub name: ObjectName,
-    /// Objects with the same mesh id share their geometry.
+    /// What is drawn. Objects with the same mesh id look the same.
     pub mesh_id: MeshId,
+    /// Of all meshes that look like this one, whoever shows them, the one to draw for all: what
+    /// is equal can be sent to the graphics card once and be drawn in one go.
+    pub shape_id: MeshId,
+    /// What is edited. Objects with the same source are linked copies: editing one edits all.
+    /// The same as `mesh_id` as long as no effect is switched on and no hole cuts the object.
+    pub source_id: MeshId,
+    /// Bounds of the source, before the transform.
+    pub source_min: [f32; 3],
+    pub source_max: [f32; 3],
+    /// The effects, in the order in which they are applied.
+    pub modifiers: Vec<ModifierInfo>,
     /// Only for a reference picture: which one, and how it is shown. Such an object is drawn as a
     /// card between `local_min` and `local_max` and counts no points, faces and triangles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub image: Option<Card>,
+    /// Only for a text: what it says, with the lengths that are measured in the scene. Gone as
+    /// soon as something else has changed the shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub text: Option<Text>,
+    /// Whether it is meant to be cut out of what is solid in its group.
+    pub hole: bool,
+    pub role: Role,
+    /// Why not every hole in its group could be cut out of it, or that none of them touches it.
+    pub uncut: Option<ModifierProblem>,
     pub transform: Transform,
     /// The rotation as degrees around the X, then the Y, then the Z axis of the world.
     pub degrees: [f32; 3],
     pub visible: bool,
+    /// Whether it is drawn: not everything visible is, see [`Role::Tool`].
+    pub seen: bool,
     pub selected: bool,
     /// The innermost group that it is in.
     pub group: Option<GroupId>,
@@ -155,13 +193,30 @@ pub struct ObjectInfo {
     pub bounds_max: [f32; 3],
 }
 
+/// An effect of an object, with what is needed to offer sensible values for it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct ModifierInfo {
+    pub modifier: Modifier,
+    pub enabled: bool,
+    /// Bounds of the mesh that it gets, before the transform of the object. It does not depend
+    /// on the values of the effect itself.
+    pub input_min: [f32; 3],
+    pub input_max: [f32; 3],
+    /// Why it does nothing at the moment, although it is switched on.
+    pub problem: Option<ModifierProblem>,
+}
+
 /// What differs between two documents.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Difference {
     /// Added, removed or changed, including their geometry and their place in the selection.
     pub objects: Vec<ObjectId>,
-    /// Added, removed or changed geometry.
+    /// Added, removed or changed geometry, as it is edited.
     pub meshes: Vec<MeshId>,
+    /// The same for what effects made of it.
+    pub results: Vec<MeshId>,
     /// Added or removed pictures.
     pub images: Vec<ImageId>,
     /// Added, removed or changed. Entering or leaving a group changes the object, not the group.
@@ -170,6 +225,8 @@ pub struct Difference {
 
 impl Difference {
     pub fn is_empty(&self) -> bool {
+        // Results do not change by themselves. In the window they may come later; whoever must
+        // not be misled by that asks for `Document::is_as`.
         self.objects.is_empty()
             && self.meshes.is_empty()
             && self.images.is_empty()
@@ -195,6 +252,7 @@ impl Document {
         self.groups.clear();
         self.selection.clear();
         self.edit = None;
+        self.results = Results::default();
         Ok(self.add_mesh_object("shape.plane", grid, Transform::default()))
     }
 
@@ -210,14 +268,17 @@ impl Document {
             transform,
             visible: true,
             mesh,
+            modifiers: vec![],
             image: None,
+            hole: false,
             group: None,
             follows: None,
         })
     }
 
     /// Puts a document together from parts that were stored and may have been damaged since.
-    /// The same parts give back the same document, bit for bit.
+    /// The same parts give back the same document, bit for bit. What effects make of it is still
+    /// to be calculated: [`Document::refresh_results`].
     pub(crate) fn assemble(
         objects: impl IntoIterator<Item = (ObjectId, Arc<Object>)>,
         groups: impl IntoIterator<Item = (GroupId, Arc<Group>)>,
@@ -263,7 +324,7 @@ impl Document {
                 return Err(FileError::WrongId { id: object.mesh.0 });
             }
             let impossible = FileError::ImpossibleObject { id: id.0 };
-            if !object.name.is_possible() {
+            if !object.name.is_possible() || !has_possible_modifiers(&object) {
                 return Err(impossible);
             }
             let transform = object.transform.restored().map_err(|_| impossible)?;
@@ -277,6 +338,7 @@ impl Document {
         document.check_relations()?;
         // Geometry that nothing shows would only cost memory from now on.
         document.drop_unused();
+        document.share_meshes(&Meshes::default());
         for id in selection {
             if !document.objects.contains_key(&id) {
                 return Err(FileError::WrongId { id: id.0 });
@@ -301,7 +363,7 @@ impl Document {
     /// Every card shows a picture that is there, with possible values and on its own geometry.
     fn check_cards(&self) -> Result<(), FileError> {
         let mut cards = BTreeMap::new();
-        for (id, object) in &self.objects {
+        for (id, object) in self.objects.iter() {
             let Some(card) = object.image else {
                 continue;
             };
@@ -339,7 +401,14 @@ impl Document {
             self.group(id)
                 .map_err(|_| FileError::WrongId { id: id.0 })?;
         }
-        for id in followed.flatten() {
+        let steps = self.objects.values().flat_map(|object| &object.modifiers);
+        let partners = steps.filter_map(|step| step.modifier.partner());
+        for id in partners.clone() {
+            if self.is_card(id) {
+                return Err(FileError::ImpossibleObject { id: id.0 });
+            }
+        }
+        for id in followed.flatten().chain(partners) {
             self.object(id)
                 .map_err(|_| FileError::WrongId { id: id.0 })?;
         }
@@ -357,8 +426,8 @@ impl Document {
 
     /// Answers with the one that is there already if it is the same picture.
     pub(crate) fn add_image(&mut self, image: Arc<Image>) -> ImageId {
-        let mut known = self.images.iter();
-        if let Some((&id, _)) = known.find(|(_, known)| **known == image) {
+        let known = self.images.iter().find(|(_, known)| ***known == *image);
+        if let Some((&id, _)) = known {
             return id;
         }
         let id = ImageId(self.next_id());
@@ -432,13 +501,24 @@ impl Document {
     }
 
     /// Also removes geometry and groups that nobody needs any more. What was attached to one of
-    /// them stays where it is.
+    /// them stays where it is, and an effect that needed one of them waits for another one.
     pub(crate) fn remove_objects(&mut self, ids: &BTreeSet<ObjectId>) {
         let is_gone = |id: &ObjectId| ids.contains(id);
         self.objects.retain(|id, _| !is_gone(id));
-        for object in self.objects.values_mut() {
-            if object.follows.as_ref().is_some_and(is_gone) {
-                Arc::make_mut(object).follows = None;
+        let hangs = |object: &Object| object.follows.as_ref().is_some_and(is_gone);
+        let lost = |step: &StackedModifier| step.modifier.partner().as_ref().is_some_and(is_gone);
+        let touched = self.objects.iter();
+        let touched = touched.filter(|(_, it)| hangs(it) || it.modifiers.iter().any(lost));
+        let touched: Vec<_> = touched.map(|(&id, _)| id).collect();
+        for id in touched {
+            let Some(object) = self.objects.get_mut(&id).map(Arc::make_mut) else {
+                continue;
+            };
+            if hangs(object) {
+                object.follows = None;
+            }
+            for step in object.modifiers.iter_mut().filter(|step| lost(step)) {
+                step.modifier.set_partner(None);
             }
         }
         self.selection.retain(|id| !is_gone(id));
@@ -504,7 +584,7 @@ impl Document {
 
     /// What an object looks like.
     pub fn mesh_of(&self, id: ObjectId) -> Result<&Arc<MeshData>, CoreError> {
-        Ok(self.evaluated(self.object(id)?)?.mesh)
+        Ok(self.evaluated(id)?.mesh)
     }
 
     /// The picture of a card, with its bytes.
@@ -544,6 +624,15 @@ impl Document {
 
     pub(crate) fn objects(&self) -> impl Iterator<Item = (ObjectId, &Arc<Object>)> {
         self.objects.iter().map(|(&id, object)| (id, object))
+    }
+
+    pub(crate) fn all_meshes(&self) -> &Meshes {
+        &self.meshes
+    }
+
+    /// `before`: as it was when all that is equal shared its memory.
+    pub(crate) fn share_meshes(&mut self, before: &Meshes) {
+        share_equal(&mut self.meshes, before);
     }
 
     pub(crate) fn meshes(&self) -> impl Iterator<Item = (MeshId, &Arc<MeshData>)> {
@@ -598,24 +687,47 @@ impl Document {
 
     /// Every object, oldest first.
     pub fn object_infos(&self) -> Result<Vec<ObjectInfo>, CoreError> {
+        let roles = self.roles();
+        let seen: BTreeSet<_> = self.seen_objects().map(|(id, _)| id).collect();
+        let shapes = self.shapes();
         let info = |(&id, object): (&ObjectId, &Arc<Object>)| {
-            let Evaluated { id: mesh_id, mesh } = self.evaluated(object)?;
+            let Evaluated { id: mesh_id, mesh } = self.evaluated(id)?;
             let local = mesh.bounds().unwrap_or_default();
+            let source = self.mesh(object.mesh)?.bounds().unwrap_or_default();
             let bounds = object.transform.apply_to_bounds(local);
             let size = local.size();
             let count = |count: usize| match object.image {
                 Some(_) => 0,
                 None => count as u32,
             };
+            let reports = self.modifier_reports(id)?;
+            let modifiers = object.modifiers.iter().zip(reports);
+            let modifiers = modifiers.map(|(step, report)| ModifierInfo {
+                modifier: step.modifier,
+                enabled: step.enabled,
+                input_min: report.input.min,
+                input_max: report.input.max,
+                problem: report.problem,
+            });
             // The casts cannot cut anything off: `MeshData` refuses more than u32::MAX items.
             Ok(ObjectInfo {
                 id,
                 name: object.name.clone(),
                 mesh_id,
+                shape_id: shapes.get(&Arc::as_ptr(mesh)).copied().unwrap_or(mesh_id),
+                source_id: object.mesh,
+                source_min: source.min,
+                source_max: source.max,
+                modifiers: modifiers.collect(),
                 image: object.image,
+                text: text::text_of(self, id),
+                hole: object.hole,
+                role: roles.get(&id).copied().unwrap_or(Role::Solid),
+                uncut: self.hole_problem(id),
                 transform: object.transform,
                 degrees: object.transform.degrees(),
                 visible: object.visible,
+                seen: seen.contains(&id),
                 selected: self.selection.contains(&id),
                 group: object.group,
                 follows: object.follows,
@@ -634,7 +746,7 @@ impl Document {
 
     /// Compares by pointer first, so unchanged geometry costs nothing however large it is.
     pub fn difference(&self, other: &Self) -> Difference {
-        let objects = changed_keys(&self.objects, &other.objects, |a, b| a == b);
+        let objects = self.objects.changed_keys(&other.objects, |a, b| a == b);
         let selection = self.selection.symmetric_difference(&other.selection);
         let mut objects: BTreeSet<_> = objects.into_iter().chain(selection.copied()).collect();
         if self.edit != other.edit {
@@ -642,18 +754,28 @@ impl Document {
             objects.extend(edited.map(|edit| edit.object));
         }
         // Its measures changed with its geometry.
-        let meshes = changed_keys(&self.meshes, &other.meshes, |_, _| false);
+        let meshes = self.meshes.changed_keys(&other.meshes, |_, _| false);
         if !meshes.is_empty() {
-            let shown = self.objects.iter().chain(&other.objects);
+            let shown = self.objects.iter().chain(other.objects.iter());
             let changed = shown.filter(|(_, it)| meshes.binary_search(&it.mesh).is_ok());
             objects.extend(changed.map(|(id, _)| *id));
         }
+        let (results, shown) = self.results.difference(&other.results);
+        objects.extend(shown);
+        // What an object is there for depends on others.
+        objects.extend(self.tools().symmetric_difference(&other.tools()));
         Difference {
             objects: objects.into_iter().collect(),
             meshes,
-            images: changed_keys(&self.images, &other.images, |a, b| a == b),
-            groups: changed_keys(&self.groups, &other.groups, |a, b| a == b),
+            results,
+            images: self.images.changed_keys(&other.images, |a, b| a == b),
+            groups: self.groups.changed_keys(&other.groups, |a, b| a == b),
         }
+    }
+
+    /// Whether nothing differs, except for results that have come in the meantime.
+    pub(crate) fn is_as(&self, other: &Self) -> bool {
+        self.selection == other.selection && self.edit == other.edit && self.same_model(other)
     }
 
     /// Whether there is nothing new to save compared with `other`: what is selected does not
@@ -661,44 +783,35 @@ impl Document {
     ///
     /// [`difference`]: Document::difference
     pub(crate) fn same_model(&self, other: &Self) -> bool {
-        same_table(&self.objects, &other.objects, |a, b| a == b)
-            && same_table(&self.meshes, &other.meshes, |_, _| false)
-            && same_table(&self.images, &other.images, |a, b| a == b)
-            && same_table(&self.groups, &other.groups, |a, b| a == b)
+        self.objects.is_same(&other.objects, |a, b| a == b)
+            && self.meshes.is_same(&other.meshes, |_, _| false)
+            && self.images.is_same(&other.images, |a, b| a == b)
+            && self.groups.is_same(&other.groups, |a, b| a == b)
     }
 
     /// Bytes of geometry and pictures that this document keeps alive and `other` does not.
+    /// Results of effects do not count: when they are there depends on the computer.
     pub(crate) fn bytes_beyond(&self, other: &Self) -> usize {
-        let size = |(id, mesh): (&MeshId, &Arc<MeshData>)| {
-            mesh.bytes_beyond(other.meshes.get(id).map(Arc::as_ref))
+        let changed = self.meshes.changed_keys(&other.meshes, |_, _| false);
+        let size = |id: &MeshId| {
+            let other = other.meshes.get(id).map(Arc::as_ref);
+            let own = self.meshes.get(id);
+            own.map_or(0, |mesh| mesh.bytes_beyond(other))
         };
         let gone = |(id, _): &(&ImageId, &Arc<Image>)| !other.images.contains_key(id);
         let images = self.images.iter().filter(gone);
         let images: usize = images.map(|(_, image)| image.bytes().len()).sum();
-        self.meshes.iter().map(size).sum::<usize>() + images
+        changed.iter().map(size).sum::<usize>() + images
     }
 }
 
-fn same_table<K: Ord, V>(
-    a: &BTreeMap<K, Arc<V>>,
-    b: &BTreeMap<K, Arc<V>>,
-    same_value: impl Fn(&V, &V) -> bool,
-) -> bool {
-    let same = |(a, b): (&Arc<V>, &Arc<V>)| Arc::ptr_eq(a, b) || same_value(a, b);
-    a.len() == b.len() && a.keys().eq(b.keys()) && a.values().zip(b.values()).all(same)
-}
-
-fn changed_keys<K: Copy + Ord, V>(
-    a: &BTreeMap<K, Arc<V>>,
-    b: &BTreeMap<K, Arc<V>>,
-    same_value: impl Fn(&V, &V) -> bool,
-) -> Vec<K> {
-    let keys: BTreeSet<K> = a.keys().chain(b.keys()).copied().collect();
-    let differs = |key: &K| match (a.get(key), b.get(key)) {
-        (Some(a), Some(b)) => !Arc::ptr_eq(a, b) && !same_value(a, b),
-        _ => true,
-    };
-    keys.into_iter().filter(differs).collect()
+fn has_possible_modifiers(object: &Object) -> bool {
+    let modifiers = &object.modifiers;
+    let has_room = modifiers.len() <= MAX_MODIFIERS;
+    let is_card = object.image.is_some();
+    let are_possible = modifiers.iter().all(|it| it.modifier.checked().is_ok());
+    let is_plain = modifiers.is_empty() && !object.hole;
+    has_room && are_possible && (is_plain || !is_card)
 }
 
 #[cfg(test)]

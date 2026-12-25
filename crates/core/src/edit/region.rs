@@ -4,7 +4,7 @@
 use glam::DVec3;
 
 use super::draft::Draft;
-use super::space::area_normal;
+use super::space::clear_normal;
 use super::topology::Sets;
 use super::{Outcome, Work};
 use crate::error::CoreError;
@@ -300,20 +300,11 @@ impl Work<'_> {
         faces.map(|face| self.face_normal(face)).collect()
     }
 
-    /// In the world, twice the area long. Zero for a face without an area: what is left of it
-    /// then are rounding errors, which point anywhere.
+    /// In the world, twice the area long. Zero for a face without an area.
     pub(super) fn face_normal(&self, face: u32) -> DVec3 {
         let corners = self.topology.points(face).iter();
         let corners: Vec<_> = corners.map(|&point| self.place(point)).collect();
-        let normal = area_normal(&corners);
-        let origin = self.space.to_world([0.0; 3]);
-        let longest = |lengths: &mut dyn Iterator<Item = f64>| lengths.fold(0.0, f64::max);
-        let width = longest(&mut corners.iter().map(|place| place.distance(corners[0])));
-        let away = longest(&mut corners.iter().map(|place| place.distance(origin)));
-        match normal.length() > width * (width + away) * 1e-6 {
-            true => normal,
-            false => DVec3::ZERO,
-        }
+        clear_normal(&corners, self.space.to_world([0.0; 3]))
     }
 
     /// The way of a point that keeps the faces at these corners parallel while they move by 1.

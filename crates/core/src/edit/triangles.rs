@@ -13,8 +13,9 @@ use super::mirror::{Mirror, flipped};
 use super::space::{area_normal, exact};
 use super::subdivide::MAX_FACES;
 use super::topology::Topology;
-use super::{Outcome, Work};
+use super::{Elements, Outcome, Work};
 use crate::error::CoreError;
+use crate::mesh::MeshData;
 use crate::triangulate::triangulate as cut_ears;
 
 /// How a face becomes triangles.
@@ -91,6 +92,14 @@ pub(crate) fn split_to_triangles(
     ))
 }
 
+/// Every face of a mesh, between its corners.
+pub(crate) fn all_to_triangles(mesh: &MeshData, scale: [f32; 3]) -> Result<MeshData, CoreError> {
+    let topology = Topology::of(mesh);
+    let all = Elements::Faces((0..mesh.face_count() as u32).collect());
+    let work = Work::on_all(&topology, scale, &all);
+    Ok(split_to_triangles(&work, TriangleWay::Corners, 0.0)?.mesh)
+}
+
 /// `None` if it is one already.
 fn triangles(work: &Work, face: u32) -> Option<Vec<[u32; 3]>> {
     let topology = work.topology;
@@ -152,7 +161,9 @@ fn is_cut_from_first(work: &Work, corners: [u32; 4]) -> bool {
     }
     // Both are the same: a sheet of squares gets the same pattern everywhere, whichever corner
     // of each comes first. No usual shape has edges that lie the same to this direction.
+    // Without the way the object is turned, but as it is stretched.
     let own = corners.map(|point| exact(topology.mesh.points()[point as usize]));
+    let own = own.map(|place| work.space.stretched(place));
     let lean = DVec3::new(0.62, 0.53, 0.58);
     let leans = [own[2] - own[0], own[3] - own[1]].map(|way| way.dot(lean).abs());
     leans[0] > leans[1]

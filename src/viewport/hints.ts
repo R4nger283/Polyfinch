@@ -48,7 +48,7 @@ import {
   type Hints,
 } from './hintShapes';
 import { SELECTED_LAYER } from './layers';
-import { uploadOnce } from './mirror';
+import { uploadOnce } from './uploads';
 import { createSelectionOutline, type SelectionOutline } from './outline';
 import type { ViewportTheme } from './theme';
 

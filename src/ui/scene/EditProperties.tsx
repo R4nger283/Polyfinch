@@ -41,6 +41,11 @@ export function EditProperties({ session, edited, object, context }: EditPropert
           ? t(`editing.selected.${kind}`, { count: selected })
           : t(`editing.none.${kind}`)}
       </p>
+      {object.text && (
+        <p data-tutorial-id="edit.text" className="text-small text-soft">
+          {t('object.text.whileEditing')}
+        </p>
+      )}
       <SharedShape {...{ session, context }} selected={[object]} />
       {room && kind !== 'points' && (
         <dl className="facts">

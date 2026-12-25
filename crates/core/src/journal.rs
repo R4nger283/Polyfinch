@@ -18,9 +18,10 @@ use crate::file::FileError;
 use crate::file::parts::{
     Block, StoredData, StoredEdit, StoredGroup, StoredObject, pack, pack_image, unpack,
 };
+use crate::file::zip::ZipReader;
 
 /// Goes up when an older program could no longer replay the lines.
-pub const JOURNAL_VERSION: u64 = 1;
+pub const JOURNAL_VERSION: u64 = 2;
 
 /// Why a journal cannot be replayed at all. The texts are for logs.
 #[derive(Debug, Clone, PartialEq, Error)]
@@ -62,6 +63,9 @@ pub(crate) enum Entry {
     },
     Undo,
     Redo,
+    /// Something changed that is too large for a line. A replay ends here, so the shell has to
+    /// make a copy of the document: see [`Journal::needs_copy`].
+    Skipped,
     /// The result of something that cannot be repeated from a file alone, such as taking back
     /// a step from before the last save. The replay has no history after it.
     Patch(Patch),
@@ -103,6 +107,13 @@ pub(crate) struct Patch {
 }
 
 impl Patch {
+    /// How much geometry [`between`](Self::between) would write down.
+    pub fn geometry_bytes(before: &Document, after: &Document) -> usize {
+        let changed = after.difference(before).meshes.into_iter();
+        let meshes = changed.filter_map(|id| after.mesh(id).ok());
+        meshes.map(|mesh| mesh.bytes_beyond(None)).sum()
+    }
+
     pub fn between(before: &Document, after: &Document) -> Self {
         let mut patch = Self {
             last_id: after.last_id(),
@@ -190,7 +201,7 @@ impl Patch {
             }
         }
         let edit = self.edit.map(StoredEdit::into_edit);
-        Document::assemble(
+        let mut new = Document::assemble(
             objects,
             groups,
             meshes,
@@ -198,7 +209,11 @@ impl Patch {
             self.selection,
             edit,
             self.last_id,
-        )
+        )?;
+        // Many of them are still right.
+        new.results = document.results.clone();
+        new.refresh_results();
+        Ok(new)
     }
 }
 
@@ -212,6 +227,8 @@ pub(crate) struct Journal {
     next: u64,
     /// Written, but not handed over yet.
     lines: String,
+    /// The lines alone no longer lead to the document.
+    needs_copy: bool,
 }
 
 impl Journal {
@@ -236,12 +253,18 @@ impl Journal {
         let mut journal = Self {
             next: 0,
             lines: "\n".to_owned(),
+            needs_copy: false,
         };
         journal.record(entry);
         journal
     }
 
     pub fn record(&mut self, entry: &Entry) {
+        match entry {
+            Entry::Skipped => self.needs_copy = true,
+            Entry::Saved { .. } => self.needs_copy = false,
+            _ => {}
+        }
         let n = self.next;
         self.next += 1;
         // Should a line ever be impossible to write, its number is missing, and the replay ends
@@ -250,6 +273,11 @@ impl Journal {
             self.lines.push_str(&line);
             self.lines.push('\n');
         }
+    }
+
+    /// Whether something was left out since the last copy or file.
+    pub fn needs_copy(&self) -> bool {
+        self.needs_copy
     }
 
     /// Everything recorded since the last call.
@@ -309,7 +337,7 @@ pub(crate) fn read(journal: &str, file: Option<&[u8]>) -> Result<Replay, Journal
         .collect();
 
     // The last place where the document was the same as in the file.
-    let (document, anchor) = match file.map(fingerprint) {
+    let (document, anchor) = match file {
         None => match section.first_mut().map(Option::take) {
             Some(Some(Line {
                 n,
@@ -320,7 +348,7 @@ pub(crate) fn read(journal: &str, file: Option<&[u8]>) -> Result<Replay, Journal
             }
             _ => return Err(JournalError::Unreadable),
         },
-        Some(wanted) => {
+        Some(content) => {
             let files = section.iter().enumerate().filter_map(|(index, line)| {
                 let line = line.as_ref()?;
                 match &line.entry {
@@ -332,7 +360,9 @@ pub(crate) fn read(journal: &str, file: Option<&[u8]>) -> Result<Replay, Journal
             if files.is_empty() && last_beginning.is_none() {
                 return Err(JournalError::Unreadable);
             }
-            let same = files.iter().rfind(|(_, _, file)| **file == wanted);
+            let find = |wanted: String| files.iter().rfind(|(_, _, file)| **file == wanted);
+            // The program up to 0.1.0 named a file by all of its bytes.
+            let same = find(fingerprint(content)).or_else(|| find(hash_of(content)));
             let &(index, n, _) = same.ok_or(JournalError::WrongDocument)?;
             (None, (index, n))
         }
@@ -357,10 +387,26 @@ pub(crate) fn read(journal: &str, file: Option<&[u8]>) -> Result<Replay, Journal
     })
 }
 
-/// Names a file by its content (64-bit FNV-1a), so a copy counts as the same file and a changed
-/// one does not. Good against mix-ups, not against intent.
+/// Names a file by its content, so a copy counts as the same file and a changed one does not. The
+/// way its parts are packed makes no difference: the window writes the name down before the file
+/// is compressed. Good against mix-ups, not against intent.
 pub(crate) fn fingerprint(file: &[u8]) -> String {
-    let hash = file.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, &byte| {
+    let Ok(archive) = ZipReader::new(file) else {
+        return hash_of(file);
+    };
+    let mut table = Vec::new();
+    for (name, checksum, size) in archive.contents() {
+        table.extend_from_slice(name);
+        table.push(0);
+        table.extend_from_slice(&checksum.to_le_bytes());
+        table.extend_from_slice(&(size as u64).to_le_bytes());
+    }
+    format!("parts-{}", hash_of(&table))
+}
+
+/// 64-bit FNV-1a.
+fn hash_of(bytes: &[u8]) -> String {
+    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, &byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     });
     format!("{hash:016x}")
@@ -369,6 +415,7 @@ pub(crate) fn fingerprint(file: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::file::Packing;
 
     // Replaying is tested in `session.rs`, because it needs a session.
 
@@ -378,6 +425,34 @@ mod tests {
     fn the_name_of_a_file_never_changes() {
         assert_eq!(fingerprint(b""), "cbf29ce484222325");
         assert_eq!(fingerprint(b"a"), "af63dc4c8601ec8c");
+    }
+
+    #[test]
+    fn a_file_has_the_same_name_however_it_is_packed() {
+        let mut document = Document::with_starting_cube().unwrap();
+        let name =
+            |document: &Document, packing| fingerprint(&document.packed(None, packing).unwrap());
+        let tight = name(&document, Packing::Tight);
+        assert_eq!(tight, name(&document, Packing::Loose));
+        assert!(tight.starts_with("parts-"));
+        document.replace_with_test_grid(2).unwrap();
+        assert_ne!(tight, name(&document, Packing::Tight));
+    }
+
+    #[test]
+    fn a_journal_of_the_first_version_still_finds_its_file() {
+        let file = Document::default().to_file(None).unwrap();
+        let saved = Entry::Saved {
+            file: hash_of(&file),
+        };
+        let line = serde_json::to_string(&Line { n: 7, entry: saved }).unwrap();
+        let undo = serde_json::to_string(&Line {
+            n: 8,
+            entry: Entry::Undo,
+        });
+        let journal = format!("{line}\n{}\n", undo.unwrap());
+        let replay = read(&journal, Some(&file)).unwrap();
+        assert_eq!(replay.entries, [Entry::Undo]);
     }
 
     #[test]
@@ -393,6 +468,7 @@ mod tests {
             Entry::Adjust { command },
             Entry::Undo,
             Entry::Redo,
+            Entry::Skipped,
             Entry::Patch(Patch::between(&Document::default(), &document)),
         ] {
             journal.record(&entry);
@@ -404,7 +480,7 @@ mod tests {
             .map(|line| serde_json::from_str::<Beginning>(line).is_ok());
         assert_eq!(
             versions.collect::<Vec<_>>(),
-            [true, false, false, false, false, false, false]
+            [true, false, false, false, false, false, false, false]
         );
         assert_eq!(journal.take(), "");
     }

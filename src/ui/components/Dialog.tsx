@@ -14,6 +14,8 @@ interface DialogProps {
   wide?: boolean;
   /** Stands at the side, so that the model stays visible while its choices are changed. */
   aside?: boolean;
+  /** Blocks everything at once but shows itself only after a moment: it may be over by then. */
+  late?: boolean;
   children: ReactNode;
   /** Buttons at the lower right. */
   actions?: ReactNode;
@@ -21,8 +23,9 @@ interface DialogProps {
 
 /** A window in front of the program. It keeps the focus until it is closed. */
 export function Dialog(props: DialogProps) {
-  const { tutorialId, title, description, onClose, onEscape, wide, aside, children, actions } =
-    props;
+  const { tutorialId, title, description, onClose, onEscape, children, actions } = props;
+  const { wide, aside, late } = props;
+  const lateness = late ? 'appear-late' : '';
   const { t } = useTranslation();
   return (
     <Root
@@ -32,7 +35,7 @@ export function Dialog(props: DialogProps) {
       }}
     >
       <Portal>
-        <Overlay className={aside ? 'fixed inset-0 z-40' : 'dialog-shade'} />
+        <Overlay className={`${aside ? 'fixed inset-0 z-40' : 'dialog-shade'} ${lateness}`} />
         <Content
           data-tutorial-id={tutorialId}
           // Radix warns when a dialog has no description; null says that this is on purpose.
@@ -49,7 +52,7 @@ export function Dialog(props: DialogProps) {
             // The key that opened it would press the button that has the focus.
             event.preventDefault();
           }}
-          className={`dialog ${aside ? 'dialog-aside' : wide ? 'max-w-2xl' : 'max-w-lg'}`}
+          className={`dialog ${aside ? 'dialog-aside' : wide ? 'max-w-2xl' : 'max-w-lg'} ${lateness}`}
         >
           <header className="flex items-start justify-between gap-4 px-5 pt-4 pb-3">
             <div>

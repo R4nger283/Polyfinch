@@ -10,6 +10,7 @@ import { useUi, type Finder } from '../state/store';
 import { defineTool, partsTool } from './editTools';
 import type { ToolDefinition } from './registry';
 import type { Shortcut } from './shortcuts';
+import { openMenuOf } from './toolMenu';
 
 type Icon = ToolDefinition['icon'];
 type Missing = 'edit.nothingFound' | 'edit.nothingChanges';
@@ -81,11 +82,7 @@ function menuTool(
   return defineTool(
     { id, command, icon, shortcut, group, menu, level: 'advanced', mode: 'edit' },
     () => {
-      useUi.getState().showPanel('properties');
-      // A window that it was chosen in gives the focus back first, which would close the menu.
-      requestAnimationFrame(() => {
-        useUi.getState().openToolMenu(id);
-      });
+      openMenuOf(id);
     },
   );
 }

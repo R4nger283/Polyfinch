@@ -2,6 +2,24 @@ import { byId, settle } from './app';
 import { expect, test } from './test';
 
 /** The smallest window is the one that `playwright.config.ts` opens. */
+test.describe('the toolbar in object mode', () => {
+  for (const language of ['tr', 'en'] as const) {
+    for (const level of ['basic', 'advanced'] as const) {
+      test.describe(`${language}, ${level}`, () => {
+        test.use({ settings: { language, level } });
+
+        test('shows every tool without scrolling', async ({ app }) => {
+          await byId(app, 'tool.rotate').click();
+          const tooMuch = await byId(app, 'toolbar').evaluate(
+            (nav) => nav.scrollHeight - nav.clientHeight,
+          );
+          expect(tooMuch).toBe(0);
+        });
+      });
+    }
+  }
+});
+
 test.describe('the toolbar while editing', () => {
   for (const language of ['tr', 'en'] as const) {
     test.describe(language, () => {

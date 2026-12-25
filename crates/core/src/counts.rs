@@ -5,7 +5,7 @@ use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
 
-use crate::document::{Document, MeshId, Object};
+use crate::document::{Document, MeshId, Object, ObjectId};
 use crate::edit::Topology;
 use crate::error::CoreError;
 use crate::mesh::MeshData;
@@ -60,7 +60,7 @@ impl Counter {
         let known = std::mem::take(&mut self.edges);
         let mut counts = SceneCounts::default();
         for (id, object) in document.objects() {
-            let own = self.of(object, document, &known)?;
+            let own = self.of((id, object), document, &known)?;
             counts.scene.add(own);
             if document.edit().is_none() && document.selection().contains(&id) {
                 counts.selected.add(own);
@@ -74,7 +74,7 @@ impl Counter {
 
     fn of(
         &mut self,
-        object: &Object,
+        (id, object): (ObjectId, &Object),
         document: &Document,
         known: &BTreeMap<MeshId, (Weak<MeshData>, u64)>,
     ) -> Result<Counts, CoreError> {
@@ -84,7 +84,7 @@ impl Counter {
                 ..Counts::default()
             });
         }
-        let shown = document.evaluated(object)?;
+        let shown = document.evaluated(id)?;
         let is_same = |(mesh, _): &&(Weak<MeshData>, u64)| {
             std::ptr::eq(mesh.as_ptr(), Arc::as_ptr(shown.mesh))
         };
@@ -237,8 +237,10 @@ mod tests {
             visible: true,
             mesh: id,
             image: None,
+            hole: false,
             group: None,
             follows: None,
+            modifiers: vec![],
         });
         assert_eq!(counter.count(&document).unwrap().scene.edges, 12);
         *Arc::make_mut(&mut mesh) = crate::shapes::plane_grid(1.0, 1).unwrap();

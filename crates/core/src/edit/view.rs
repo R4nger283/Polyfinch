@@ -193,6 +193,11 @@ impl Document {
     }
 
     pub fn edit_buffers(&self) -> Result<EditBuffers, CoreError> {
+        Ok(self.edit_buffers_and_faces()?.0)
+    }
+
+    /// Also the faces that count as selected.
+    pub(crate) fn edit_buffers_and_faces(&self) -> Result<(EditBuffers, Vec<u32>), CoreError> {
         let edit = self.editing()?;
         let mesh = self.mesh(self.object(edit.object)?.mesh)?;
         let topology = Topology::of(mesh);
@@ -216,14 +221,15 @@ impl Document {
                 buffers.open_edges.extend(topology.ends(edge));
             }
         }
-        let marked = marks.face_list().into_iter();
-        buffers.marked_triangles = triangles_of(mesh, marked.map(|face| topology.points(face)));
-        Ok(buffers)
+        let faces = marks.face_list();
+        let marked = faces.iter().map(|&face| topology.points(face));
+        buffers.marked_triangles = triangles_of(mesh, marked);
+        Ok((buffers, faces))
     }
 }
 
 /// Three points for each triangle of the faces.
-pub(super) fn triangles_of<'a>(
+pub(crate) fn triangles_of<'a>(
     mesh: &MeshData,
     faces: impl Iterator<Item = &'a [u32]>,
 ) -> Vec<u32> {

@@ -13,9 +13,8 @@ export function ToolChoices(props: ComponentProps<typeof ToolButton>) {
   const { tool, context } = props;
   const isOpen = useUi((state) => state.toolMenu === tool.id);
   const isEditing = useEditing(context?.session) !== null;
-  const choices = visibleTools(tools, 'advanced', isEditing).filter(
-    ({ group }) => group === tool.menu,
-  );
+  const level = useUi((state) => state.settings.level);
+  const choices = visibleTools(tools, level, isEditing).filter(({ group }) => group === tool.menu);
   return (
     <Root
       modal={false}
@@ -34,7 +33,7 @@ export function ToolChoices(props: ComponentProps<typeof ToolButton>) {
           onCloseAutoFocus={(event) => {
             event.preventDefault();
           }}
-          className="menu max-w-md"
+          className={widthFor(choices.length)}
         >
           {choices.map((choice) => (
             <Choice key={choice.id} {...{ context }} tool={choice} />
@@ -43,6 +42,12 @@ export function ToolChoices(props: ComponentProps<typeof ToolButton>) {
       </Portal>
     </Root>
   );
+}
+
+/** Side by side, they still fit into the smallest window with their sentences. */
+function widthFor(count: number): string {
+  if (count > 12) return 'menu grid max-w-4xl grid-cols-3';
+  return count > 4 ? 'menu grid max-w-3xl grid-cols-2' : 'menu max-w-md';
 }
 
 function Choice({ tool, context }: { tool: ToolDefinition; context: ToolContext | null }) {

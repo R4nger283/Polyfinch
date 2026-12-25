@@ -28,7 +28,7 @@ export function Toolbar({ context }: { context: ToolContext | null }) {
         // Many tools: side by side, so that all of them fit into the smallest window. A narrower
         // bar breaks more names into two lines and gets too tall; a wider one pushes the switches
         // above the 3D view into a second row, where they cover the model.
-        isEditing ? 'dense-tiles w-46 gap-2 px-1' : 'w-36 gap-3 px-2'
+        isEditing ? 'dense-tiles w-46 gap-2 px-1' : 'snug-bar w-36 px-2'
       }`}
     >
       {isEditing ? (
@@ -51,7 +51,7 @@ export function Toolbar({ context }: { context: ToolContext | null }) {
         <>
           <Group name={t('toolbar.modes')}>{rows('mode')}</Group>
           <Group name={t('toolbar.shapes')}>
-            <div className="grid grid-cols-2 gap-1">{tiles('shape')}</div>
+            <div className="grid grid-cols-2 gap-0.5">{tiles('shape')}</div>
           </Group>
           <Group name={t('toolbar.object')}>{rows('object')}</Group>
         </>

@@ -103,6 +103,76 @@ export const MirrorIcon = icon(
   'MirrorIcon',
   <path d="M12 3v2M12 8v2M12 13v2M12 18v3M9 6v12H3zM15 6v12h6z" />,
 );
+export const RowIcon = icon(
+  'RowIcon',
+  <>
+    <rect x="2.5" y="9" width="5" height="6" rx="1" fill="currentColor" />
+    <path d="M10.5 9h3a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1zM17.5 9h3a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z" />
+  </>,
+);
+export const CircleOfCopiesIcon = icon(
+  'CircleOfCopiesIcon',
+  <>
+    <circle cx="12" cy="4.5" r="2.2" fill="currentColor" />
+    <circle cx="18.5" cy="8.25" r="2.2" />
+    <circle cx="18.5" cy="15.75" r="2.2" />
+    <circle cx="12" cy="19.5" r="2.2" />
+    <circle cx="5.5" cy="15.75" r="2.2" />
+    <circle cx="5.5" cy="8.25" r="2.2" />
+  </>,
+);
+/** A thick letter T, seen a little from above. */
+export const TextIcon = icon(
+  'TextIcon',
+  <>
+    <path d="M3 7.5h12.5V11h-4.25v9h-4v-9H3z" />
+    <path d="M3 7.5L6.5 4H19l-3.5 3.5M19 4v3.5L15.5 11M11.25 20l3.5-3.5v-5" />
+  </>,
+);
+/** A plate with a hole in it. */
+export const HoleIcon = icon(
+  'HoleIcon',
+  <>
+    <path d="M3 9l9-5 9 5v6l-9 5-9-5zM3 9l9 5 9-5M12 14v6" />
+    <ellipse cx="12" cy="9" rx="3.6" ry="2" fill="currentColor" />
+  </>,
+);
+export const CombineIcon = icon(
+  'CombineIcon',
+  <>
+    <path d="M14.5 9V3.5h-11v11H9" />
+    <circle cx="15" cy="15" r="6" />
+    <path d="M14.5 9v5.5H9A6 6 0 0 1 14.5 9z" fill="currentColor" />
+  </>,
+);
+export const SmoothSurfaceIcon = icon(
+  'SmoothSurfaceIcon',
+  <>
+    <path d="M3.5 3.5h17v17h-17z" strokeDasharray="2.6 2.6" />
+    <circle cx="12" cy="12" r="6.5" />
+  </>,
+);
+export const ThickenIcon = icon(
+  'ThickenIcon',
+  <>
+    <path d="M3 5h4.5v10a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5V5H21v11a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5z" />
+  </>,
+);
+export const BendIcon = icon(
+  'BendIcon',
+  <path d="M4 21v-7A10 10 0 0 1 14 4h7v6h-7a4 4 0 0 0-4 4v7z" />,
+);
+export const TwistIcon = icon(
+  'TwistIcon',
+  <path d="M6 3h12M6 21h12M6 3c0 7 12 11 12 18M18 3c0 7-12 11-12 18" />,
+);
+export const TaperIcon = icon(
+  'TaperIcon',
+  <>
+    <path d="M9.5 4h5L20 20H4z" />
+    <path d="M4 14V4h2M20 14V4h-2" strokeOpacity={0.5} strokeDasharray="2 2.5" />
+  </>,
+);
 export const SymmetrizeIcon = icon(
   'SymmetrizeIcon',
   <>
@@ -483,6 +553,17 @@ export const ScatterIcon = icon(
   <>
     <path d="M5 5h14v14H5z" strokeOpacity={0.5} strokeDasharray="2 2.5" />
     {[dot(4, 8), dot(16, 3.5), dot(20.5, 16), dot(8, 20.5), dot(13, 11.5)]}
+  </>,
+);
+export const SimplifyIcon = icon(
+  'SimplifyIcon',
+  <>
+    <path d="M12 3l9 7-3.5 10.5h-11L3 10z" strokeWidth={3} />
+    <path
+      d="M12 3v9M3 10l9 2 9-2M6.5 20.5L12 12l5.5 8.5"
+      strokeOpacity={0.5}
+      strokeDasharray="2 2.5"
+    />
   </>,
 );
 export const TriangulateIcon = icon(

@@ -8,6 +8,7 @@ use glam::{DMat3, DVec3, Vec3};
 use crate::command::ImportedObject;
 use crate::document::MAX_NAME_LENGTH;
 use crate::edit::Topology;
+use crate::io::Progress;
 use crate::io::problem::{ImportError, Loss};
 use crate::io::space::{Space, to_f32, to_f64};
 use crate::mesh::{Bounds, Look, MeshData, MeshError};
@@ -33,18 +34,22 @@ pub(super) const NO_NORMAL: Vec3 = Vec3::NAN;
 /// square of the distance; it stands for 0.06 degrees.
 const SAME_NORMAL: f32 = 1e-6;
 
+/// How many lines or faces go by between two messages about the progress.
+const PROGRESS_STEP: usize = 1 << 15;
+
 /// What has been read so far.
-pub(super) struct Draft {
+pub(super) struct Draft<'a> {
     pub space: Space,
     pub meshes: Vec<MeshData>,
     pub objects: Vec<ImportedObject>,
     pub losses: BTreeMap<Loss, u32>,
     default_name: String,
     triangles_left: usize,
+    progress: Progress<'a>,
 }
 
-impl Draft {
-    pub fn new(space: Space, default_name: &str) -> Self {
+impl<'a> Draft<'a> {
+    pub fn new(space: Space, default_name: &str, progress: Progress<'a>) -> Self {
         Self {
             space,
             meshes: Vec::new(),
@@ -52,7 +57,20 @@ impl Draft {
             losses: BTreeMap::new(),
             default_name: clean_name(default_name),
             triangles_left: MAX_TRIANGLES,
+            progress,
         }
+    }
+
+    /// To be called for every line or face with its number. `done` of `all` in any measure;
+    /// putting the mesh together afterwards takes about as long as the last fifth.
+    pub fn tell(&self, number: usize, done: usize, all: usize) {
+        if number.is_multiple_of(PROGRESS_STEP) && all > 0 {
+            (self.progress)(0.8 * (done as f32 / all as f32).min(1.0));
+        }
+    }
+
+    pub fn triangles_taken(&self) -> usize {
+        MAX_TRIANGLES - self.triangles_left
     }
 
     pub fn lose(&mut self, loss: Loss, count: usize) {
@@ -422,8 +440,8 @@ mod tests {
         [0.0, 2.0, 0.0],
     ];
 
-    fn draft() -> Draft {
-        Draft::new(Space::new(Unit::Metre, UpAxis::Z), "file")
+    fn draft() -> Draft<'static> {
+        Draft::new(Space::new(Unit::Metre, UpAxis::Z), "file", &|_| ())
     }
 
     fn builder_with(points: &[[f32; 3]]) -> MeshBuilder {

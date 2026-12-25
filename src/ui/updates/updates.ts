@@ -56,8 +56,8 @@ function announce(): void {
 }
 
 function whenCalm(act: (ui: UiState) => void): void {
-  const isCalm = ({ dialog, dragging, notice, unsavedQuestion, fatal }: UiState) =>
-    !(dialog ?? dragging ?? notice ?? unsavedQuestion ?? fatal);
+  const isCalm = ({ dialog, dragging, notice, unsavedQuestion, fatal, jobs }: UiState) =>
+    !(dialog ?? dragging ?? notice ?? unsavedQuestion ?? fatal) && jobs.length === 0;
   const ui = useUi.getState();
   if (isCalm(ui)) {
     act(ui);

@@ -1,16 +1,19 @@
 //! What the tools promise, whatever they are used on. That nothing breaks is seen by `check`; here
 //! it is about results that look sound and are wrong.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use glam::DVec3;
 
 use super::edited;
 use crate::command::Command;
+use crate::cutting::Influences;
 use crate::document::{Document, ObjectId};
 use crate::edit::{BisectKeep, ElementKind, Sets, Topology, TriangleWay};
 use crate::error::CoreError;
 use crate::mesh::{Bounds, MeshData};
+use crate::modifiers::{Made, Modifier};
 
 /// After the command worked. Mirror editing has tests of its own in `edit/tests/mirror.rs`.
 pub(super) fn check(command: &Command, before: &Document, after: &Document) {
@@ -18,14 +21,25 @@ pub(super) fn check(command: &Command, before: &Document, after: &Document) {
     if keeps_places(command) {
         nothing_has_moved(before, after);
     }
-    if let Command::JoinObjects { objects, into } = command {
+    if let Command::JoinObjects { objects, into } = command
+        && objects.iter().copied().all(before.solids())
+    {
         let parts = objects.iter().chain([into]).copied();
         let parts: Vec<_> = parts.filter(|&id| !before.is_card(id)).collect();
         let old = before.exact_bounds_of(parts.iter().copied()).unwrap();
         let new = after.exact_bounds(*into).unwrap();
-        let slacks = parts.iter().map(|&id| slack(before, id));
-        let slack = slacks.fold(slack(after, *into), f64::max);
+        let grains = parts.iter().map(|&id| grain(before, id));
+        let grain = grains.fold(grain(after, *into), f64::max);
+        let slacks = parts.iter().map(|&id| slack(before, id, grain));
+        let slack = slacks.fold(slack(after, *into, grain), f64::max);
         is_there(old.unwrap(), new.unwrap(), slack, *into);
+    }
+    if let Command::CombineObjects { into, .. } = command {
+        assert_eq!(
+            open_faces(after.mesh_of(*into).unwrap(), true),
+            0,
+            "an opening"
+        );
     }
     let (Some(old), Some(new)) = (edited(before), edited(after)) else {
         return;
@@ -78,11 +92,15 @@ fn others_are_untouched(command: &Command, before: &Document, after: &Document) 
         return;
     };
     let own = before.object(edit.object).unwrap().mesh;
+    let is_alone = before.tools().is_empty();
     for (id, object) in before.objects() {
         let now = after.object(id).unwrap();
         assert_eq!(now.transform, object.transform, "{id:?} has moved");
         if object.mesh != own {
-            assert_eq!(after.mesh_of(id), before.mesh_of(id), "{id:?} has changed");
+            assert_eq!(after.mesh(object.mesh), before.mesh(object.mesh), "{id:?}");
+            if is_alone {
+                assert_eq!(after.mesh_of(id), before.mesh_of(id), "{id:?} has changed");
+            }
         }
     }
 }
@@ -98,6 +116,7 @@ fn keeps_places(command: &Command) -> bool {
             | Command::SetOrigin { .. }
             | Command::ApplyTransform { .. }
             | Command::MakeUnique { .. }
+            | Command::MakeModifierPermanent { .. }
             | Command::SetObjectsSmooth { .. }
             | Command::StartEditing { .. }
             | Command::SetVisible { .. }
@@ -106,21 +125,60 @@ fn keeps_places(command: &Command) -> bool {
 }
 
 fn nothing_has_moved(before: &Document, after: &Document) {
-    for id in before.object_ids() {
+    // What others make of an object is only the same as long as they are the same.
+    let [old, new] = [before, after].map(Document::influences);
+    let mut others = BTreeSet::new();
+    // What others make of an object is as inexact as they are.
+    let mut slacks: BTreeMap<ObjectId, f64> = BTreeMap::new();
+    let own_slack = |id| {
+        let grain = grain(before, id).max(grain(after, id));
+        slack(before, id, grain).max(slack(after, id, grain))
+    };
+    for &id in &new.order {
+        let partners = after.object(id).unwrap().partners();
+        let needed: Vec<_> = new.holes_in(id).iter().copied().chain(partners).collect();
+        // Two that begin to need each other do without: for both that is something else.
+        let is_circle = |all: &Influences| needed.iter().any(|&it| all.is_circle(id, it));
+        if old.holes_in(id) != new.holes_in(id)
+            || is_circle(&old) != is_circle(&new)
+            || needed.iter().any(|it| others.contains(it))
+        {
+            others.insert(id);
+        }
+        let of_others = needed.iter().filter(|it| !after.is_card(**it));
+        let of_others =
+            of_others.map(|it| slacks.get(it).copied().unwrap_or_else(|| own_slack(*it)));
+        let slack = of_others.fold(own_slack(id), |sum, it| sum + it);
+        slacks.insert(id, slack);
+    }
+    for info in before.object_infos().unwrap() {
+        if others.contains(&info.id) {
+            continue;
+        }
+        // An effect that did nothing until then may do something in other surroundings.
+        if info.modifiers.iter().any(|it| it.problem.is_some()) {
+            continue;
+        }
+        let id = info.id;
         let [old, new] = [before, after].map(|it| it.exact_bounds(id).unwrap().unwrap());
-        is_there(old, new, slack(before, id).max(slack(after, id)), id);
+        let slack = slacks.get(&id).copied().unwrap_or_else(|| own_slack(id));
+        is_there(old, new, slack, id);
     }
 }
 
 fn is_there(old: Bounds, new: Bounds, slack: f64, id: ObjectId) {
     for (old, new) in [(old.min, new.min), (old.max, new.max)] {
         let away = DVec3::from(old.map(f64::from)).distance(new.map(f64::from).into());
-        assert!(away <= slack, "{id:?} was at {old:?} and is at {new:?}");
+        assert!(
+            away <= slack,
+            "{id:?} was at {old:?} and is at {new:?}, {away} m away instead of {slack}"
+        );
     }
 }
 
-/// How exactly 32 bits can say where the points of an object are.
-fn slack(document: &Document, id: ObjectId) -> f64 {
+/// How exactly 32 bits can say where the points of an object are. `grain`: how far they have been
+/// moved by that at some time.
+fn slack(document: &Document, id: ObjectId, grain: f64) -> f64 {
     let largest = |numbers: &[f32]| {
         let sizes = numbers.iter().map(|&it| f64::from(it).abs());
         sizes.fold(0.0, f64::max)
@@ -128,7 +186,68 @@ fn slack(document: &Document, id: ObjectId) -> f64 {
     let transform = document.object(id).unwrap().transform;
     let bounds = document.mesh_of(id).unwrap().bounds().unwrap();
     let size = largest(&[bounds.min, bounds.max].concat()) * largest(&transform.scale);
-    (size + largest(&transform.position)) * 1e-5
+    (size + largest(&transform.position)) * 1e-5 + 10.0 * unrest(document, id, grain)
+}
+
+/// The distance between two places that 32 bits can tell apart, for the points below the effects
+/// and for those between one effect and the next: copies may lie far from what they come from.
+fn grain(document: &Document, id: ObjectId) -> f64 {
+    let object = document.object(id).unwrap();
+    let source = document.mesh(object.mesh).unwrap().bounds().unwrap();
+    let steps = document.modifier_reports(id).unwrap();
+    let steps = steps.iter().map(|report| report.input);
+    let scale = DVec3::from(object.transform.scale.map(f64::from));
+    let far = steps.chain([source]).flat_map(|it| [it.min, it.max]);
+    let far = far.map(|corner| (DVec3::from(corner.map(f64::from)) * scale).abs());
+    far.fold(0.0, |far, corner| corner.max_element().max(far)) * f64::from(f32::EPSILON)
+}
+
+/// How far the result of the effects moves when the points below them move as little as 32 bits
+/// can say. Walls much thicker than the object enlarge every rounding error, as does a row of
+/// thousands, and an edge just as sharp as the limit is rounded or not.
+fn unrest(document: &Document, id: ObjectId, grain: f64) -> f64 {
+    let object = document.object(id).unwrap();
+    let stack = document.stack(id).unwrap();
+    if stack.is_empty() {
+        return 0.0;
+    }
+    // Of edges that are worth the same one goes first, and a square is cut along one of its two
+    // diagonals: which one may be decided by the last digit, and by how the object is turned.
+    let decides = |it: &Modifier| matches!(it, Modifier::Simplify { .. } | Modifier::Triangulate);
+    let mut steps = stack.steps.iter().rev();
+    let last = steps.next().filter(|it| **it != Modifier::Triangulate);
+    if last.into_iter().chain(steps).any(decides) {
+        return f64::INFINITY;
+    }
+    let source = document.mesh(object.mesh).unwrap();
+    let made = Made::of(source, &stack).mesh;
+    let scale = DVec3::from(object.transform.scale.map(f64::from));
+    let step = (grain / scale).as_vec3().to_array();
+    let place = |point: &[f32; 3]| DVec3::from(point.map(f64::from)) * scale;
+    (1..=4_u32)
+        .map(|round| {
+            let mut state = round.wrapping_mul(0x9e37_79b9);
+            let nudged = source.points().iter().map(|point| {
+                std::array::from_fn(|axis| {
+                    state = state.wrapping_mul(0x0019_660d).wrapping_add(0x3c6e_f35f);
+                    point[axis]
+                        + if state >> 31 == 0 {
+                            step[axis]
+                        } else {
+                            -step[axis]
+                        }
+                })
+            });
+            let nudged = source.with_points(nudged.collect()).unwrap();
+            let other = Made::of(&Arc::new(nudged), &stack).mesh;
+            if other.point_count() != made.point_count() {
+                return f64::INFINITY;
+            }
+            let both = made.points().iter().zip(other.points());
+            let away = both.map(|(a, b)| place(a).distance(place(b)));
+            away.fold(0.0, f64::max)
+        })
+        .fold(0.0, f64::max)
 }
 
 fn joins_points(command: &Command) -> bool {

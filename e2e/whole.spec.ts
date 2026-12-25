@@ -37,9 +37,11 @@ const turned = ([x, y, z]: Place, angle: number): Place => [
 
 /** Points whose image on the other side of the mirror is missing. */
 async function unpaired(app: Page): Promise<number> {
-  const text = await app.evaluate(() => {
+  const text = await app.evaluate(async () => {
     const { session } = (window as AppWindow).__polyfinch;
-    return new TextDecoder().decode(session.exportFile({ format: 'obj', unit: 'metre', up: 'z' }));
+    const options = { format: 'obj', unit: 'metre', up: 'z' } as const;
+    const file = await session.jobs.convertFile(session.snapshot(), options, 0);
+    return new TextDecoder().decode(file);
   });
   const points = text
     .split('\n')

@@ -214,8 +214,11 @@ fn parse<'a>(bytes: &'a [u8], draft: &mut Draft) -> Result<Contents<'a>, ImportE
     let mut surface = 0;
     // A line that ends with a backslash goes on in the next one; only long faces do that.
     let mut is_continued = false;
+    let mut place = 0;
 
     for (index, line) in bytes.split(|&byte| byte == b'\n').enumerate() {
+        draft.tell(index, place, bytes.len());
+        place += line.len() + 1;
         let bad_line = || ImportError::bad_line(bytes, index + 1);
         let line = line.trim_ascii();
         let (line, continues) = match line.strip_suffix(b"\\") {
@@ -408,7 +411,7 @@ impl<'a> Contents<'a> {
 #[cfg(test)]
 mod tests {
     use super::super::import;
-    use super::super::tests::{export_options, flag, import_options, open};
+    use super::super::tests::{export_options, flag, import_options, open, short_names};
     use super::*;
     use crate::document::{Document, ObjectInfo};
     use crate::edit::Topology;
@@ -421,12 +424,7 @@ mod tests {
     }
 
     fn losses(text: &str) -> Vec<(&'static str, u32)> {
-        let warnings = open(text.as_bytes(), "obj").1;
-        let short = |key: &'static str| key.strip_prefix("warning.import.").unwrap();
-        warnings
-            .iter()
-            .map(|w| (short(w.message_key), w.count))
-            .collect()
+        short_names(&open(text.as_bytes(), "obj").1)
     }
 
     fn refusal(text: &str) -> CoreError {

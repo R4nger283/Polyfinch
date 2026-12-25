@@ -9,6 +9,7 @@ mod base64;
 mod draft;
 mod gltf;
 mod obj;
+mod parcel;
 mod problem;
 mod space;
 mod stl;
@@ -127,9 +128,8 @@ pub struct ImportOptions {
     pub up: Option<UpAxis>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+/// What was found in a file. See [`Imported::to_parcel`].
+#[derive(Debug, Clone, PartialEq)]
 pub struct Imported {
     /// Adds what was found; nothing has changed until it is carried out.
     pub command: Command,
@@ -137,8 +137,20 @@ pub struct Imported {
     pub warnings: Vec<ImportWarning>,
 }
 
+/// Hears now and then how much of a file has been read, from 0 to 1.
+pub type Progress<'a> = &'a dyn Fn(f32);
+
 /// Reads a file without touching any document.
 pub fn import(bytes: &[u8], options: &ImportOptions) -> Result<Imported, CoreError> {
+    import_with_progress(bytes, options, &|_| ())
+}
+
+/// The same for a file that may take a while.
+pub fn import_with_progress(
+    bytes: &[u8],
+    options: &ImportOptions,
+    progress: Progress,
+) -> Result<Imported, CoreError> {
     let format = Format::find(&options.format)?;
     let read = format
         .read
@@ -149,7 +161,8 @@ pub fn import(bytes: &[u8], options: &ImportOptions) -> Result<Imported, CoreErr
         }
         .into());
     }
-    let mut draft = Draft::new(format.space(options.unit, options.up), &options.name);
+    let space = format.space(options.unit, options.up);
+    let mut draft = Draft::new(space, &options.name, progress);
     read(bytes, &mut draft)?;
     if draft.objects.is_empty() {
         return Err(ImportError::Empty.into());
@@ -157,7 +170,7 @@ pub fn import(bytes: &[u8], options: &ImportOptions) -> Result<Imported, CoreErr
     refuse_specks(&draft)?;
 
     let warnings = draft.losses.iter().map(|(loss, &count)| ImportWarning {
-        message_key: loss.message_key(),
+        message_key: loss.message_key().into(),
         count,
     });
     Ok(Imported {
@@ -291,12 +304,14 @@ impl Document {
             Some(objects) => objects.to_vec(),
             None => self.visible_objects().map(|(id, _)| id).collect(),
         };
+        let is_solid = self.solids();
         let mut pieces = Vec::with_capacity(ids.len());
         for id in ids.into_iter().collect::<BTreeSet<_>>() {
             let object = self.object(id)?;
-            let Evaluated { id: mesh_id, mesh } = self.evaluated(object)?;
-            // Reference pictures are for modelling along them, not part of the model.
-            if mesh.face_count() == 0 || object.image.is_some() {
+            let Evaluated { id: mesh_id, mesh } = self.evaluated(id)?;
+            // Reference pictures are for modelling along them, not part of the model. What holes
+            // do is seen in the others.
+            if mesh.face_count() == 0 || object.image.is_some() || !is_solid(id) {
                 continue;
             }
             let name = names.get(&id).cloned();
@@ -316,6 +331,8 @@ impl Document {
 
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
+
     use glam::DVec3;
 
     use super::*;
@@ -340,6 +357,15 @@ mod tests {
         }
     }
 
+    /// `materials` for `warning.import.materials`.
+    pub(super) fn short_names(warnings: &[ImportWarning]) -> Vec<(&'static str, u32)> {
+        let short = |warning: &ImportWarning| match warning.message_key {
+            Cow::Borrowed(key) => (key.strip_prefix("warning.import.").unwrap(), warning.count),
+            Cow::Owned(_) => panic!("only a parcel brings its own text along"),
+        };
+        warnings.iter().map(short).collect()
+    }
+
     /// Carries the import out in an empty scene.
     pub(super) fn open(bytes: &[u8], format: &str) -> (Document, Vec<ImportWarning>) {
         open_with(bytes, &import_options(format))
@@ -350,6 +376,22 @@ mod tests {
         let mut document = Document::default();
         imported.command.apply(&mut document).unwrap();
         (document, imported.warnings)
+    }
+
+    #[test]
+    fn a_large_file_tells_how_far_it_is() {
+        let mut document = Document::default();
+        document.replace_with_test_grid(200).unwrap();
+        for format in ["gltf", "obj", "stl"] {
+            let file = document.export(&export_options(format)).unwrap();
+            let heard = std::cell::RefCell::new(Vec::new());
+            let progress = |part| heard.borrow_mut().push(part);
+            import_with_progress(&file, &import_options(format), &progress).unwrap();
+            let heard = heard.into_inner();
+            assert!(heard.len() > 2, "{format}: {heard:?}");
+            assert!(heard.is_sorted(), "{format}: {heard:?}");
+            assert!(heard.iter().all(|part| (0.0..=1.0).contains(part)));
+        }
     }
 
     /// Different along every axis and in every direction, so that a swapped or mirrored axis

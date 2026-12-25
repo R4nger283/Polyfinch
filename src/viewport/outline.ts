@@ -14,6 +14,7 @@ import {
 } from 'three';
 
 import { SELECTED_LAYER } from './layers';
+import { ONLY_PLACE_SHADER } from './surface';
 import type { ViewportTheme } from './theme';
 
 /** CSS pixels. */
@@ -40,11 +41,7 @@ export function createSelectionOutline(theme: ViewportTheme): SelectionOutline {
   });
   const white = new ShaderMaterial({
     side: DoubleSide,
-    vertexShader: /* glsl */ `
-      void main() {
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
+    vertexShader: ONLY_PLACE_SHADER,
     fragmentShader: /* glsl */ `
       void main() {
         gl_FragColor = vec4(1.0);

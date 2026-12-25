@@ -15,15 +15,17 @@ use crate::arrange::{self, AlignTo, Axis};
 use crate::clip::{Clip, Geometry};
 use crate::document::{Document, GroupId, MAX_NAME_LENGTH, Object, ObjectId, ObjectName};
 use crate::edit::{
-    self, AxisSide, BisectKeep, ElementKind, ElementTrait, Elements, ExtrudeWay, KnifePlace,
-    MergeAt, OriginAt, SelectBy, SelectHow, SimilarBy, Soft, TriangleWay,
+    self, AxisSide, BisectKeep, Combining, ElementKind, ElementTrait, Elements, ExtrudeWay,
+    KnifePlace, MergeAt, OriginAt, SelectBy, SelectHow, SimilarBy, Soft, TriangleWay,
 };
 use crate::error::CoreError;
 use crate::frames::{self, Around, Axes};
 use crate::image::{self, Facing, ImageBytes, ImageDepth, ImageError, ImageLook, NewImage};
 use crate::io::{ImportError, MAX_OBJECTS};
 use crate::mesh::MeshData;
+use crate::modifiers::{self, Modifier};
 use crate::shapes::{SIZE_RANGE, Shape};
+use crate::text::{self, Text, TextAlign, TextChange};
 use crate::transform::Transform;
 
 /// i18n key of the default name for objects that are no ready-made shape.
@@ -64,6 +66,37 @@ pub enum Command {
         shape: Shape,
         /// Where the middle of its base stands, in metres. Z is up, the front faces -Y.
         position: [f32; 3],
+    },
+    /// Adds words as a solid body and selects it. They lie on the ground and are read from above,
+    /// from left to right along X; turn the object by 90 degrees around X to make them stand.
+    #[serde(rename = "text.add")]
+    AddText {
+        text: Text,
+        /// Where the middle of its base lies, in metres.
+        position: [f32; 3],
+    },
+    /// Writes other words, or the same ones in another size. What is left out stays as it is.
+    /// Linked copies change too. Works only on what `text.add` has made, and no longer once its
+    /// points, edges or faces have been changed.
+    #[serde(rename = "text.set")]
+    SetText {
+        object: ObjectId,
+        /// 1 to 250 letters. A line break begins a new line.
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        words: Option<String>,
+        /// How high a capital letter is, in metres as measured in the scene.
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        size: Option<f32>,
+        /// How thick the letters are, in metres as measured in the scene.
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        depth: Option<f32>,
+        /// How several lines stand to each other.
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        align: Option<TextAlign>,
     },
     /// Adds objects with their own geometry and selects them. Importing a file ends in this
     /// command. It holds the geometry itself and not the file, so that repeating it depends
@@ -245,7 +278,8 @@ pub enum Command {
         transform: Transform,
     },
     /// Gives an object exact measures. A reference picture keeps its proportions: the side that
-    /// changes more counts.
+    /// changes more counts. Effects may not allow every size, as a pipe with a knee is always as
+    /// wide as it is high: then the object only comes near to it.
     #[serde(rename = "object.setSize")]
     SetSize {
         object: ObjectId,
@@ -333,13 +367,38 @@ pub enum Command {
         objects: Vec<ObjectId>,
         visible: bool,
     },
-    /// Makes one object out of several. Groups and attached objects stay as they are.
+    /// Makes holes out of objects, or solid objects again. A hole is cut out of everything solid in
+    /// its group, or in the next larger one that has something solid; in no group it does nothing.
+    /// So make a hole, let it stand in the object that is to get it, and put the two in a group with
+    /// `group.create`. It can still be moved and changed, and is no part of the model itself. What
+    /// is cut must be closed all around.
+    #[serde(rename = "object.setHole")]
+    SetHole {
+        /// At least one; no reference pictures.
+        objects: Vec<ObjectId>,
+        /// `false` makes them solid again.
+        hole: bool,
+    },
+    /// Makes one object out of several. Groups and attached objects stay as they are. Holes that
+    /// are among them are cut out of the others for good.
     #[serde(rename = "object.join")]
     JoinObjects {
         /// At least two.
         objects: Vec<ObjectId>,
         /// One of them. It keeps its name, place and origin; the others disappear.
         into: ObjectId,
+    },
+    /// Makes one solid body out of several that stand in each other: joined without the walls
+    /// inside, with the others cut out of it like holes, or only what all of them share. Each has
+    /// to be closed all around. Unlike object.join, which only puts them into one object.
+    #[serde(rename = "object.combine")]
+    CombineObjects {
+        /// At least two.
+        objects: Vec<ObjectId>,
+        /// One of them. It keeps its name, place and origin; the others disappear.
+        into: ObjectId,
+        /// `join`, `cut` (the others out of `into`) or `overlap`.
+        how: Combining,
     },
     /// Moves the origin of each object, the point around which it is placed and turned. The object
     /// itself stays where it is.
@@ -394,6 +453,66 @@ pub enum Command {
         /// In radians, 0 (every bend is sharp) to half a turn (none is). 0.52 (30 degrees) suits
         /// most shapes.
         angle: f32,
+    },
+    /// Puts an effect on objects, after those that they have. An effect is calculated on top of
+    /// the geometry and never changes it: editing goes on below, and the result follows. Every
+    /// object has its own effects, linked copies too.
+    #[serde(rename = "modifier.add")]
+    AddModifier {
+        /// At least one. An object can have at most 32 effects.
+        objects: Vec<ObjectId>,
+        modifier: Modifier,
+    },
+    /// Gives an effect other values.
+    #[serde(rename = "modifier.set")]
+    SetModifier {
+        /// At least one; each must have an effect of this kind at that place.
+        objects: Vec<ObjectId>,
+        /// The place of the effect in the object's list, counted from 0.
+        index: u32,
+        /// All values: what is left out gets its default value, not the one from before.
+        modifier: Modifier,
+    },
+    /// Switches an effect on or off. Switched off it does nothing, but keeps its place and its
+    /// values.
+    #[serde(rename = "modifier.setEnabled")]
+    SetModifierEnabled {
+        /// At least one.
+        objects: Vec<ObjectId>,
+        /// The place of the effect in the object's list, counted from 0.
+        index: u32,
+        /// `false` switches it off.
+        enabled: bool,
+    },
+    /// Moves an effect to another place in the list. The order matters: each effect works on what
+    /// those before it have made.
+    #[serde(rename = "modifier.move")]
+    MoveModifier {
+        /// At least one.
+        objects: Vec<ObjectId>,
+        /// The place of the effect in the object's list, counted from 0.
+        index: u32,
+        /// The place that it gets, counted without itself.
+        to: u32,
+    },
+    /// Takes an effect away. The geometry below is as it was.
+    #[serde(rename = "modifier.remove")]
+    RemoveModifier {
+        /// At least one.
+        objects: Vec<ObjectId>,
+        /// The place of the effect in the object's list, counted from 0.
+        index: u32,
+    },
+    /// Writes what an effect and all those before it have made into the geometry, where it can be
+    /// edited. Nothing that can be seen changes. The later ones stay, and so do those that are
+    /// switched off. An object gets a shape of its own by that, unless all its linked copies go
+    /// the same way.
+    #[serde(rename = "modifier.makePermanent")]
+    MakeModifierPermanent {
+        /// At least one.
+        objects: Vec<ObjectId>,
+        /// The place of the effect in the object's list, counted from 0. It must be switched on.
+        index: u32,
     },
     /// Begins to edit the points, edges and faces of one object. All commands that begin with
     /// `mesh.` change the object that is being edited, and linked copies along with it.
@@ -902,6 +1021,8 @@ impl Command {
     pub fn name(&self) -> &'static str {
         match self {
             Self::AddObject { .. } => "object.add",
+            Self::AddText { .. } => "text.add",
+            Self::SetText { .. } => "text.set",
             Self::ImportObjects { .. } => "object.import",
             Self::PasteObjects { .. } => "object.paste",
             Self::AddImage { .. } => "image.add",
@@ -925,12 +1046,20 @@ impl Command {
             Self::DetachObjects { .. } => "object.detach",
             Self::RenameObject { .. } => "object.rename",
             Self::SetVisible { .. } => "object.setVisible",
+            Self::SetHole { .. } => "object.setHole",
             Self::JoinObjects { .. } => "object.join",
+            Self::CombineObjects { .. } => "object.combine",
             Self::SetOrigin { .. } => "object.setOrigin",
             Self::ApplyTransform { .. } => "object.applyTransform",
             Self::MakeUnique { .. } => "object.makeUnique",
             Self::SetObjectsSmooth { .. } => "object.setSmooth",
             Self::SmoothByAngle { .. } => "object.smoothByAngle",
+            Self::AddModifier { .. } => "modifier.add",
+            Self::SetModifier { .. } => "modifier.set",
+            Self::SetModifierEnabled { .. } => "modifier.setEnabled",
+            Self::MoveModifier { .. } => "modifier.move",
+            Self::RemoveModifier { .. } => "modifier.remove",
+            Self::MakeModifierPermanent { .. } => "modifier.makePermanent",
             Self::StartEditing { .. } => "edit.start",
             Self::StopEditing {} => "edit.stop",
             Self::SelectElements { .. } => "edit.select",
@@ -1051,6 +1180,20 @@ impl Command {
         }
     }
 
+    /// How much geometry the command brings along. Pictures do not count: a line of the journal
+    /// takes them as they are.
+    pub(crate) fn geometry_bytes(&self) -> usize {
+        let size = |mesh: &MeshData| mesh.bytes_beyond(None);
+        match self {
+            Self::ImportObjects { meshes, .. } => meshes.iter().map(size).sum(),
+            Self::PasteObjects { clip, .. } => {
+                let meshes = clip.document().meshes();
+                meshes.map(|(_, mesh)| size(mesh)).sum()
+            }
+            _ => 0,
+        }
+    }
+
     pub fn carries_geometry(&self) -> bool {
         matches!(
             self,
@@ -1061,11 +1204,70 @@ impl Command {
     /// Works on a copy: when this fails, `document` may be half changed. Use
     /// [`crate::Session::execute`], which throws such a copy away.
     pub(crate) fn apply(&self, document: &mut Document) -> Result<(), CoreError> {
+        #[cfg(debug_assertions)]
+        {
+            document.results.is_closed = !self.reads_results();
+        }
+        let before = document.all_meshes().clone();
+        self.change(document)?;
+        #[cfg(debug_assertions)]
+        {
+            document.results.is_closed = false;
+        }
+        document.share_meshes(&before);
+        document.refresh_results();
+        Ok(())
+    }
+
+    /// Whether what it does depends on what effects have made: then nothing may be waiting for a
+    /// result when it is carried out. Forgetting one here is noticed by an assertion in
+    /// [`Document::evaluated`].
+    pub(crate) fn reads_results(&self) -> bool {
+        match self {
+            // Otherwise they look for the middle of what is there.
+            Self::RotateObjects { around, .. } | Self::ResizeObjects { around, .. } => {
+                !around.is_pivot()
+            }
+            Self::SetSize { .. }
+            | Self::SetOrigin { .. }
+            | Self::ApplyTransform { .. }
+            | Self::DropToGround { .. }
+            | Self::AlignObjects { .. }
+            | Self::DistributeObjects { .. }
+            | Self::JoinObjects { .. }
+            | Self::CombineObjects { .. }
+            // Not its own, but those of the objects that an effect needs.
+            | Self::MakeModifierPermanent { .. } => true,
+            _ => false,
+        }
+    }
+
+    fn change(&self, document: &mut Document) -> Result<(), CoreError> {
         match self {
             Self::AddObject { shape, position } => {
                 let transform = Transform::at(*position).checked()?;
                 let id = document.add_mesh_object(shape.name_key(), shape.mesh()?, transform);
                 document.select([id].into());
+            }
+            Self::AddText { text, position } => {
+                let transform = Transform::at(*position).checked()?;
+                let id = document.add_mesh_object(text::NAME, text.mesh()?, transform);
+                document.select([id].into());
+            }
+            Self::SetText {
+                object,
+                words,
+                size,
+                depth,
+                align,
+            } => {
+                let change = TextChange {
+                    words: words.as_deref(),
+                    size: *size,
+                    depth: *depth,
+                    align: *align,
+                };
+                text::set_text(document, *object, &change)?;
             }
             Self::ImportObjects { meshes, objects } => {
                 let ids = import(document, meshes, objects)?;
@@ -1184,17 +1386,8 @@ impl Command {
                 document.place(*object, *transform)?;
             }
             Self::SetSize { object, size } => {
-                let local = document
-                    .mesh_of(*object)?
-                    .bounds()
-                    .unwrap_or_default()
-                    .size();
                 let mut transform = document.object(*object)?.transform;
-                for axis in 0..3 {
-                    if local[axis] > 0.0 {
-                        transform.scale[axis] = size[axis] / local[axis];
-                    }
-                }
+                transform.scale = document.scale_for_size(*object, *size)?;
                 document.place(*object, transform)?;
             }
             Self::DropToGround { objects } => {
@@ -1242,12 +1435,28 @@ impl Command {
                     }
                 }
             }
+            Self::SetHole { objects, hole } => {
+                let ids = targets(document, objects)?;
+                if ids.iter().any(|&id| document.is_card(id)) {
+                    return Err(ImageError::NoGeometry.into());
+                }
+                for id in ids {
+                    document.object_mut(id)?.hole = *hole;
+                }
+            }
             Self::JoinObjects { objects, into } => {
                 let ids = targets(document, objects)?;
                 if ids.iter().any(|&id| document.is_card(id)) {
                     return Err(ImageError::NoGeometry.into());
                 }
                 edit::join(document, &ids, *into)?;
+            }
+            Self::CombineObjects { objects, into, how } => {
+                let ids = targets(document, objects)?;
+                if ids.iter().any(|&id| document.is_card(id)) {
+                    return Err(ImageError::NoGeometry.into());
+                }
+                edit::combine(document, &ids, *into, *how)?;
             }
             Self::SetOrigin { objects, at } => {
                 let ids = document.without_cards(targets(document, objects)?)?;
@@ -1278,6 +1487,38 @@ impl Command {
             Self::SmoothByAngle { objects, angle } => {
                 let ids = document.without_cards(targets(document, objects)?)?;
                 reshape_each(document, &ids, |mesh| edit::smooth_by_angle(mesh, *angle))?;
+            }
+            Self::AddModifier { objects, modifier } => {
+                let ids = document.without_cards(targets(document, objects)?)?;
+                modifiers::add(document, &ids, *modifier)?;
+            }
+            Self::SetModifier {
+                objects,
+                index,
+                modifier,
+            } => {
+                let ids = document.without_cards(targets(document, objects)?)?;
+                modifiers::set(document, &ids, *index, *modifier)?;
+            }
+            Self::SetModifierEnabled {
+                objects,
+                index,
+                enabled,
+            } => {
+                let ids = document.without_cards(targets(document, objects)?)?;
+                modifiers::set_enabled(document, &ids, *index, *enabled)?;
+            }
+            Self::MoveModifier { objects, index, to } => {
+                let ids = document.without_cards(targets(document, objects)?)?;
+                modifiers::reorder(document, &ids, *index, *to)?;
+            }
+            Self::RemoveModifier { objects, index } => {
+                let ids = document.without_cards(targets(document, objects)?)?;
+                modifiers::remove(document, &ids, *index)?;
+            }
+            Self::MakeModifierPermanent { objects, index } => {
+                let ids = document.without_cards(targets(document, objects)?)?;
+                modifiers::make_permanent(document, &ids, *index)?;
             }
             Self::StartEditing { object, kind } => document.start_editing(*object, *kind)?,
             Self::StopEditing {} => {
@@ -1519,7 +1760,9 @@ fn import(
             transform: object.transform.checked()?,
             visible: true,
             mesh: id,
+            modifiers: vec![],
             image: None,
+            hole: false,
             group: None,
             follows: None,
         });
@@ -1632,11 +1875,13 @@ mod tests {
     fn commands_refuse_missing_objects_and_empty_lists() {
         let missing = ObjectId(99);
         let commands = all_commands([missing; 5], GroupId(99));
-        // The first four add something and need no object.
-        for command in commands.into_iter().skip(4) {
+        // The first five add something and need no object.
+        for command in commands.into_iter().skip(5) {
             if matches!(
                 command,
-                Command::RenameGroup { .. } | Command::SetImageLook { .. }
+                Command::RenameGroup { .. }
+                    | Command::SetImageLook { .. }
+                    | Command::SetText { .. }
             ) {
                 continue;
             }

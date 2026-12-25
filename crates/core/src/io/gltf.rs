@@ -284,6 +284,7 @@ fn read(bytes: &[u8], draft: &mut Draft) -> Result<(), ImportError> {
     let buffers = buffers.map(|(index, buffer)| buffer.content(index, binary));
     let file = File {
         buffers: buffers.collect(),
+        triangle_count: root.triangle_count(),
         root: &root,
     };
     file.place_nodes(draft)
@@ -538,6 +539,17 @@ impl Root<'_> {
         Ok(())
     }
 
+    /// About how many there are, without looking at anything but the numbers.
+    fn triangle_count(&self) -> usize {
+        let primitives = self.meshes.iter().flat_map(|mesh| &mesh.primitives);
+        let corners = primitives.filter_map(|it| it.indices.or(it.attributes.position));
+        let corners = corners.filter_map(|index| self.accessors.get(index as usize));
+        let sum = corners.fold(0_usize, |sum, corners| {
+            sum.saturating_add(corners.count as usize)
+        });
+        sum / 3
+    }
+
     fn report_losses(&self, draft: &mut Draft) -> Result<(), ImportError> {
         let required = || self.extensions_required.iter().map(String::as_str);
         if required().any(|name| COMPRESSION.contains(&name)) {
@@ -708,6 +720,8 @@ impl Numbers<'_, 1> {
 
 struct File<'a> {
     root: &'a Root<'a>,
+    /// For the progress only.
+    triangle_count: usize,
     buffers: Vec<Result<Cow<'a, [u8]>, ImportError>>,
 }
 
@@ -848,9 +862,11 @@ impl File<'_> {
         } else {
             corner_count.saturating_sub(2)
         };
+        let taken = draft.triangles_taken();
         draft.take_triangles(triangle_count)?;
 
         for triangle in 0..triangle_count {
+            draft.tell(triangle, taken + triangle, self.triangle_count);
             // A strip turns every second triangle around, a fan keeps its first corner.
             let corners = match mode {
                 TRIANGLES => [0, 1, 2].map(|corner| 3 * triangle + corner),
@@ -1050,7 +1066,7 @@ pub(super) fn sample_text() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::super::import;
-    use super::super::tests::{export_options, flag, import_options, open};
+    use super::super::tests::{export_options, flag, import_options, open, short_names};
     use super::*;
     use crate::document::{Document, ObjectInfo};
     use crate::mesh::Look;
@@ -1077,12 +1093,7 @@ mod tests {
     }
 
     fn losses(bytes: &[u8]) -> Vec<(&'static str, u32)> {
-        let warnings = open(bytes, "gltf").1;
-        let short = |key: &'static str| key.strip_prefix("warning.import.").unwrap();
-        warnings
-            .iter()
-            .map(|w| (short(w.message_key), w.count))
-            .collect()
+        short_names(&open(bytes, "gltf").1)
     }
 
     /// Where the points of the only object end up, and where its first face looks.
