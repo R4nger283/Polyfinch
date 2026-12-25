@@ -12,13 +12,15 @@ There are a few finished models in it too, like this rocket. Open one and take i
 
 Windows will probably warn you about an "unknown publisher". Getting rid of that takes a paid certificate and I don't have one yet. Click "More info", then "Run anyway". You need 64-bit Windows, and so far it has only been tried on Windows 11.
 
+I'm working on Linux and Mac versions too. Linux comes first, then Mac. There's nothing to download for them yet.
+
 You only have to download it once. When there's a new version the program fetches it by itself and installs it after you close it. You can turn that off in the settings. Apart from that it never goes online, and there's no account to create.
 
 It opens and saves glTF, OBJ and STL, so you can take your model to a game engine or a 3D printing program.
 
 ![The cup lesson: the step on the left, a cylinder in the middle](images/lesson.webp)
 
-This is the very first version and something will break. When it does, [tell me here](../../issues). If you also attach the file you get from Help > Save Problem Report, I'll find the problem a lot faster.
+It's still an early version and something will break. When it does, [tell me here](../../issues). If you also attach the file you get from Help > Save Problem Report, I'll find the problem a lot faster.
 
 ### What you need
 
