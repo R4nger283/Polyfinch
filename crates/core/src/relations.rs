@@ -307,6 +307,20 @@ impl Document {
         }
     }
 
+    /// Joining objects could tie them in a circle in version 0.1.0, and what was saved then must
+    /// still open. One of them lets go.
+    pub(crate) fn untie_circles(&mut self) {
+        let ids: Vec<_> = self.object_ids().collect();
+        for &id in &ids {
+            let mut leaders = self.leaders_from(id).skip(1).take(ids.len());
+            let is_tied = leaders.any(|leader| leader == id);
+            drop(leaders);
+            if is_tied && let Ok(object) = self.object_mut(id) {
+                object.follows = None;
+            }
+        }
+    }
+
     /// Whether following from one to the next always comes to an end.
     pub(crate) fn has_no_circles(&self) -> bool {
         // A way that is longer than there are things comes by one of them twice.
@@ -319,7 +333,7 @@ impl Document {
     }
 
     /// The object itself, what it follows, what that follows…
-    fn leaders_from(&self, id: ObjectId) -> impl Iterator<Item = ObjectId> + '_ {
+    pub(crate) fn leaders_from(&self, id: ObjectId) -> impl Iterator<Item = ObjectId> + '_ {
         std::iter::successors(Some(id), |&id| self.object(id).ok()?.follows)
     }
 }
@@ -383,6 +397,26 @@ mod tests {
     fn parents(document: &Document) -> Vec<Option<GroupId>> {
         let infos = document.group_infos().into_iter();
         infos.map(|group| group.parent).collect()
+    }
+
+    #[test]
+    fn joining_never_ties_an_object_to_itself() {
+        // 0 hangs on 1, 1 on 2, 2 on 3, 3 on 4.
+        for joined in [[0, 2], [0, 3], [1, 3], [0, 1], [2, 4]] {
+            for into in joined {
+                let (mut document, ids) = row(5);
+                for pair in ids.windows(2) {
+                    attach(&mut document, &pair[..1], pair[1]);
+                }
+                let objects = joined.map(|it| ids[it]).to_vec();
+                let into = ids[into];
+                run(&mut document, Command::JoinObjects { objects, into });
+                assert!(document.has_no_circles(), "{joined:?} {into:?}");
+                // The whole still goes where the outermost of them went.
+                let leader = ids.get(joined[1] + 1).copied();
+                assert_eq!(document.object(into).unwrap().follows, leader);
+            }
+        }
     }
 
     #[test]

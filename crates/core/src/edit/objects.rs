@@ -50,6 +50,11 @@ pub(crate) fn join(
     let mesh = all.into_mesh()?;
     check_range(&mesh)?;
 
+    // The whole hangs on what the outermost of them hung on. If something in between stayed on
+    // its way there, it would hang on the whole and the whole on it.
+    let leaders: Vec<_> = document.leaders_from(into).collect();
+    let outermost = leaders.iter().rev().find(|id| ids.contains(id));
+    let leader = document.object(*outermost.unwrap_or(&into))?.follows;
     // Whatever hung on one of them hangs on the whole now.
     let followers: Vec<_> = document
         .objects()
@@ -59,13 +64,7 @@ pub(crate) fn join(
     for id in followers {
         document.object_mut(id)?.follows = (!ids.contains(&id)).then_some(into);
     }
-    if document
-        .object(into)?
-        .follows
-        .is_some_and(|id| ids.contains(&id))
-    {
-        document.object_mut(into)?.follows = None;
-    }
+    document.object_mut(into)?.follows = leader;
     // Its own geometry from now on, so that linked copies of it stay as they are.
     let mesh = document.add_mesh(Arc::new(mesh));
     document.object_mut(into)?.mesh = mesh;

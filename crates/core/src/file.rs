@@ -621,7 +621,6 @@ mod tests {
             ("/objects/0/group", json!(3), "file.wrongId"),
             ("/objects/0/group", json!(2), "file.wrongId"),
             ("/objects/0/follows", json!(3), "file.wrongId"),
-            ("/objects/0/follows", json!(2), "file.goesInCircles"),
             ("/groups/0", group(2, 1, None), "file.duplicateId"),
             ("/groups/0", group(6, 1, None), "file.wrongId"),
             ("/groups/0", group(3, 0, None), "file.impossibleObject"),

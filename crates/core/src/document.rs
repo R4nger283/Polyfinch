@@ -273,6 +273,7 @@ impl Document {
             document.objects.insert(id, object);
         }
         document.check_cards()?;
+        document.untie_circles();
         document.check_relations()?;
         // Geometry that nothing shows would only cost memory from now on.
         document.drop_unused();

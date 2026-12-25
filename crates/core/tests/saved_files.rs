@@ -177,6 +177,25 @@ fn a_file_of_version_1_opens_with_its_sharp_edges() {
     assert_eq!(recovered.document(), session.document());
 }
 
+/// Program version 0.1.0 wrote this one: joining two objects had tied 2 and 4 to each other. It
+/// could not open the file again, and moving 8, which hangs on 4, never came to an end.
+#[test]
+fn a_file_whose_objects_hang_on_each_other_opens() {
+    let mut session = Session::default();
+    session.open(&read("v1-tied.polyfinch")).unwrap();
+    let document = session.document();
+    let leaders = document.object_ids().map(|id| {
+        let object = document.object(id).unwrap();
+        (id.0, object.follows.map(|leader| leader.0))
+    });
+    let expected = [(2, None), (4, Some(2)), (8, Some(4))];
+    assert_eq!(leaders.collect::<Vec<_>>(), expected);
+    let drop = r#"{"name":"object.dropToGround","params":{"objects":[8]}}"#;
+    session.execute(command(drop)).unwrap();
+    let file = session.save(None).unwrap();
+    assert_eq!(&Document::from_file(&file).unwrap(), session.document());
+}
+
 /// The same parts, packed by Python's `zipfile` in another order and with more details.
 #[test]
 fn a_file_that_another_program_packed_again_opens() {
