@@ -19,6 +19,6 @@ This is the very first version and something will break. When it does, [tell me 
 ### Supported languages
 
 - English
-- Türkçe
+- Turkish
 
 You can switch between them with the TR / EN button at the top of the program. The lessons are in both languages too.
