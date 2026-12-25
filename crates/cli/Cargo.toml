@@ -1,0 +1,25 @@
+[package]
+name = "polyfinch-cli"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "polyfinch_cli"
+
+[dependencies]
+base64.workspace = true
+crc32fast.workspace = true
+glam.workspace = true
+miniz_oxide.workspace = true
+polyfinch-core = { path = "../core", features = ["catalog"] }
+polyfinch-files = { path = "../files" }
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+polyfinch-files = { path = "../files", features = ["testing"] }
+
+[lints]
+workspace = true

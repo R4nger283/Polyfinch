@@ -1,0 +1,840 @@
+import {
+  Color,
+  Matrix4,
+  OrthographicCamera,
+  PerspectiveCamera,
+  Scene,
+  Vector3,
+  WebGLRenderer,
+} from 'three';
+
+import type { ImageId, MeshId, ObjectId, ObjectInfo, Ray } from '../session';
+import { createAreaSelector } from './area-select';
+import {
+  DEFAULT_CAMERA,
+  FIELD_OF_VIEW,
+  atLeast,
+  blendCameras,
+  cameraBasis,
+  clipPlanes,
+  eyePosition,
+  frameBounds,
+  isUncovered,
+  metresPerPixel,
+  normalizeCamera,
+  orbit,
+  pan,
+  rayThrough,
+  sameCamera,
+  viewFrom,
+  zoom,
+  type Bounds,
+} from './camera';
+import { createDirectionLines } from './directions';
+import { createElementOverlay } from './elements';
+import { attachGestures, type Drag } from './gestures';
+import { createGrid } from './grid';
+import { createHintLayer, focusBounds } from './hints';
+import { attachKnife, createKnife, keepsPlaces } from './knife';
+import { createMeasurer } from './measurer';
+import { attachMenuPress } from './menuPress';
+import { boundsOf, createSceneMirror } from './mirror';
+import { attachNavigation } from './navigation';
+import { createSelectionOutline } from './outline';
+import { placeForPicture } from './picture-place';
+import { createPictureCards } from './pictures';
+import { createElementPicker } from './picker';
+import { createSlicer } from './slicer';
+import { boxBetween, boxMode, clickMode, combineSelection, type SelectionMode } from './selection';
+import { createSceneShading } from './surface';
+import { readTheme } from './theme';
+import { createTransformer } from './transformer';
+import { createWelder } from './welder';
+import {
+  GpuUnavailableError,
+  isAreaTool,
+  type CameraState,
+  type DragInfo,
+  type KnifeInfo,
+  type Measurement,
+  type MenuPress,
+  type ScreenBox,
+  type ScreenPoint,
+  type SelectionArea,
+  type Shading,
+  type Viewport,
+  type ViewportOptions,
+} from './types';
+
+const MAX_PIXEL_RATIO = 2;
+const TRANSITION_MS = 180;
+/** Focusing on a part of an object shows no less than this part of its size. */
+const SMALLEST_VIEW = 0.25;
+
+interface Transition {
+  from: CameraState;
+  to: CameraState;
+  start: number;
+}
+
+/** Pixels of both sides of the picture inside a saved file. */
+const PICTURE_SIZE = 256;
+
+/** Throws `GpuUnavailableError` when the browser gives no usable WebGL2 context. */
+export function createViewport(options: ViewportOptions): Viewport {
+  const { canvas, session, coveredWidth = 0 } = options;
+  let { navigation } = options;
+  let coveredLeft = 0;
+  const renderer = createRenderer(canvas);
+  const theme = readTheme(canvas);
+  const look = createSceneShading(theme);
+  const grid = createGrid(theme);
+  const outline = createSelectionOutline(theme);
+  const overlay = createElementOverlay(theme);
+  const directions = createDirectionLines(theme);
+  const hintLayer = createHintLayer(theme, requestDraw);
+  const mirror = createSceneMirror(look.surface, look.edges);
+  const pictures = createPictureCards({
+    ...{ theme, limits: renderer.capabilities },
+    onChange() {
+      sceneIsStale = true;
+      requestDraw();
+    },
+    onProblem: (error) => options.onProblem?.(error),
+  });
+  const scene = new Scene();
+  scene.add(mirror.group, pictures.group, grid.mesh);
+
+  // Placed by hand from `CameraState`; the only spot where our axes meet Three.js.
+  const eyes = {
+    natural: new PerspectiveCamera((FIELD_OF_VIEW * 180) / Math.PI),
+    flat: new OrthographicCamera(),
+  };
+  const axes = { right: new Vector3(), up: new Vector3(), back: new Vector3() };
+  const rotation = new Matrix4();
+
+  let camera = DEFAULT_CAMERA;
+  let shading: Shading = 'solid';
+  let showsDirections = false;
+  let transition: Transition | null = null;
+  const cameraListeners = new Set<(camera: CameraState) => void>();
+  const boxListeners = new Set<(box: ScreenBox | null) => void>();
+  const areaListeners = new Set<(area: SelectionArea | null) => void>();
+  const dragListeners = new Set<(drag: DragInfo | null) => void>();
+  const measurementListeners = new Set<(measurement: Measurement | null) => void>();
+  const menuListeners = new Set<(press: MenuPress) => void>();
+  const knifeListeners = new Set<(knife: KnifeInfo | null) => void>();
+
+  const cssSize = { width: 0, height: 0 };
+  let pixelRatio = 1;
+
+  /** Meshes to read again before the next frame. */
+  let changedMeshes = new Set<MeshId>();
+  let changedImages = new Set<ImageId>();
+  let sceneIsStale = true;
+  let requestedFrame = 0;
+  let disposed = false;
+  let idleWaiters: (() => void)[] = [];
+
+  const transformer = createTransformer({
+    ...{ session, theme, requestDraw, size: cssSize },
+    camera: () => camera,
+    isThrough: () => shading !== 'solid',
+    onDrag: tellDrag,
+    onProblem: (error) => options.onProblem?.(error),
+    onReach(soft) {
+      measureSoftArea();
+      options.onReach?.(soft.radius);
+    },
+  });
+
+  const picker = createElementPicker({
+    ...{ session, size: cssSize },
+    camera: () => camera,
+    isThrough: () => shading !== 'solid',
+  });
+
+  /** Where the pointer rests; null when it is not on the 3D view. */
+  let pointer: ScreenPoint | null = null;
+
+  function tellDrag(info: DragInfo | null) {
+    dragListeners.forEach((listener) => listener(info));
+  }
+
+  const areaSelector = createAreaSelector({
+    ...{ session, requestDraw, size: cssSize },
+    camera: () => camera,
+    isThrough: () => shading !== 'solid',
+    onArea: (area) => {
+      areaListeners.forEach((listener) => listener(area));
+    },
+    onBrushSize: (size) => options.onBrushSize?.(size),
+  });
+
+  /** Where the pointer rests while the next click would cut. */
+  let cutPlace: ScreenPoint | null = null;
+  const isCutting = () => transformer.tool() === 'cutLoop' && isEditing();
+
+  let isWelding = false;
+  const welder = createWelder({
+    ...{ session, size: cssSize, requestDraw },
+    camera: () => camera,
+    isThrough: () => shading !== 'solid',
+    onDrag: (info) => {
+      dragListeners.forEach((listener) => listener(info));
+    },
+    onProblem: (error) => options.onProblem?.(error),
+  });
+
+  let isMeasuring = false;
+  const measurer = createMeasurer({
+    ...{ session, size: cssSize },
+    camera: () => camera,
+    onChange: (measurement) => {
+      measurementListeners.forEach((listener) => listener(measurement));
+    },
+  });
+
+  let isSlicing = false;
+  const slicer = createSlicer({
+    ...{ session, size: cssSize },
+    camera: () => camera,
+    onDrag: tellDrag,
+    onProblem: (error) => options.onProblem?.(error),
+  });
+
+  let knifeInfo: KnifeInfo | null = null;
+  const knife = createKnife({
+    ...{ session, size: cssSize },
+    camera: () => camera,
+    isThrough: () => shading !== 'solid',
+    onChange: (info) => {
+      knifeInfo = info;
+      knifeListeners.forEach((listener) => listener(info));
+    },
+    onProblem: (error) => options.onProblem?.(error),
+    onMissed: () => options.onKnifeHint?.('missed'),
+  });
+  /** For every wish of the user to look from somewhere else. */
+  function mayTurn(): boolean {
+    if (!knife.isOpen()) return true;
+    options.onKnifeHint?.('held');
+    return false;
+  }
+
+  // --- Drawing ---------------------------------------------------------------------------------
+
+  function requestDraw() {
+    if (!disposed && requestedFrame === 0) requestedFrame = requestAnimationFrame(onFrame);
+  }
+
+  function onFrame(now: number) {
+    // This frame still counts as requested, so what is selected here does not ask for another.
+    const isLate = advanceSelection();
+    requestedFrame = 0;
+    if (isLate || areaSelector.isWaiting()) requestDraw();
+    if (isLate) return;
+    // The restored context asks for a new frame, and `whenIdle` keeps waiting for that one.
+    if (renderer.getContext().isContextLost()) return;
+    if (transition) advance(transition, now);
+    draw();
+    if (transition) requestDraw();
+    if (requestedFrame === 0 && !pictures.isLoading()) finishIdle();
+  }
+
+  function advanceSelection(): boolean {
+    try {
+      return areaSelector.advance();
+    } catch (error) {
+      reportError(error);
+      return false;
+    }
+  }
+
+  function draw(isPicture = false) {
+    if (sceneIsStale) syncScene();
+    if (cssSize.width === 0 || cssSize.height === 0) return;
+    const eye = placeEye();
+    look.draw(renderer, scene, eye, shading, pictures);
+    if (isPicture) return;
+    const cut = cutPlace && isCutting() ? picker.cut(cutPlace) : null;
+    overlay.setGuide(cut?.line ?? welder.guide());
+    if (session.editInfo()) overlay.draw(renderer, eye, cssSize, pixelRatio, shading !== 'solid');
+    else if (mirror.showsSelection()) outline.draw(renderer, scene, eye, pixelRatio);
+    directions.draw(renderer, eye, cssSize, shading !== 'solid');
+    hintLayer.draw(renderer, eye, cssSize, pixelRatio);
+    transformer.draw(renderer, eye);
+  }
+
+  function measureSoftArea() {
+    const soft = session.editInfo() && transformer.soft();
+    overlay.setSoftArea(
+      soft &&
+        session.withSoftArea(soft, ({ weights, triangles }) => ({
+          weights: weights.slice(),
+          triangles: triangles.slice(),
+        })),
+    );
+  }
+
+  /** Reads all events since the last frame at once: dragging can change an object faster than we draw. */
+  function syncScene() {
+    const [changed, images] = [changedMeshes, changedImages];
+    changedMeshes = new Set();
+    changedImages = new Set();
+    sceneIsStale = false;
+    try {
+      mirror.sync(session, changed, shading !== 'solid');
+      pictures.sync(session, mirror.objects(), images);
+      const edited = session.editInfo();
+      const object = mirror.objects().find(({ id }) => id === edited?.object);
+      if (!transformer.isDragging()) measureSoftArea();
+      overlay.sync(session, object ?? null, edited);
+      directions.sync(session, showsDirections ? withDirections(mirror.objects()) : [], changed);
+      hintLayer.sync(session, mirror.objects(), changed);
+      transformer.follow();
+    } catch (error) {
+      // Goes to the diagnostics like any uncaught error, but the view stays usable.
+      reportError(error);
+    }
+  }
+
+  /** The edited object is the only selected one. A reference picture has no faces to speak of. */
+  const withDirections = (objects: readonly ObjectInfo[]) =>
+    objects.filter(({ selected, visible, image }) => selected && visible && !image);
+
+  function placeEye() {
+    const eye = camera.flat ? eyes.flat : eyes.natural;
+    const { right, up, back } = cameraBasis(camera);
+    rotation.makeBasis(axes.right.set(...right), axes.up.set(...up), axes.back.set(...back));
+    // Not `eye.matrix` directly: Three.js would keep the old world matrix and draw an empty view.
+    eye.quaternion.setFromRotationMatrix(rotation);
+    eye.position.set(...eyePosition(camera));
+
+    const bounds = mirror.bounds();
+    const reach = grid.follow(camera, pixelRatio, bounds);
+    Object.assign(eye, clipPlanes(camera, bounds, reach));
+    if (eye instanceof PerspectiveCamera) eye.aspect = cssSize.width / cssSize.height;
+    else {
+      const perPixel = metresPerPixel(camera.distance, cssSize);
+      eye.right = (cssSize.width / 2) * perPixel;
+      eye.top = (cssSize.height / 2) * perPixel;
+      eye.left = -eye.right;
+      eye.bottom = -eye.top;
+    }
+    eye.updateProjectionMatrix();
+    return eye;
+  }
+
+  function finishIdle() {
+    const waiters = idleWaiters;
+    idleWaiters = [];
+    waiters.forEach((resolve) => resolve());
+  }
+
+  // --- Camera ----------------------------------------------------------------------------------
+
+  function setState(next: CameraState) {
+    if (sameCamera(camera, next)) return;
+    camera = next;
+    cameraListeners.forEach((listener) => listener(camera));
+    measurer.refresh();
+    knife.refresh();
+  }
+
+  /** Direct movement always wins over a running transition. */
+  function jump(next: CameraState) {
+    if (!mayTurn()) return;
+    transition = null;
+    setState(next);
+    requestDraw();
+  }
+
+  function glide(change: (from: CameraState) => CameraState) {
+    if (!mayTurn()) return;
+    // From the destination of a running transition: "front" then "show all" must do both.
+    const to = change(transition?.to ?? camera);
+    if (sameCamera(camera, to) || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      jump(to);
+      return;
+    }
+    transition = { from: camera, to, start: performance.now() };
+    requestDraw();
+  }
+
+  const frame = (objects: readonly ObjectInfo[]) => {
+    frameBox(boundsOf(objects));
+  };
+
+  /**
+   * The same margin on both sides, so that the model stays in the middle, where it turns. With
+   * more covered on the left it moves aside by half of the difference, which is hardly felt.
+   */
+  function framed(from: CameraState, bounds: Bounds | null): CameraState {
+    const left = Math.max(coveredLeft, coveredWidth);
+    // Beside the lesson panel only little is left in a small window.
+    const width = Math.max(cssSize.width - left - coveredWidth, cssSize.width / 4);
+    const aspect = cssSize.height > 0 ? width / cssSize.height : 1;
+    return pan(frameBounds(from, bounds, aspect), (left - coveredWidth) / 2, 0, cssSize.height);
+  }
+
+  function frameBox(bounds: Bounds | null) {
+    glide((from) => framed(from, bounds));
+  }
+
+  function advance({ from, to, start }: Transition, now: number) {
+    // The frame time can lie slightly before `start`.
+    const progress = Math.min(Math.max((now - start) / TRANSITION_MS, 0), 1);
+    if (progress === 1) transition = null;
+    setState(blendCameras(from, to, 1 - (1 - progress) ** 3));
+  }
+
+  // --- Size ------------------------------------------------------------------------------------
+
+  /**
+   * `exact` is the size in device pixels, known only to the observer: with fractional display
+   * scales the rounded one can be a pixel off, which blurs the picture. It is ignored above the
+   * pixel ratio limit, and in emulated screens (Playwright), where Chromium reports CSS pixels.
+   */
+  function resize(width: number, height: number, exact?: ResizeObserverSize): boolean {
+    Object.assign(cssSize, { width, height });
+    pixelRatio = Math.min(devicePixelRatio, MAX_PIXEL_RATIO);
+    const toPixels = (cssLength: number, exactLength?: number) => {
+      const rounded = Math.round(cssLength * pixelRatio);
+      return exactLength && Math.abs(exactLength - rounded) <= 1 ? exactLength : rounded;
+    };
+    const columns = toPixels(width, exact?.inlineSize);
+    const rows = toPixels(height, exact?.blockSize);
+    if (canvas.width === columns && canvas.height === rows) return false;
+    renderer.setSize(columns, rows, false);
+    measurer.refresh();
+    knife.refresh();
+    return true;
+  }
+
+  const sizeObserver = new ResizeObserver(([entry]) => {
+    if (!entry) return;
+    const { width, height } = entry.contentRect;
+    // Resizing clears the canvas. Drawing right away, not in the next frame, avoids a flash.
+    const changed = resize(width, height, entry.devicePixelContentBoxSize?.[0]);
+    if (changed && !renderer.getContext().isContextLost()) draw();
+  });
+  try {
+    // Also reports a changed display scale, for example after moving to another monitor.
+    sizeObserver.observe(canvas, { box: 'device-pixel-content-box' });
+  } catch {
+    sizeObserver.observe(canvas); // Safari (a later macOS version) does not know that box.
+  }
+
+  // --- Selection -------------------------------------------------------------------------------
+
+  const rayAt = (point: ScreenPoint): Ray => rayThrough(camera, point, cssSize);
+
+  function select(touched: ObjectId[], mode: SelectionMode) {
+    const before = session.objects().flatMap(({ id, selected }) => (selected ? [id] : []));
+    const objects = combineSelection(before, touched, mode);
+    session.execute({ name: 'selection.set', params: { objects } });
+  }
+
+  /** What a click or a drag is about: whole objects, or parts of the one being edited. */
+  const isEditing = () => session.editInfo() !== null;
+
+  function startBox(start: ScreenPoint): Drag {
+    let box = boxBetween(start, start);
+    const show = (shown: ScreenBox | null) => {
+      boxListeners.forEach((listener) => listener(shown));
+    };
+    return {
+      move(point) {
+        box = boxBetween(start, point);
+        show(box);
+      },
+      finish(modifiers) {
+        show(null);
+        const [{ left, top }, right, bottom] = [box, box.left + box.width, box.top + box.height];
+        const corners = [
+          rayAt({ x: left, y: top }),
+          rayAt({ x: right, y: top }),
+          rayAt({ x: right, y: bottom }),
+          rayAt({ x: left, y: bottom }),
+        ] as const;
+        if (isEditing()) picker.box(corners, modifiers);
+        else select(session.withGroups(session.boxQuery(corners)), boxMode(modifiers));
+      },
+      cancel: () => {
+        show(null);
+      },
+    };
+  }
+
+  /** Selects the object there, unless it is selected already; null when there is none. */
+  function takeObject(point: ScreenPoint) {
+    const hit = session.rayQuery(rayAt(point));
+    if (!hit) return null;
+    const isSelected = session.objects().some(({ id, selected }) => id === hit.object && selected);
+    if (!isSelected) select(session.withGroups([hit.object]), 'replace');
+    return hit;
+  }
+
+  /** With some tools things can be taken anywhere, not only by their handles. */
+  function startOnModel(start: ScreenPoint): Drag | null {
+    const tool = transformer.tool();
+    if (isEditing()) {
+      if (isWelding) return welder.start(start);
+      if (!tool || tool === 'rotate' || tool === 'resize') return null;
+      if (tool === 'cutLoop') return null;
+      const place = picker.take(start);
+      return place && transformer.start({ tool, axis: null }, start, place);
+    }
+    if (tool !== 'move') return null;
+    const hit = takeObject(start);
+    return hit && transformer.start({ tool: 'move', axis: null }, start, hit.point);
+  }
+
+  // --- Connections -----------------------------------------------------------------------------
+
+  const detachNavigation = attachNavigation(canvas, {
+    navigation: () => navigation,
+    act: (action, byWheel) => {
+      const pixels = action.kind === 'zoom' ? action.pixels : -action.dy;
+      const isBrushing = areaSelector.tool() === 'brushSelect';
+      if (isBrushing && (byWheel || gestures.isDragging())) {
+        areaSelector.turnWheel(pixels);
+        return;
+      }
+      // The wheel in the middle of a drag would pull the object away from the pointer.
+      if (gestures.isDragging()) {
+        transformer.turnWheel(pixels);
+        return;
+      }
+      if (action.kind === 'zoom') viewport.zoomBy(action.pixels);
+      else if (action.kind === 'pan') viewport.panBy(action.dx, action.dy);
+      else viewport.orbitBy(action.dx, action.dy);
+    },
+  });
+
+  const gestures = attachGestures(canvas, {
+    grab(point, modifiers) {
+      transition = null; // The model must not swim away under the pointer.
+      cutPlace = null;
+      if (isMeasuring) return measurer.start(point);
+      if (isSlicing) return slicer.start(point);
+      if (areaSelector.tool() === 'brushSelect') return areaSelector.brush(point, modifiers);
+      if (knife.isOn()) return knife.start(point);
+      const cut = isCutting() ? picker.cut(point) : null;
+      if (cut) return transformer.cut(cut, point);
+      const handle = transformer.handleAt(point);
+      const drag = handle && transformer.start(handle, point);
+      // Parts are small and close together: often the next one to select is below a handle.
+      return drag && { ...drag, mayBeClick: isEditing() };
+    },
+    drag: (start) =>
+      areaSelector.tool() === 'lassoSelect'
+        ? areaSelector.outline(start)
+        : (startOnModel(start) ?? startBox(start)),
+    click(point, modifiers) {
+      if (isMeasuring) return; // Only the sky was hit; nothing to measure and nothing to select.
+      if (knife.isOn()) {
+        knife.click(point);
+        return;
+      }
+      if (isEditing()) {
+        picker.click(point, modifiers);
+        return;
+      }
+      const hit = session.rayQuery(rayAt(point));
+      const mode = clickMode(modifiers);
+      // Missing an object while adding to the selection must not lose the others.
+      if (hit || mode === 'replace') select(hit ? session.withGroups([hit.object]) : [], mode);
+    },
+    doubleClick(point, modifiers) {
+      if (isMeasuring || isCutting() || areaSelector.tool() === 'brushSelect') return;
+      if (knife.isOn()) {
+        knife.doubleClick();
+        return;
+      }
+      if (isEditing()) {
+        picker.loop(point, modifiers);
+        return;
+      }
+      const hit = session.rayQuery(rayAt(point));
+      // The way to one object of a group without going through the scene list.
+      if (hit) select([hit.object], 'replace');
+    },
+    hover: (point) => {
+      pointer = point;
+      transformer.hover(point);
+      areaSelector.hover(point);
+      if (knife.isOn()) knife.hover(point);
+      const next = isCutting() ? point : null;
+      if (next ?? cutPlace) requestDraw();
+      cutPlace = next;
+    },
+  });
+
+  // After the gestures: they claim a press that ends one of them.
+  const detachMenuPress = attachMenuPress(canvas, (press) => {
+    menuListeners.forEach((listener) => listener(press));
+  });
+
+  const detachKnife = attachKnife(canvas, { knife, leave: () => options.onKnifeLeft?.() });
+
+  const unsubscribe = session.subscribe((event) => {
+    event.changedMeshes.forEach((id) => changedMeshes.add(id));
+    event.changedImages?.forEach((id) => changedImages.add(id));
+    measurer.clear(); // What was measured may be gone or somewhere else.
+    if (keepsPlaces(event)) knife.recheck();
+    else knife.clear();
+    sceneIsStale = true;
+    requestDraw();
+  });
+
+  // Three.js, whose own listeners run first, cancels the loss and rebuilds its programs. The
+  // meshes are ours to rebuild, because their arrays were dropped after the upload.
+  const onContextLost = () => {
+    mirror.clear();
+    pictures.clear();
+    overlay.clear();
+    directions.clear();
+    hintLayer.clear();
+  };
+  const onContextRestored = () => {
+    sceneIsStale = true;
+    viewport.refreshTheme(); // Three.js forgets the background colour. Also asks for a frame.
+  };
+  canvas.addEventListener('webglcontextlost', onContextLost);
+  canvas.addEventListener('webglcontextrestored', onContextRestored);
+
+  function setBackground(color: Color) {
+    // Three.js converts the clear colour itself, so it needs the usual linear numbers.
+    renderer.setClearColor(new Color().copy(color).convertSRGBToLinear());
+  }
+
+  const viewport: Viewport = {
+    orbitBy: (dx, dy) => jump(orbit(camera, dx, dy)),
+    panBy: (dx, dy) => jump(pan(camera, dx, dy, cssSize.height)),
+    zoomBy: (pixels) => jump(zoom(camera, pixels)),
+    viewFrom: (side) => glide((from) => viewFrom(from, side)),
+    showAll: () => frame(session.objects()),
+    whereAllIsSeen() {
+      const bounds = boundsOf(session.objects());
+      return bounds && framed(camera, bounds);
+    },
+    showSelected() {
+      const edited = session.editInfo();
+      if (edited?.boundsMin && edited.boundsMax) {
+        const owner = session.objects().find(({ id }) => id === edited.object);
+        // A single point has no size, but what is around it is of interest.
+        const side = owner ? SMALLEST_VIEW * Math.max(...owner.size) : 0;
+        frameBox(atLeast({ min: edited.boundsMin, max: edited.boundsMax }, side));
+        return;
+      }
+      const chosen = session.objects().filter(({ selected }) => selected);
+      if (boundsOf(chosen)) frame(chosen);
+    },
+    bringIntoView() {
+      const bounds = boundsOf(session.objects().filter(({ selected }) => selected));
+      const covered = { left: coveredLeft, right: coveredWidth };
+      const isSeen = !bounds || isUncovered(transition?.to ?? camera, cssSize, bounds, covered);
+      if (!isSeen) viewport.showAll();
+    },
+    setCoveredLeft(pixels) {
+      coveredLeft = pixels;
+    },
+    placeForPicture: (pixels) => placeForPicture(camera, cssSize, pixels, session.objects()),
+    setFlat: (flat) => jump({ ...(transition?.to ?? camera), flat }),
+    setShading(next) {
+      shading = next;
+      sceneIsStale = true; // The lines around the faces exist only while they are shown.
+      requestDraw();
+    },
+    setExtras(extras) {
+      grid.show(extras);
+      showsDirections = extras.directions;
+      sceneIsStale = true;
+      requestDraw();
+    },
+    setNavigation(next) {
+      navigation = next;
+    },
+    setTool(tool) {
+      isMeasuring = tool === 'measure';
+      isSlicing = tool === 'bisect';
+      isWelding = tool === 'weld';
+      const isArea = isAreaTool(tool);
+      areaSelector.setTool(isArea ? tool : null);
+      knife.setOn(tool === 'knife');
+      const isOwn = tool === 'measure' || tool === 'bisect' || tool === 'weld' || tool === 'knife';
+      transformer.setTool(isArea || isOwn ? null : tool);
+      cutPlace = null;
+      measurer.clear();
+      sceneIsStale = true; // Only some tools take the surroundings along.
+    },
+    setSnapping(snapping, target) {
+      transformer.setSnapping(snapping, target);
+      slicer.setSnapping(snapping);
+    },
+    setFrames(frames) {
+      transformer.setFrames(frames);
+    },
+    setSoft(soft) {
+      transformer.setSoft(soft);
+      sceneIsStale = true;
+      requestDraw();
+    },
+    setBrushSize(size) {
+      areaSelector.setBrushSize(size);
+    },
+    setTypedLength(metres) {
+      transformer.setTypedLength(metres);
+    },
+    setHints(hints) {
+      hintLayer.set(hints);
+      sceneIsStale = true;
+      requestDraw();
+    },
+    focusOnHint(hints) {
+      const bounds = focusBounds(session.objects(), hints);
+      if (!bounds) return;
+      knife.clear();
+      frameBox(bounds);
+    },
+    refreshTheme() {
+      const next = readTheme(canvas);
+      look.setTheme(next);
+      grid.setTheme(next);
+      pictures.setTheme(next);
+      outline.setTheme(next);
+      overlay.setTheme(next);
+      directions.setTheme(next);
+      hintLayer.setTheme(next);
+      transformer.setTheme(next);
+      setBackground(next.background);
+      requestDraw();
+    },
+    getCamera: () => camera,
+    setCamera(next) {
+      knife.clear();
+      jump(normalizeCamera(next));
+    },
+    subscribeCamera(listener) {
+      cameraListeners.add(listener);
+      listener(camera);
+      return () => cameraListeners.delete(listener);
+    },
+    subscribeSelectionBox(listener) {
+      boxListeners.add(listener);
+      return () => boxListeners.delete(listener);
+    },
+    subscribeSelectionArea(listener) {
+      areaListeners.add(listener);
+      return () => areaListeners.delete(listener);
+    },
+    subscribeMeasurement(listener) {
+      measurementListeners.add(listener);
+      return () => measurementListeners.delete(listener);
+    },
+    subscribeMenuPress(listener) {
+      menuListeners.add(listener);
+      return () => menuListeners.delete(listener);
+    },
+    takeAt: (point) => (isEditing() ? picker.take(point) : takeObject(point)) !== null,
+    getPointer: () => pointer,
+    subscribeKnife(listener) {
+      knifeListeners.add(listener);
+      listener(knifeInfo);
+      return () => knifeListeners.delete(listener);
+    },
+    isCutOpen: () => knife.isOpen(),
+    stepBack: () => knife.stepBack(),
+    subscribeDrag(listener) {
+      dragListeners.add(listener);
+      return () => dragListeners.delete(listener);
+    },
+    async picture() {
+      const picture = document.createElement('canvas');
+      const context = picture.getContext('2d');
+      const side = Math.min(canvas.width, canvas.height);
+      if (!context || side === 0 || renderer.getContext().isContextLost()) return null;
+      picture.width = PICTURE_SIZE;
+      picture.height = PICTURE_SIZE;
+      draw(true);
+      // Within the same task as the drawing: afterwards the canvas may be empty again.
+      const [left, top] = [(canvas.width - side) / 2, (canvas.height - side) / 2];
+      context.drawImage(canvas, left, top, side, side, 0, 0, PICTURE_SIZE, PICTURE_SIZE);
+      requestDraw();
+      const png = await new Promise<Blob | null>((resolve) => {
+        picture.toBlob(resolve, 'image/png');
+      });
+      return png && new Uint8Array(await png.arrayBuffer());
+    },
+    whenIdle: () =>
+      disposed ||
+      (requestedFrame === 0 && !pictures.isLoading() && !renderer.getContext().isContextLost())
+        ? Promise.resolve()
+        : new Promise((resolve) => idleWaiters.push(resolve)),
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      cancelAnimationFrame(requestedFrame);
+      requestedFrame = 0;
+      unsubscribe();
+      detachNavigation();
+      gestures.detach();
+      detachMenuPress();
+      detachKnife();
+      sizeObserver.disconnect();
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
+      cameraListeners.clear();
+      boxListeners.clear();
+      areaListeners.clear();
+      dragListeners.clear();
+      measurementListeners.clear();
+      menuListeners.clear();
+      knifeListeners.clear();
+      mirror.clear();
+      pictures.clear();
+      grid.dispose();
+      look.dispose();
+      outline.dispose();
+      overlay.dispose();
+      directions.dispose();
+      hintLayer.dispose();
+      transformer.dispose();
+      // The context stays alive on purpose: React's strict mode creates a second viewport on the
+      // same canvas, and a canvas never gets a new context. It must find default GL state.
+      renderer.resetState();
+      renderer.dispose();
+      finishIdle();
+    },
+  };
+
+  const { width, height } = canvas.getBoundingClientRect();
+  resize(width, height);
+  setBackground(theme.background);
+  requestDraw();
+  return viewport;
+}
+
+/**
+ * WebGL2 and not `WebGPURenderer` (measured 2026-12-23): without a WebGPU adapter that
+ * one silently falls back to WebGL2, so headless tests would draw through another path than the
+ * user's window. It also started slower and is about 90 KB larger (gzip). Our shaders are GLSL.
+ */
+function createRenderer(canvas: HTMLCanvasElement): WebGLRenderer {
+  let reason: unknown;
+  const onCreationError = (event: Event) => {
+    reason = (event as WebGLContextEvent).statusMessage;
+  };
+  canvas.addEventListener('webglcontextcreationerror', onCreationError);
+  // Asked for here and not by Three.js, which would log an error of its own before throwing.
+  const context = canvas.getContext('webgl2', { alpha: false, antialias: true, stencil: false });
+  canvas.removeEventListener('webglcontextcreationerror', onCreationError);
+  if (!context) throw new GpuUnavailableError(reason);
+  try {
+    return new WebGLRenderer({ canvas, context });
+  } catch (cause) {
+    throw new GpuUnavailableError(cause);
+  }
+}

@@ -1,0 +1,586 @@
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use thiserror::Error;
+
+/// Compact mesh storage: what the document keeps and what display code reads.
+///
+/// A face is a run of corners, a corner names a point. Faces may have any number of corners
+/// (n-gons). Attribute layers such as UV and colour are not stored yet.
+///
+/// The fields are private so that every `MeshData` in the program has passed [`validate`].
+/// Each array is its own `Arc`, so changing one later does not copy the others.
+///
+/// [`validate`]: MeshData::validate
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeshData {
+    points: Arc<Vec<[f32; 3]>>,
+    /// One entry per face plus a final one equal to the corner count:
+    /// face `f` owns the corners `face_starts[f]..face_starts[f + 1]`.
+    face_starts: Arc<Vec<u32>>,
+    /// Point index of every corner.
+    corners: Arc<Vec<u32>>,
+    /// Edges that belong to no face: the lower point first, sorted, each once.
+    loose_edges: Arc<Vec<[u32; 2]>>,
+    /// For every face whether it is shown as part of a curved surface. Empty when none is, so
+    /// that equal meshes have equal arrays.
+    smooth: Arc<Vec<bool>>,
+    /// Edges of faces with a look of their own: the lower point first, sorted, each once.
+    edge_looks: Arc<Vec<EdgeLook>>,
+    /// Kept because every list of objects asks for it.
+    bounds: Option<Bounds>,
+}
+
+/// How the surface goes on across an edge between two smooth faces. Edges without a look of their
+/// own go by the angle there (see `render.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Look {
+    Sharp,
+    Soft,
+}
+
+/// An edge, as the two points that it joins, and its look.
+pub type EdgeLook = ([u32; 2], Look);
+
+/// Why arrays do not form a mesh.
+#[derive(Debug, Clone, PartialEq, Error)]
+pub enum MeshError {
+    #[error("the mesh has more points or corners than a 32-bit index can address")]
+    TooLarge,
+    #[error("point {point} has a coordinate that is not a finite number")]
+    PointNotFinite { point: usize },
+    #[error("face starts must begin with 0 and end with the corner count")]
+    FaceStartsMismatch,
+    #[error("face {face} has fewer than three corners")]
+    FaceTooSmall { face: usize },
+    #[error("face {face} uses point {point}, which does not exist")]
+    PointOutOfRange { face: usize, point: u32 },
+    #[error("face {face} uses point {point} more than once")]
+    RepeatedPoint { face: usize, point: u32 },
+    #[error("loose edge {edge} does not join two existing points or comes twice")]
+    WrongEdge { edge: usize },
+    #[error("there must be one smooth mark for each face")]
+    SmoothMismatch,
+    #[error("the look number {number} belongs to no edge of a face or comes twice")]
+    WrongLook { number: usize },
+}
+
+impl MeshError {
+    pub(crate) fn code(&self) -> &'static str {
+        match self {
+            Self::TooLarge => "mesh.tooLarge",
+            Self::PointNotFinite { .. } => "mesh.pointNotFinite",
+            Self::FaceStartsMismatch => "mesh.faceStartsMismatch",
+            Self::FaceTooSmall { .. } => "mesh.faceTooSmall",
+            Self::PointOutOfRange { .. } => "mesh.pointOutOfRange",
+            Self::RepeatedPoint { .. } => "mesh.repeatedPoint",
+            Self::WrongEdge { .. } => "mesh.wrongEdge",
+            Self::SmoothMismatch => "mesh.smoothMismatch",
+            Self::WrongLook { .. } => "mesh.wrongLook",
+        }
+    }
+}
+
+/// Axis-aligned box in metres.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Bounds {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
+impl Bounds {
+    pub fn around(point: [f32; 3]) -> Self {
+        Self {
+            min: point,
+            max: point,
+        }
+    }
+
+    #[must_use]
+    pub fn including(self, point: [f32; 3]) -> Self {
+        Self {
+            min: std::array::from_fn(|axis| self.min[axis].min(point[axis])),
+            max: std::array::from_fn(|axis| self.max[axis].max(point[axis])),
+        }
+    }
+
+    #[must_use]
+    pub fn joined(self, other: Self) -> Self {
+        self.including(other.min).including(other.max)
+    }
+
+    /// `None` when there are no points.
+    pub fn of(points: &[[f32; 3]]) -> Option<Self> {
+        let (&first, rest) = points.split_first()?;
+        let start = Self::around(first);
+        Some(rest.iter().fold(start, |all, &point| all.including(point)))
+    }
+
+    pub fn size(&self) -> [f32; 3] {
+        std::array::from_fn(|axis| self.max[axis] - self.min[axis])
+    }
+}
+
+impl MeshData {
+    pub fn new(
+        points: Vec<[f32; 3]>,
+        face_starts: Vec<u32>,
+        corners: Vec<u32>,
+    ) -> Result<Self, MeshError> {
+        let mesh = Self {
+            bounds: Bounds::of(&points),
+            points: Arc::new(points),
+            face_starts: Arc::new(face_starts),
+            corners: Arc::new(corners),
+            loose_edges: Arc::default(),
+            smooth: Arc::default(),
+            edge_looks: Arc::default(),
+        };
+        mesh.validate()?;
+        Ok(mesh)
+    }
+
+    /// Adds edges that belong to no face, in any order. Those that a face has anyway are left
+    /// out.
+    pub fn with_loose_edges(mut self, edges: Vec<[u32; 2]>) -> Result<Self, MeshError> {
+        let mut edges: Vec<_> = edges
+            .into_iter()
+            .map(|[a, b]| [a.min(b), a.max(b)])
+            .collect();
+        edges.sort_unstable();
+        edges.dedup();
+        if !edges.is_empty() {
+            let mut of_faces = HashSet::new();
+            for side in self.faces().flat_map(sides) {
+                if edges.binary_search(&side).is_ok() {
+                    of_faces.insert(side);
+                }
+            }
+            edges.retain(|edge| !of_faces.contains(edge));
+        }
+        self.loose_edges = Arc::new(edges);
+        self.validate_extras()?;
+        Ok(self)
+    }
+
+    /// The same faces and edges with their points elsewhere; there must be as many as before.
+    pub fn with_points(&self, points: Vec<[f32; 3]>) -> Result<Self, MeshError> {
+        let mesh = Self {
+            bounds: Bounds::of(&points),
+            points: Arc::new(points),
+            ..self.clone()
+        };
+        mesh.validate()?;
+        Ok(mesh)
+    }
+
+    /// One mark for each face.
+    pub fn with_smooth(mut self, smooth: Vec<bool>) -> Result<Self, MeshError> {
+        if smooth.len() != self.face_count() {
+            return Err(MeshError::SmoothMismatch);
+        }
+        let has_any = smooth.contains(&true);
+        self.smooth = Arc::new(if has_any { smooth } else { vec![] });
+        Ok(self)
+    }
+
+    /// Edges that look sharp or soft whatever the angle there is, in any order. Those that no
+    /// face has are left out; one that comes twice is sharp if it is said once.
+    pub fn with_edge_looks(mut self, looks: Vec<EdgeLook>) -> Result<Self, MeshError> {
+        let mut looks: Vec<_> = looks
+            .into_iter()
+            .map(|([a, b], look)| ([a.min(b), a.max(b)], look))
+            .collect();
+        looks.sort_unstable();
+        looks.dedup_by_key(|(edge, _)| *edge);
+        let is_wrong = |([a, b], _): &EdgeLook| a == b || *b as usize >= self.points.len();
+        if let Some(number) = looks.iter().position(is_wrong) {
+            return Err(MeshError::WrongLook { number });
+        }
+        let mut exists = self.are_edges_of_faces(&looks).into_iter();
+        looks.retain(|_| exists.next() == Some(true));
+        self.edge_looks = Arc::new(looks);
+        Ok(self)
+    }
+
+    /// The same from two lists.
+    pub(crate) fn with_looks(
+        self,
+        sharp: Vec<[u32; 2]>,
+        soft: Vec<[u32; 2]>,
+    ) -> Result<Self, MeshError> {
+        let sharp = sharp.into_iter().map(|edge| (edge, Look::Sharp));
+        let soft = soft.into_iter().map(|edge| (edge, Look::Soft));
+        self.with_edge_looks(sharp.chain(soft).collect())
+    }
+
+    /// For sorted ones whose points exist: whether a face has that edge.
+    fn are_edges_of_faces(&self, looks: &[EdgeLook]) -> Vec<bool> {
+        let mut found = vec![false; looks.len()];
+        if looks.is_empty() {
+            return found;
+        }
+        // Most edges have no look, and few points are enough to tell.
+        let mut is_end = vec![false; self.points.len()];
+        for &point in looks.iter().flat_map(|(edge, _)| edge) {
+            is_end[point as usize] = true;
+        }
+        for side in self.faces().flat_map(sides) {
+            if side.iter().all(|&point| is_end[point as usize])
+                && let Ok(number) = looks.binary_search_by_key(&side, |(edge, _)| *edge)
+            {
+                found[number] = true;
+            }
+        }
+        found
+    }
+
+    /// Checks that the arrays fit together. Holes, edges shared by more than two faces and
+    /// unused points are allowed: imported files contain them.
+    pub fn validate(&self) -> Result<(), MeshError> {
+        if u32::try_from(self.points.len()).is_err() || u32::try_from(self.corners.len()).is_err() {
+            return Err(MeshError::TooLarge);
+        }
+        if let Some(point) = self
+            .points
+            .iter()
+            .position(|point| point.iter().any(|value| !value.is_finite()))
+        {
+            return Err(MeshError::PointNotFinite { point });
+        }
+        let ends_match = self.face_starts.first() == Some(&0)
+            && self.face_starts.last().map(|&end| end as usize) == Some(self.corners.len());
+        if !ends_match {
+            return Err(MeshError::FaceStartsMismatch);
+        }
+
+        // Remembers the last face that used each point, which finds repeats in one pass.
+        let mut last_face = vec![usize::MAX; self.points.len()];
+        for (face, range) in self.face_starts.windows(2).enumerate() {
+            let &[start, end] = range else { continue };
+            if end < start.saturating_add(3) {
+                return Err(MeshError::FaceTooSmall { face });
+            }
+            let corners = self
+                .corners
+                .get(start as usize..end as usize)
+                .ok_or(MeshError::FaceStartsMismatch)?;
+            for &point in corners {
+                let last = last_face
+                    .get_mut(point as usize)
+                    .ok_or(MeshError::PointOutOfRange { face, point })?;
+                if *last == face {
+                    return Err(MeshError::RepeatedPoint { face, point });
+                }
+                *last = face;
+            }
+        }
+        self.validate_extras()
+    }
+
+    fn validate_extras(&self) -> Result<(), MeshError> {
+        let mut last = None;
+        for (edge, &[a, b]) in self.loose_edges.iter().enumerate() {
+            if a >= b || b as usize >= self.points.len() || last >= Some([a, b]) {
+                return Err(MeshError::WrongEdge { edge });
+            }
+            last = Some([a, b]);
+        }
+        let is_canonical = self.smooth.is_empty()
+            || (self.smooth.len() == self.face_count() && self.smooth.contains(&true));
+        if !is_canonical {
+            return Err(MeshError::SmoothMismatch);
+        }
+        let mut last = None;
+        for (number, &([a, b], _)) in self.edge_looks.iter().enumerate() {
+            if a >= b || b as usize >= self.points.len() || last >= Some([a, b]) {
+                return Err(MeshError::WrongLook { number });
+            }
+            last = Some([a, b]);
+        }
+        let exists = self.are_edges_of_faces(&self.edge_looks);
+        match exists.iter().position(|exists| !exists) {
+            None => Ok(()),
+            Some(number) => Err(MeshError::WrongLook { number }),
+        }
+    }
+
+    pub fn points(&self) -> &[[f32; 3]] {
+        &self.points
+    }
+
+    /// Where each face starts in [`corners`] and, as one more entry, where the last one ends.
+    ///
+    /// [`corners`]: MeshData::corners
+    pub(crate) fn face_starts(&self) -> &[u32] {
+        &self.face_starts
+    }
+
+    /// The point index of every corner, face after face.
+    pub(crate) fn corners(&self) -> &[u32] {
+        &self.corners
+    }
+
+    /// The point indices of every face, in face order.
+    pub fn faces(&self) -> impl Iterator<Item = &[u32]> {
+        self.face_starts.windows(2).map(|range| match *range {
+            [start, end] => self
+                .corners
+                .get(start as usize..end as usize)
+                .unwrap_or_default(),
+            _ => &[],
+        })
+    }
+
+    /// The points around one face.
+    pub fn face(&self, face: usize) -> Option<&[u32]> {
+        let start = *self.face_starts.get(face)?;
+        let end = *self.face_starts.get(face + 1)?;
+        self.corners.get(start as usize..end as usize)
+    }
+
+    /// Edges that belong to no face: the lower point first, in rising order.
+    pub fn loose_edges(&self) -> &[[u32; 2]] {
+        &self.loose_edges
+    }
+
+    /// Whether a face is shown as part of a curved surface.
+    pub fn is_smooth(&self, face: usize) -> bool {
+        self.smooth.get(face).copied().unwrap_or(false)
+    }
+
+    pub fn has_smooth_faces(&self) -> bool {
+        !self.smooth.is_empty()
+    }
+
+    /// Edges that look sharp or soft whatever the angle there is: the lower point first, in rising
+    /// order.
+    pub fn edge_looks(&self) -> &[EdgeLook] {
+        &self.edge_looks
+    }
+
+    /// Those with one of the two looks.
+    pub(crate) fn edges_that_look(&self, look: Look) -> impl Iterator<Item = [u32; 2]> {
+        let looks = self.edge_looks.iter();
+        looks.filter_map(move |&(edge, own)| (own == look).then_some(edge))
+    }
+
+    /// `None` if the angle decides.
+    pub fn edge_look(&self, a: u32, b: u32) -> Option<Look> {
+        look_in(&self.edge_looks, a, b)
+    }
+
+    pub fn point_count(&self) -> usize {
+        self.points.len()
+    }
+
+    pub fn face_count(&self) -> usize {
+        self.face_starts.len().saturating_sub(1)
+    }
+
+    pub fn corner_count(&self) -> usize {
+        self.corners.len()
+    }
+
+    /// A face with n corners is drawn as n - 2 triangles.
+    pub fn triangle_count(&self) -> usize {
+        self.corner_count().saturating_sub(2 * self.face_count())
+    }
+
+    /// `None` when the mesh has no points.
+    pub fn bounds(&self) -> Option<Bounds> {
+        self.bounds
+    }
+
+    /// Whether it shares its faces and edges with `other`, as after [`with_points`]. Equal ones in
+    /// an array of their own do not count.
+    ///
+    /// [`with_points`]: MeshData::with_points
+    pub(crate) fn has_parts_of(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.face_starts, &other.face_starts)
+            && Arc::ptr_eq(&self.corners, &other.corners)
+            && Arc::ptr_eq(&self.loose_edges, &other.loose_edges)
+    }
+
+    /// Bytes that this mesh needs and `other` does not already hold.
+    pub(crate) fn bytes_beyond(&self, other: Option<&Self>) -> usize {
+        fn size<T>(own: &Arc<Vec<T>>, other: Option<&Arc<Vec<T>>>) -> usize {
+            let shared = other.is_some_and(|other| Arc::ptr_eq(own, other));
+            if shared {
+                0
+            } else {
+                std::mem::size_of_val(&own[..])
+            }
+        }
+        size(&self.points, other.map(|mesh| &mesh.points))
+            + size(&self.face_starts, other.map(|mesh| &mesh.face_starts))
+            + size(&self.corners, other.map(|mesh| &mesh.corners))
+            + size(&self.loose_edges, other.map(|mesh| &mesh.loose_edges))
+            + size(&self.smooth, other.map(|mesh| &mesh.smooth))
+            + size(&self.edge_looks, other.map(|mesh| &mesh.edge_looks))
+    }
+}
+
+/// In a sorted list.
+pub(crate) fn look_in(looks: &[EdgeLook], a: u32, b: u32) -> Option<Look> {
+    let edge = [a.min(b), a.max(b)];
+    let found = looks.binary_search_by_key(&edge, |(edge, _)| *edge);
+    found.ok().map(|number| looks[number].1)
+}
+
+/// The edges around a face, each with its lower point first.
+pub(crate) fn sides(corners: &[u32]) -> impl Iterator<Item = [u32; 2]> {
+    let next = corners.iter().cycle().skip(1);
+    let pairs = corners.iter().zip(next);
+    pairs.map(|(&a, &b)| [a.min(b), a.max(b)])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SQUARE: [[f32; 3]; 4] = [
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0],
+    ];
+
+    fn square(face_starts: &[u32], corners: &[u32]) -> Result<MeshData, MeshError> {
+        MeshData::new(SQUARE.to_vec(), face_starts.to_vec(), corners.to_vec())
+    }
+
+    #[test]
+    fn accepts_triangles_quads_and_an_empty_mesh() {
+        let mesh = square(&[0, 4, 7], &[0, 1, 2, 3, 0, 2, 1]).unwrap();
+        assert_eq!((mesh.face_count(), mesh.triangle_count()), (2, 3));
+        let faces: Vec<_> = mesh.faces().collect();
+        assert_eq!(faces, [&[0, 1, 2, 3][..], &[0, 2, 1][..]]);
+
+        let empty = MeshData::new(vec![], vec![0], vec![]).unwrap();
+        assert_eq!((empty.face_count(), empty.triangle_count()), (0, 0));
+        assert_eq!(empty.bounds(), None);
+    }
+
+    #[test]
+    fn rejects_face_starts_that_do_not_cover_the_corners() {
+        for starts in [&[][..], &[0], &[1, 4], &[0, 3], &[0, 5]] {
+            assert_eq!(
+                square(starts, &[0, 1, 2, 3]),
+                Err(MeshError::FaceStartsMismatch),
+                "{starts:?}"
+            );
+        }
+        // The first start is beyond the corners although the last one fits.
+        assert_eq!(
+            square(&[0, 9, 4], &[0, 1, 2, 3]),
+            Err(MeshError::FaceStartsMismatch)
+        );
+    }
+
+    #[test]
+    fn rejects_faces_with_fewer_than_three_corners() {
+        assert_eq!(
+            square(&[0, 2], &[0, 1]),
+            Err(MeshError::FaceTooSmall { face: 0 })
+        );
+        assert_eq!(
+            square(&[0, 3, 3], &[0, 1, 2]),
+            Err(MeshError::FaceTooSmall { face: 1 })
+        );
+    }
+
+    #[test]
+    fn rejects_missing_and_repeated_points() {
+        assert_eq!(
+            square(&[0, 3], &[0, 1, 4]),
+            Err(MeshError::PointOutOfRange { face: 0, point: 4 })
+        );
+        assert_eq!(
+            square(&[0, 3, 7], &[0, 1, 2, 0, 1, 2, 1]),
+            Err(MeshError::RepeatedPoint { face: 1, point: 1 })
+        );
+    }
+
+    #[test]
+    fn rejects_coordinates_that_are_not_numbers() {
+        for bad in [f32::NAN, f32::INFINITY] {
+            let mut points = SQUARE.to_vec();
+            points[2][1] = bad;
+            assert_eq!(
+                MeshData::new(points, vec![0, 3], vec![0, 1, 2]),
+                Err(MeshError::PointNotFinite { point: 2 })
+            );
+        }
+    }
+
+    #[test]
+    fn loose_edges_are_sorted_and_never_those_of_a_face() {
+        let mesh = square(&[0, 3], &[0, 1, 2]).unwrap();
+        let mesh = mesh.with_loose_edges(vec![[3, 2], [1, 0], [0, 3], [2, 3]]);
+        assert_eq!(mesh.unwrap().loose_edges(), [[0, 3], [2, 3]]);
+        for wrong in [[0, 4], [1, 1]] {
+            let mesh = square(&[0, 3], &[0, 1, 2]).unwrap();
+            let error = Err(MeshError::WrongEdge { edge: 0 });
+            assert_eq!(mesh.with_loose_edges(vec![wrong]), error);
+        }
+    }
+
+    #[test]
+    fn flat_faces_need_no_marks() {
+        let mesh = || square(&[0, 3, 6], &[0, 1, 2, 0, 2, 3]).unwrap();
+        assert_eq!(mesh().with_smooth(vec![false; 2]).unwrap(), mesh());
+        let smooth = mesh().with_smooth(vec![false, true]).unwrap();
+        assert_eq!((smooth.is_smooth(0), smooth.is_smooth(1)), (false, true));
+        assert_eq!(
+            mesh().with_smooth(vec![true]),
+            Err(MeshError::SmoothMismatch)
+        );
+    }
+
+    #[test]
+    fn looks_are_sorted_and_only_on_edges_of_faces() {
+        use Look::{Sharp, Soft};
+        let mesh = || square(&[0, 3, 6], &[0, 1, 2, 0, 2, 3]).unwrap();
+        let looks = vec![
+            ([3, 2], Soft),
+            ([2, 0], Soft),
+            ([1, 3], Sharp),
+            ([0, 2], Sharp),
+        ];
+        let marked = mesh().with_edge_looks(looks).unwrap();
+        // 1 to 3 is no edge, and one that is both is sharp.
+        assert_eq!(marked.edge_looks(), [([0, 2], Sharp), ([2, 3], Soft)]);
+        assert_eq!(marked.edge_look(2, 0), Some(Sharp));
+        assert_eq!(marked.edge_look(0, 1), None);
+        assert_eq!(marked.validate(), Ok(()));
+        assert_eq!(marked.with_edge_looks(vec![]).unwrap(), mesh());
+        let wire = square(&[0, 3], &[0, 1, 2]).unwrap();
+        let wire = wire.with_loose_edges(vec![[2, 3]]).unwrap();
+        let none = wire.clone().with_edge_looks(vec![([2, 3], Sharp)]);
+        assert_eq!(none.unwrap(), wire);
+        for wrong in [[0, 4], [1, 1]] {
+            let error = Err(MeshError::WrongLook { number: 0 });
+            assert_eq!(mesh().with_edge_looks(vec![(wrong, Sharp)]), error);
+        }
+        // What only a mistake in the program could make.
+        for looks in [
+            vec![([1, 3], Sharp)],
+            vec![([2, 0], Sharp)],
+            vec![([0, 2], Sharp), ([0, 2], Soft)],
+            vec![([2, 9], Sharp)],
+        ] {
+            let mesh = MeshData {
+                edge_looks: Arc::new(looks),
+                ..mesh()
+            };
+            assert!(matches!(mesh.validate(), Err(MeshError::WrongLook { .. })));
+        }
+    }
+
+    #[test]
+    fn a_clone_shares_its_arrays() {
+        let mesh = square(&[0, 4], &[0, 1, 2, 3]).unwrap();
+        assert!(Arc::ptr_eq(&mesh.points, &mesh.clone().points));
+    }
+}

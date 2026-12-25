@@ -1,0 +1,72 @@
+import { Trigger } from '@radix-ui/react-dropdown-menu';
+import { useTranslation } from 'react-i18next';
+import { Hint } from '../components/Hint';
+import { useUi } from '../state/store';
+import type { ToolContext, ToolDefinition } from './registry';
+import { runTool } from './runTool';
+import { blenderName, taughtAs, toolText } from './toolText';
+import { useEditInfo } from './useEditing';
+import { useShortcutText } from './useShortcutText';
+
+interface ToolButtonProps {
+  tool: ToolDefinition;
+  /** Null for the moment before the 3D view exists. */
+  context: ToolContext | null;
+  className: string;
+  iconSize?: number;
+  side?: 'left' | 'right' | 'bottom' | 'top';
+  /** Extra line in the hint, e.g. what exactly will be undone. */
+  note?: string;
+  /** Instead of the name, e.g. with a number in it. The hint still shows the name. */
+  text?: string;
+  /** Looks quiet but still answers, so that it can say why nothing happens. */
+  idle?: boolean;
+}
+
+export function ToolButton({
+  tool,
+  context,
+  className,
+  iconSize,
+  side,
+  note,
+  text,
+  idle,
+}: ToolButtonProps) {
+  const { t } = useTranslation();
+  const level = useUi((state) => state.settings.level);
+  const edited = useEditInfo(context?.session);
+  const isOn = useUi((state) => tool.isOn?.(state, edited));
+  const shortcut = useShortcutText(tool);
+  const name = toolText(t, tool, 'name');
+  // For people who follow lessons made for Blender.
+  const blender = level === 'advanced' ? blenderName(t, tool) : '';
+  const button = (
+    <button
+      type="button"
+      aria-disabled={idle}
+      aria-pressed={isOn}
+      data-tutorial-id={tool.tutorialId}
+      onClick={() => {
+        // The menu opens by itself, see `ToolChoices`.
+        if (context && !tool.menu) runTool(tool, context);
+      }}
+      className={className}
+    >
+      <tool.icon size={iconSize} aria-hidden />
+      {text ?? name}
+    </button>
+  );
+  return (
+    <Hint
+      side={side}
+      title={blender && blender !== name ? `${name} (${blender})` : name}
+      description={toolText(t, tool, 'description')}
+      note={note}
+      shortcut={shortcut}
+      taught={taughtAs(tool)}
+    >
+      {tool.menu ? <Trigger asChild>{button}</Trigger> : button}
+    </Hint>
+  );
+}

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Polyfinch</title>
+    <link rel="icon" type="image/svg+xml" href="/src-tauri/icons/icon.svg" />
+    <script>
+      // The settings file is read asynchronously, after the first paint. This copy of the theme
+      // keeps a light window from opening with a dark flash. Written in src/ui/start.tsx.
+      try {
+        if (localStorage.getItem('polyfinch.theme') === 'light') {
+          document.documentElement.dataset.theme = 'light';
+        }
+      } catch {}
+    </script>
+    <!-- Linked here, not imported in main.tsx, so that nothing is painted before the colours load. -->
+    <link rel="stylesheet" href="/src/ui/styles/theme.css" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

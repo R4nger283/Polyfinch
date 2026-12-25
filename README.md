@@ -16,9 +16,30 @@ It opens and saves glTF, OBJ and STL, so you can take your model to a game engin
 
 This is the very first version and something will break. When it does, [tell me here](../../issues). If you also attach the file you get from Help > Save Problem Report, I'll find the problem a lot faster.
 
+### What you need
+
+I haven't tried it on a slow computer yet, so these are guesses.
+
+- At least 64-bit Windows 10, a 2-core processor, 4 GB of memory and a graphics card that can do DirectX 11
+- Better with Windows 11, 4 cores and 8 GB of memory
+
+The program uses Microsoft's WebView2, which most Windows computers already have. If yours doesn't, the setup downloads it, so you need to be online that one time.
+
 ### Supported languages
 
 - English
 - Turkish
 
 You can switch between them with the TR / EN button at the top of the program. The lessons are in both languages too.
+
+### Building it yourself
+
+The source code is here too, under the MIT licence. You need [Node 24](https://nodejs.org), [Rust](https://rustup.rs) and the C++ build tools that come with Visual Studio.
+
+```
+cargo install wasm-pack
+npm install
+npm run tauri dev
+```
+
+The first start takes a few minutes because it builds everything. The tests are `cargo test` and `npm test`.

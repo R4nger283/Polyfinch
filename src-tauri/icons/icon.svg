@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Placeholder drawn for this project: one body, faceted on the left and smooth on the
+       right (drawn for the earlier name).
+       Windows and tauri.conf.json only need icon.ico. To make it again:
+       npx tauri icon src-tauri/icons/icon.svg -o <temporary folder>
+       then copy icon.ico from there; the other files are for other systems. -->
+  <defs>
+    <radialGradient id="smooth" gradientUnits="userSpaceOnUse" cx="600" cy="330" r="640">
+      <stop offset="0" stop-color="#8ff0d6" />
+      <stop offset="0.45" stop-color="#2fb9a4" />
+      <stop offset="1" stop-color="#0c5560" />
+    </radialGradient>
+  </defs>
+  <path d="M560 48 A464 464 0 0 1 560 976 L700 640 L620 330 Z" fill="url(#smooth)" />
+  <g stroke-linejoin="round" stroke-width="6">
+    <path d="M560 48 L620 330 L330 390 Z" fill="#a9f7e2" stroke="#a9f7e2" />
+    <path d="M560 48 L330 390 L170 200 Z" fill="#5fdcc3" stroke="#5fdcc3" />
+    <path d="M170 200 L330 390 L48 560 Z" fill="#34b5a5" stroke="#34b5a5" />
+    <path d="M620 330 L700 640 L330 390 Z" fill="#4fcdb6" stroke="#4fcdb6" />
+    <path d="M330 390 L700 640 L370 730 Z" fill="#2a9f95" stroke="#2a9f95" />
+    <path d="M330 390 L370 730 L48 560 Z" fill="#1f8784" stroke="#1f8784" />
+    <path d="M48 560 L370 730 L230 880 Z" fill="#14686d" stroke="#14686d" />
+    <path d="M370 730 L560 976 L230 880 Z" fill="#0d4f59" stroke="#0d4f59" />
+    <path d="M370 730 L700 640 L560 976 Z" fill="#17757a" stroke="#17757a" />
+  </g>
+</svg>

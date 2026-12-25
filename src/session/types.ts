@@ -1,0 +1,296 @@
+/** Contract between the Rust core (through WASM) and everything that shows it. */
+import type { Axes } from './generated/Axes';
+import type { Change } from './generated/Change';
+import type { Command } from './generated/Command';
+import type { CutHit } from './generated/CutHit';
+import type { EditInfo } from './generated/EditInfo';
+import type { ElementHit } from './generated/ElementHit';
+import type { ElementKind } from './generated/ElementKind';
+import type { Elements } from './generated/Elements';
+import type { ExportMeasures } from './generated/ExportMeasures';
+import type { ExportOptions } from './generated/ExportOptions';
+import type { FormatInfo } from './generated/FormatInfo';
+import type { GroupId } from './generated/GroupId';
+import type { GroupInfo } from './generated/GroupInfo';
+import type { HistoryInfo } from './generated/HistoryInfo';
+import type { HistorySteps } from './generated/HistorySteps';
+import type { ImageId } from './generated/ImageId';
+import type { ImageInfo } from './generated/ImageInfo';
+import type { ImportOptions } from './generated/ImportOptions';
+import type { ImportWarning } from './generated/ImportWarning';
+import type { KnifeHit } from './generated/KnifeHit';
+import type { KnifePlace } from './generated/KnifePlace';
+import type { MeshId } from './generated/MeshId';
+import type { NewImage } from './generated/NewImage';
+import type { ObjectId } from './generated/ObjectId';
+import type { ObjectInfo } from './generated/ObjectInfo';
+import type { PointRails } from './generated/PointRails';
+import type { Ray } from './generated/Ray';
+import type { RayHit } from './generated/RayHit';
+import type { Recovery } from './generated/Recovery';
+import type { SceneCounts } from './generated/SceneCounts';
+import type { ScreenArea } from './generated/ScreenArea';
+import type { ScreenView } from './generated/ScreenView';
+import type { Shape } from './generated/Shape';
+import type { Sight } from './generated/Sight';
+import type { SlideRail } from './generated/SlideRail';
+import type { SnapRest } from './generated/SnapRest';
+import type { SnapTo } from './generated/SnapTo';
+import type { Soft } from './generated/Soft';
+
+// Generated from the Rust types by `cargo test -p polyfinch-core`; never write them by hand.
+export type { Change, Command, HistoryInfo, MeshId, ObjectId, ObjectInfo, Ray, RayHit };
+export type { GroupId, GroupInfo, HistorySteps, Recovery, Shape };
+export type { ExportMeasures, ExportOptions, FormatInfo, ImportOptions, ImportWarning };
+export type { CutHit, EditInfo, ElementHit, ElementKind, Elements, Sight, SlideRail };
+export type { PointRails };
+export type { ScreenArea, ScreenView };
+export type { Axes, SnapRest, SnapTo, Soft };
+export type { ImageId, ImageInfo, NewImage };
+export type { Card } from './generated/Card';
+export type { Facing } from './generated/Facing';
+export type { AxisSide } from './generated/AxisSide';
+export type { SceneCounts };
+export type { Counts } from './generated/Counts';
+export type { KnifeHit, KnifePlace };
+export type { Falloff } from './generated/Falloff';
+export type { ImageDepth } from './generated/ImageDepth';
+export type { ImageLook } from './generated/ImageLook';
+export type { SelectBy } from './generated/SelectBy';
+export type { ElementTrait } from './generated/ElementTrait';
+export type { SelectHow } from './generated/SelectHow';
+export type { Unit } from './generated/Unit';
+export type { UpAxis } from './generated/UpAxis';
+export type { ChangeKind } from './generated/ChangeKind';
+export type { ObjectName } from './generated/ObjectName';
+export type { Transform } from './generated/Transform';
+
+/** An object or a group; they are numbered together, so an id never means both. */
+export type SceneId = ObjectId;
+/** In the world, in metres. */
+type Place = [number, number, number];
+export type CommandName = Command['name'];
+/** The parameters of one command, e.g. `CommandParams<'object.move'>`. */
+export type CommandParams<Name extends CommandName> = Extract<Command, { name: Name }>['params'];
+
+/**
+ * Views into WASM memory, in the mesh's own space. They are only valid inside the callback that
+ * receives them: the next core call may grow the memory and detach them. Copy, never keep.
+ */
+export interface RenderBuffers {
+  positions: Float32Array;
+  normals: Float32Array;
+  indices: Uint32Array;
+  /** Face index of every triangle. */
+  triangleFaces: Uint32Array;
+}
+
+/** Views like `RenderBuffers`, for the object that is being edited. All indices count points. */
+export interface EditBuffers {
+  points: Float32Array;
+  /** 1 for each selected point, otherwise 0. */
+  markedPoints: Float32Array;
+  /** Two for each edge. */
+  edges: Uint32Array;
+  markedEdges: Uint32Array;
+  /** Edges at which the surface ends or splits. */
+  openEdges: Uint32Array;
+  /** Edges that are marked as sharp. */
+  sharpEdges: Uint32Array;
+  /** Three for each triangle of the selected faces. */
+  markedTriangles: Uint32Array;
+}
+
+/** Views like `RenderBuffers`: how far a soft selection reaches in the edited object. */
+export interface SoftArea {
+  /** For every point how much of a change it takes part in: 0 to 1. */
+  weights: Float32Array;
+  /** Three points each, without the faces that are selected themselves. */
+  triangles: Uint32Array;
+}
+
+/** Views like `RenderBuffers`: three numbers for each face, in face order. */
+export interface FaceDirections {
+  middles: Float32Array;
+  /** Where the front looks, as long as the face has square metres. */
+  areas: Float32Array;
+}
+
+export interface SessionEvent extends Change {
+  /** Increases with every event. */
+  revision: number;
+}
+
+/** Methods throw `CoreError` when the core refuses; the document has then not changed. */
+export interface CoreSession {
+  readonly revision: number;
+  /** The same list until the next change; nobody may write into it. */
+  objects(): readonly ObjectInfo[];
+  /** Only groups in which there is something, sorted by id. */
+  groups(): GroupInfo[];
+  history(): HistoryInfo;
+  /**
+   * How much there is and how much of it is selected. The same object until something changes;
+   * a drag counts only when it has ended.
+   */
+  counts(): SceneCounts;
+
+  /** The nearest visible face that a line of sight meets. */
+  rayQuery(ray: Ray): RayHit | null;
+  /** The corners of a face that `rayQuery` has found, in world space. */
+  faceCorners(object: ObjectId, face: number): [number, number, number][];
+  /** Visible objects inside a box on the screen; the rays go through its corners, in order. */
+  boxQuery(corners: readonly [Ray, Ray, Ray, Ray]): ObjectId[];
+  /** These objects and everything visible that shares an outermost group with one of them. */
+  withGroups(objects: readonly ObjectId[]): ObjectId[];
+  /** Null while no object is being edited. The same object until the document changes. */
+  editInfo(): EditInfo | null;
+  /**
+   * The point, edge or face of the edited object nearest to a line of sight. `reach` is how far
+   * beside it a point or an edge may be: in metres in the flat view, otherwise for every metre
+   * of distance from the eye.
+   */
+  elementQuery(ray: Ray, kind: ElementKind, reach: number, sight: Sight): ElementHit | null;
+  /**
+   * The line of edges or points that runs through the edge there, or the row of faces that
+   * crosses it. For faces it is the edge nearest to the line of sight, however far away.
+   */
+  loopQuery(ray: Ray, kind: ElementKind, reach: number, sight: Sight): ElementHit | null;
+  /** Where `mesh.cutLoop` would cut. */
+  cutQuery(ray: Ray, reach: number, sight: Sight): CutHit | null;
+  /**
+   * Where `mesh.knife` would go through: a point within reach, the middle of an edge, a place on
+   * an edge or one inside a face. `reach` as in `elementQuery`.
+   */
+  knifeQuery(ray: Ray, reach: number, sight: Sight): KnifeHit | null;
+  /**
+   * The line that `mesh.knife` would cut along a path, on both sides with mirror editing: two
+   * places for each piece of it. Throws if there is no clear way from one place to the next.
+   */
+  knifeLine(path: readonly KnifePlace[], sight: Sight): Place[];
+  /** How the selected line can slide, at its point nearest to a place; null if it cannot. */
+  slideRail(near: readonly [number, number, number]): SlideRail | null;
+  /** The largest width that `mesh.bevel` can reach, in metres; null if it can round nothing. */
+  bevelRoom(): number | null;
+  /** Where the selected point nearest to a place can slide to by itself; null if it cannot. */
+  pointRails(near: readonly [number, number, number]): PointRails | null;
+  /**
+   * Where the selection can dock: at the nearest corner or edge of everything else, or where the
+   * line of sight meets a face or the ground. `reach` as in `elementQuery`. In the middle of a
+   * drag this is about everything as it was before.
+   */
+  snapQuery(ray: Ray, to: SnapTo, reach: number, sight: Sight, rest: SnapRest): Place | null;
+  /** The point of the selection nearest to a place: the one that docks. */
+  snapSource(near: readonly [number, number, number]): Place | null;
+  /** Points, whole edges and the middles of faces inside a box on the screen. */
+  elementsInBox(corners: readonly [Ray, Ray, Ray, Ray], kind: ElementKind, sight: Sight): Elements;
+  /** Like `boxQuery`, for a drawn outline or the way of a round brush, which finds no pictures. */
+  objectsInArea(view: ScreenView, area: ScreenArea): ObjectId[];
+  /**
+   * Like `elementsInBox`. A brush also takes the edges that it touches and the face below it.
+   * Quick when it is asked again with nothing but another area.
+   */
+  elementsInArea(view: ScreenView, area: ScreenArea, kind: ElementKind): Elements;
+  /** A free place on the ground for a new shape, close to `near` (x, y). */
+  placeFor(shape: Shape, near: readonly [number, number]): [number, number, number];
+  /** How far to move copies of these objects so that they stand beside everything else. */
+  offsetForCopies(objects: readonly ObjectId[]): [number, number, number];
+
+  /** Carries a command out as one undoable step. */
+  execute(command: Command): Change;
+  /**
+   * For dragging: shows what the command would do, always counted from the document before the
+   * first preview. End with `commit` (one step) or `cancel` (no trace). Everything else that
+   * changes the document is refused in between.
+   */
+  preview(command: Command): Change;
+  commit(): Change;
+  cancel(): Change;
+  /** Repeats the last step with other values; it stays one step. */
+  adjustLast(command: Command): Change;
+  /** False when there was nothing to undo. */
+  undo(): boolean;
+  redo(): boolean;
+
+  /**
+   * The bytes of the user's file; `thumbnail` is a PNG. In this order a crash never loses
+   * anything: `save`, add `takeJournal` to the journal, write the file, `markSaved`.
+   */
+  save(thumbnail?: Uint8Array): Uint8Array;
+  /** Like `save`, for automatic copies: the document does not count as saved. */
+  saveCopy(thumbnail?: Uint8Array): Uint8Array;
+  /** What the last `save` returned is on the disk now. */
+  markSaved(): void;
+  /** The document is in no file of the user, for example because it came from a copy. */
+  markUnsaved(): void;
+  /** Whether the user's file lacks something; selecting does not count. Cheap. */
+  isModified(): boolean;
+  /** Starts over with the document of a new user and forgets the history. */
+  begin(): Change;
+  /** Replaces the document and forgets the history. */
+  open(file: Uint8Array): Change;
+  /** Text for the end of the journal; empty when nothing has happened since the last call. */
+  takeJournal(): string;
+  /** After a crash: the last saved file, or null without one, and what the journal adds to it. */
+  recover(file: Uint8Array | null, journal: string): Recovery;
+  /** The PNG inside a file, without opening it. */
+  thumbnailOf(file: Uint8Array): Uint8Array | null;
+
+  /** The kinds of files that other programs share, in the order in which to offer them. */
+  formats(): FormatInfo[];
+  /** Adds what is in a file as one step and selects it. */
+  importFile(
+    file: Uint8Array,
+    options: ImportOptions,
+  ): { change: Change; warnings: ImportWarning[] };
+  /** The largest picture file that `addImage` takes, in bytes. */
+  largestImage(): number;
+  /** Throws what `addImage` would throw about a file of so many bytes, before it is read. */
+  checkImageBytes(count: number): void;
+  /**
+   * Width and height of a PNG or JPEG file in pixels, as it is meant to be seen; throws what
+   * `addImage` would throw.
+   */
+  imageSize(file: Uint8Array): [width: number, height: number];
+  /** Puts a reference picture into the scene as one step and selects it. */
+  addImage(file: Uint8Array, image: NewImage): Change;
+  /** Every picture that an object shows, once each. */
+  images(): ImageInfo[];
+  /** A copy of the file, unchanged. */
+  imageBytes(id: ImageId): Uint8Array<ArrayBuffer>;
+  exportFile(options: ExportOptions): Uint8Array;
+  /** The real size of what would be exported; null means everything visible. */
+  exportMeasures(objects: readonly ObjectId[] | null): ExportMeasures;
+
+  /** Undoes `-steps` steps at once, or redoes `steps`; false when there was nothing to do. */
+  walk(steps: number): boolean;
+  /** The command names of every step that can be undone or redone. */
+  steps(): HistorySteps;
+  /** Does what the last step did once more, now with what is selected. */
+  repeatLast(): Change;
+  /** Remembers objects for `paste`, also after another document was opened. */
+  copy(objects: readonly ObjectId[]): void;
+  /** Null when nothing was copied yet. */
+  paste(): Change | null;
+
+  withRenderBuffers<T>(meshId: MeshId, read: (buffers: RenderBuffers) => T): T;
+  /** Throws while no object is being edited. */
+  withEditBuffers<T>(read: (buffers: EditBuffers) => T): T;
+  withSoftArea<T>(soft: Soft, read: (area: SoftArea) => T): T;
+  withFaceDirections<T>(meshId: MeshId, read: (directions: FaceDirections) => T): T;
+  subscribe(listener: (event: SessionEvent) => void): () => void;
+  /** Only in WASM built with the `devtools` feature: a flat grid for measuring large meshes. */
+  loadTestGrid?(segments: number): void;
+}
+
+/** Thrown when the core reports a problem; `messageKey` is an i18n key. */
+export class CoreError extends Error {
+  constructor(
+    readonly code: string,
+    readonly messageKey: string,
+    readonly params: Record<string, string | number> = {},
+  ) {
+    super(code);
+    this.name = 'CoreError';
+  }
+}

@@ -1,0 +1,11 @@
+node_modules/
+target/
+dist/
+.vite/
+pkg/
+test-results/
+playwright-report/
+shots/
+src-tauri/gen/
+*.log
+*.tsbuildinfo

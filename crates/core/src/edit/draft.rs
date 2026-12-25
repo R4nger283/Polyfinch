@@ -1,0 +1,373 @@
+//! Writes the mesh that a tool leaves behind.
+
+use std::collections::HashSet;
+
+use super::topology::Topology;
+use crate::error::CoreError;
+use crate::mesh::{EdgeLook, Look, MeshData, MeshError, look_in, sides};
+
+/// Starts with all points of the old mesh and none of its faces and edges. Points that nothing
+/// uses any more disappear at the end, except those that stood alone before.
+///
+/// Edges that are marked as sharp or soft stay so by themselves if both of their points stay. A
+/// tool has to say where its new points come from ([`Draft::add_copy`], [`Draft::add_point_on`]);
+/// with [`Draft::add_point`] the marks end there, and the edges go by their angle.
+pub(crate) struct Draft<'a> {
+    old: &'a Topology<'a>,
+    points: Vec<[f32; 3]>,
+    starts: Vec<u32>,
+    corners: Vec<u32>,
+    smooth: Vec<bool>,
+    edges: Vec<[u32; 2]>,
+    /// Alone in the old mesh and wanted in the new one.
+    alone: HashSet<u32>,
+    /// Edges that look sharp or soft whatever their angle is, between points of the old mesh.
+    looks: Vec<EdgeLook>,
+    /// Where the added points come from; empty if no edge has a look.
+    origins: Vec<Origin>,
+}
+
+/// Why an edge between new points may look like one of the old mesh.
+#[derive(Clone, Copy, PartialEq)]
+enum Origin {
+    /// Takes the place of an old point, or lies there a second time.
+    Copy(u32),
+    /// Cuts an old edge.
+    On([u32; 2]),
+    New,
+}
+
+/// The new mesh, and what became of the numbers of the points.
+pub(crate) struct Finished {
+    pub mesh: MeshData,
+    /// For every point of the draft its number in the mesh.
+    points: Vec<Option<u32>>,
+}
+
+impl<'a> Draft<'a> {
+    pub fn new(old: &'a Topology<'a>) -> Self {
+        let mesh = old.mesh;
+        let is_alone = |&point: &u32| old.edges_at(point).is_empty();
+        Self {
+            old,
+            points: mesh.points().to_vec(),
+            starts: vec![0],
+            corners: Vec::with_capacity(mesh.corner_count()),
+            smooth: Vec::with_capacity(mesh.face_count()),
+            edges: vec![],
+            alone: (0..mesh.point_count() as u32).filter(is_alone).collect(),
+            looks: mesh.edge_looks().to_vec(),
+            origins: vec![],
+        }
+    }
+
+    /// With the loose edges of the old mesh.
+    pub fn with_edges(old: &'a Topology<'a>) -> Self {
+        Self {
+            edges: old.mesh.loose_edges().to_vec(),
+            ..Self::new(old)
+        }
+    }
+
+    pub fn point(&self, point: u32) -> [f32; 3] {
+        self.points[point as usize]
+    }
+
+    pub fn move_point(&mut self, point: u32, to: [f32; 3]) {
+        self.points[point as usize] = to;
+    }
+
+    /// For a place inside a face or beside the old mesh: its edges go by their angle.
+    pub fn add_point(&mut self, position: [f32; 3]) -> u32 {
+        self.add_from(Origin::New, position)
+    }
+
+    /// Stands for a point of the old mesh. An edge between two of them looks like the one between
+    /// the old points.
+    pub fn add_copy(&mut self, of: u32, position: [f32; 3]) -> u32 {
+        self.add_from(Origin::Copy(of), position)
+    }
+
+    /// Cuts an edge of the old mesh; the parts go on looking like it. Always name the ends that it
+    /// had there, also if it has been cut before: other points added here are none of the old mesh.
+    pub fn add_point_on(&mut self, [a, b]: [u32; 2], position: [f32; 3]) -> u32 {
+        self.add_from(Origin::On([a.min(b), a.max(b)]), position)
+    }
+
+    fn add_from(&mut self, origin: Origin, position: [f32; 3]) -> u32 {
+        self.points.push(position);
+        if !self.looks.is_empty() {
+            self.origins.push(origin);
+        }
+        self.points.len() as u32 - 1
+    }
+
+    /// Several edges have become one, as if this had been the look of an old edge.
+    pub fn set_look(&mut self, a: u32, b: u32, look: Look) {
+        self.looks.push(([a.min(b), a.max(b)], look));
+    }
+
+    /// For edges in whose place something else comes.
+    pub fn forget_look(&mut self, [a, b]: [u32; 2]) {
+        self.looks.retain(|(edge, _)| *edge != [a.min(b), a.max(b)]);
+    }
+
+    /// Call it if old points move into others: `target` names for each the one that stays.
+    pub fn merge_looks(&mut self, target: &[u32]) {
+        for (edge, _) in &mut self.looks {
+            let [a, b] = edge.map(|point| target[point as usize]);
+            *edge = [a.min(b), a.max(b)];
+        }
+        self.looks.retain(|([a, b], _)| a != b);
+    }
+
+    /// Edges that are still there, that have been cut or copied look as before; all others have
+    /// no look of their own.
+    fn edge_looks(&mut self) -> Vec<EdgeLook> {
+        if self.looks.is_empty() {
+            return vec![];
+        }
+        // Of two edges that have become one, the sharp one counts.
+        self.looks.sort_unstable();
+        self.looks.dedup_by_key(|(edge, _)| *edge);
+        let old_count = self.old.mesh.point_count();
+        let mut is_end = vec![false; old_count];
+        for &point in self.looks.iter().flat_map(|(edge, _)| edge) {
+            is_end[point as usize] = true;
+        }
+        let origin = |point: u32| match (point as usize).checked_sub(old_count) {
+            None => Origin::Copy(point),
+            Some(added) => self.origins.get(added).copied().unwrap_or(Origin::New),
+        };
+        let look = |[a, b]: [u32; 2]| match (origin(a), origin(b)) {
+            (Origin::Copy(a), Origin::Copy(b)) => {
+                let is_known = is_end[a as usize] && is_end[b as usize];
+                is_known.then(|| look_in(&self.looks, a, b)).flatten()
+            }
+            (Origin::On(edge), Origin::Copy(end)) | (Origin::Copy(end), Origin::On(edge)) => {
+                let is_part = edge.contains(&end);
+                is_part.then(|| look_in(&self.looks, edge[0], edge[1]))?
+            }
+            (Origin::On(edge), Origin::On(other)) if edge == other => {
+                look_in(&self.looks, edge[0], edge[1])
+            }
+            _ => None,
+        };
+        let faces = self.starts.windows(2).map(|range| match *range {
+            [start, end] => &self.corners[start as usize..end as usize],
+            _ => &[],
+        });
+        let edges = faces.flat_map(sides);
+        edges.filter_map(|edge| Some((edge, look(edge)?))).collect()
+    }
+
+    pub fn face_count(&self) -> u32 {
+        self.smooth.len() as u32
+    }
+
+    pub fn add_edge(&mut self, a: u32, b: u32) {
+        if a != b {
+            self.edges.push([a, b]);
+        }
+    }
+
+    /// Removes a point that nothing uses. The others that stood alone stay.
+    pub fn forget_point(&mut self, point: u32) {
+        self.alone.remove(&point);
+    }
+
+    pub fn keep_point(&mut self, point: u32) {
+        self.alone.insert(point);
+    }
+
+    /// Takes over a face of the old mesh as it is.
+    pub fn keep_face(&mut self, face: u32) {
+        self.push(
+            self.old.points(face),
+            self.old.mesh.is_smooth(face as usize),
+        );
+    }
+
+    /// For corners that are known to be different points.
+    pub fn push(&mut self, corners: &[u32], smooth: bool) {
+        self.corners.extend_from_slice(corners);
+        self.starts.push(self.corners.len() as u32);
+        self.smooth.push(smooth);
+    }
+
+    /// For corners that may have come together. An outline that visits a point twice is taken
+    /// apart there; what has fewer than three corners left is no face any more and stays as an
+    /// edge. Answers how many faces it became.
+    pub fn add_face(&mut self, corners: &[u32], smooth: bool) -> u32 {
+        let before = self.face_count();
+        for ring in rings(corners) {
+            self.add_ring(&ring, smooth);
+        }
+        self.face_count() - before
+    }
+
+    fn add_ring(&mut self, ring: &[u32], smooth: bool) {
+        match *ring {
+            [] | [_] => {}
+            [a, b] => self.add_edge(a, b),
+            _ => self.push(ring, smooth),
+        }
+    }
+
+    pub fn finish(mut self) -> Result<Finished, CoreError> {
+        let mut looks = self.edge_looks();
+        let mut used = vec![false; self.points.len()];
+        let edges = self.edges.as_flattened().iter();
+        for &point in self.corners.iter().chain(edges).chain(&self.alone) {
+            used[point as usize] = true;
+        }
+        let mut count = 0;
+        let points: Vec<_> = used
+            .iter()
+            .map(|&used| {
+                count += u32::from(used);
+                used.then(|| count - 1)
+            })
+            .collect();
+        if u32::try_from(self.points.len()).is_err() || u32::try_from(self.corners.len()).is_err() {
+            return Err(MeshError::TooLarge.into());
+        }
+
+        // Everything in use has a number.
+        let number = |point: &u32| points[*point as usize].unwrap_or(0);
+        let places = self.points.iter().zip(&used);
+        let places = places.filter(|(_, used)| **used).map(|(place, _)| *place);
+        let edges = self.edges.iter().map(|[a, b]| [number(a), number(b)]);
+        let mesh = MeshData::new(
+            places.collect(),
+            self.starts,
+            self.corners.iter().map(number).collect(),
+        )?;
+        let mesh = mesh.with_loose_edges(edges.collect())?;
+        let mesh = mesh.with_smooth(self.smooth)?;
+        for (edge, _) in &mut looks {
+            *edge = edge.map(|point| number(&point));
+        }
+        let mesh = mesh.with_edge_looks(looks)?;
+        Ok(Finished { mesh, points })
+    }
+}
+
+/// Takes an outline apart where it visits a point twice.
+pub(crate) fn rings(corners: &[u32]) -> Vec<Vec<u32>> {
+    let mut rings = vec![];
+    let mut path: Vec<u32> = Vec::with_capacity(corners.len());
+    for &corner in corners {
+        if let Some(start) = path.iter().position(|&other| other == corner) {
+            rings.push(path.drain(start..).collect());
+        }
+        path.push(corner);
+    }
+    rings.push(path);
+    rings
+}
+
+impl Finished {
+    /// The new number of a point of the draft; `None` if nothing uses it.
+    pub fn point(&self, point: u32) -> Option<u32> {
+        self.points.get(point as usize).copied().flatten()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flat(count: usize) -> MeshData {
+        let points = (0..count).map(|i| [i as f32, 0.0, 0.0]).collect();
+        MeshData::new(points, vec![0], vec![]).unwrap()
+    }
+
+    #[test]
+    fn outlines_that_touch_themselves_are_taken_apart() {
+        let mesh = flat(7);
+        let topology = Topology::of(&mesh);
+        for (outline, faces, edges) in [
+            (vec![0, 1, 2, 3], vec![vec![0, 1, 2, 3]], vec![]),
+            // Two triangles that meet in point 0.
+            (
+                vec![0, 1, 2, 0, 3, 4],
+                vec![vec![0, 1, 2], vec![0, 3, 4]],
+                vec![],
+            ),
+            (vec![0, 1, 1, 2, 2], vec![vec![0, 1, 2]], vec![]),
+            // A spike goes out and comes back.
+            (vec![0, 1, 2, 1, 3], vec![vec![0, 1, 3]], vec![[1, 2]]),
+            (vec![4, 5, 4, 5], vec![], vec![[4, 5]]),
+            (vec![6, 6, 6], vec![], vec![]),
+        ] {
+            let mut draft = Draft::new(&topology);
+            assert_eq!(draft.add_face(&outline, true) as usize, faces.len());
+            let mesh = draft.finish().unwrap().mesh;
+            let found: Vec<_> = mesh.faces().map(<[u32]>::to_vec).collect();
+            assert_eq!(found, faces, "{outline:?}");
+            assert_eq!(mesh.loose_edges(), edges, "{outline:?}");
+        }
+    }
+
+    #[test]
+    fn points_disappear_with_the_last_that_used_them() {
+        let mesh = MeshData::new(vec![[0.0; 3]; 6], vec![0, 3, 6], vec![0, 1, 2, 2, 1, 3]);
+        let mesh = mesh.unwrap().with_loose_edges(vec![[0, 4]]).unwrap();
+        let topology = Topology::of(&mesh);
+        let mut draft = Draft::with_edges(&topology);
+        draft.keep_face(0);
+        let finished = draft.finish().unwrap();
+        // Point 3 is gone with its face; 5 stood alone and still does.
+        assert_eq!(finished.mesh.point_count(), 5);
+        assert_eq!((finished.point(3), finished.point(5)), (None, Some(4)));
+        assert_eq!(finished.mesh.loose_edges(), [[0, 3]]);
+    }
+
+    #[test]
+    fn edges_keep_their_look_when_they_are_cut_or_copied() {
+        use Look::{Sharp, Soft};
+        let places = (0..4).map(|i| [i as f32, 0.0, 0.0]).collect();
+        let mesh = MeshData::new(places, vec![0, 4], vec![0, 1, 2, 3]).unwrap();
+        let looks = vec![([0, 1], Sharp), ([2, 3], Soft), ([0, 3], Sharp)];
+        let mesh = mesh.with_edge_looks(looks).unwrap();
+        let topology = Topology::of(&mesh);
+        let mut draft = Draft::new(&topology);
+        // It does not matter which end is named first.
+        let cut = [([0, 1], 0.25), ([1, 0], 0.5)];
+        let cut = cut.map(|(edge, x)| draft.add_point_on(edge, [x, 0.0, 0.0]));
+        let copies = [2, 3].map(|point| draft.add_copy(point, [point as f32, 1.0, 0.0]));
+        let new = draft.add_point([9.0; 3]);
+        draft.push(&[0, cut[0], cut[1], 1, 2, 3], true);
+        draft.push(&[2, 3, copies[1], copies[0]], true);
+        // Nothing here was an edge before.
+        draft.push(&[cut[0], new, copies[0]], true);
+        draft.forget_look([3, 0]);
+        let finished = draft.finish().unwrap();
+        assert_eq!(finished.point(new), Some(8));
+        assert_eq!(
+            finished.mesh.edge_looks(),
+            [
+                ([0, 4], Sharp),
+                ([1, 5], Sharp),
+                ([2, 3], Soft),
+                ([4, 5], Sharp),
+                ([6, 7], Soft)
+            ]
+        );
+    }
+
+    #[test]
+    fn edges_that_become_one_are_sharp_if_one_of_them_was() {
+        use Look::{Sharp, Soft};
+        let mesh = MeshData::new(vec![[0.0; 3]; 5], vec![0, 3, 6], vec![0, 1, 2, 3, 4, 2]);
+        let looks = vec![([0, 1], Soft), ([3, 4], Sharp), ([1, 2], Soft)];
+        let mesh = mesh.unwrap().with_edge_looks(looks).unwrap();
+        let topology = Topology::of(&mesh);
+        let mut draft = Draft::new(&topology);
+        draft.merge_looks(&[0, 1, 2, 0, 1]);
+        draft.push(&[0, 1, 2], true);
+        let mesh = draft.finish().unwrap().mesh;
+        assert_eq!(mesh.edge_looks(), [([0, 1], Sharp), ([1, 2], Soft)]);
+    }
+}

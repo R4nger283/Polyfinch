@@ -1,0 +1,1818 @@
+{
+  "app": {
+    "loading": "Hazırlanıyor…"
+  },
+  "notice": {
+    "holdAndDrag": "Düğmeye basılı tut ve fareyi sürükle.",
+    "settingsNotSaved": "Ayarların kaydedilemedi. Bu değişiklik, programı kapatınca kaybolabilir.",
+    "nothingToUndo": "Geri alınacak bir şey yok.",
+    "nothingToRedo": "Yinelenecek bir şey yok.",
+    "nothingToPaste": "Yapıştırılacak bir şey yok. Önce bir nesne seç ve Ctrl + C ile kopyala. Kopyaladığın bir resim için: Ctrl + V.",
+    "nothingByAngle": "Bu açıyla hiçbir şey değişmedi. \"Son işlemi ayarla\" bölümünde başka bir açı dene.",
+    "knifeMissed": "Burada model yok. Bıçak yalnızca modelin üstünde çizer: bir kenarına tıkla.",
+    "viewHeld": "Kesim baktığın yöne göre gider, bu yüzden çizerken görünüm sabit durur. Enter ile kes ya da Esc ile noktaları geri al.",
+    "tipIsOff": "Bu ipucu artık çıkmayacak. Ayarlar'dan yeniden açabilirsin.",
+    "notANumber": "Bu bir sayı değil. Şöyle yazabilirsin: 2,5 ya da 30 cm.",
+    "saved": "Kaydedildi: {{name}}",
+    "recoveryNotKept": "Çalışman şu an çökmeye karşı korunamıyor. Kaybolmaması için Ctrl + S ile kaydet.",
+    "imported": "Eklendi: {{name}}",
+    "editingEnded": "Eklendi: {{name}}. Düzenleme bitti; sürdürmek için nesneni seçip Düzenle'ye bas.",
+    "pictureAdded": "Resim eklendi: {{name}}. Gerçek genişliğini Özellikler'de yazabilirsin.",
+    "exported": "Dışa aktarıldı: {{name}}",
+    "linksCut": "Bağlı kopyaların bağı koptu: artık birini düzenlemek ötekini değiştirmez. İstemediysen geri al.",
+    "onlyObjectAxes": "Düzenlerken Boyutlandır yalnızca nesnenin kendi eksenleri boyunca çalışır.",
+    "copied_one": "{{count}} nesne kopyalandı. Yapıştırmak için: Ctrl + V.",
+    "copied_other": "{{count}} nesne kopyalandı. Yapıştırmak için: Ctrl + V.",
+    "cleaned": {
+      "closeHoles_one": "{{count}} delik kapatıldı.",
+      "closeHoles_other": "{{count}} delik kapatıldı.",
+      "mergeNear_one": "{{count}} nokta azaldı.",
+      "mergeNear_other": "{{count}} nokta azaldı.",
+      "dissolveFlat_one": "{{count}} kenar azaldı; şekil aynı.",
+      "dissolveFlat_other": "{{count}} kenar azaldı; şekil aynı.",
+      "deleteLoose_one": "{{count}} başıboş parça silindi.",
+      "deleteLoose_other": "{{count}} başıboş parça silindi."
+    },
+    "foundNothing": {
+      "findOpenEdges": "Delik yok. Pembe çizgi varsa nedeni ters ya da fazla bir yüz ya da başıboş bir kenardır.",
+      "findCrowdedEdges": "Hiçbir kenarda ikiden çok yüz buluşmuyor.",
+      "findInterior": "İçeride kapalı kalan yüz bulunamadı. Delik varsa önce kapat ya da Fazla Yüzlü Kenarlar'a bak.",
+      "findLoose": "Başıboş kenar ya da nokta yok.",
+      "findManySided": "Dörtten çok köşeli yüz yok.",
+      "findTriangles": "Üç köşeli yüz yok.",
+      "findSharp": "Bu kadar keskin bir kenar yok.",
+      "similarSize": "Bu boyda başka parça yok.",
+      "similarDirection": "Bu yönde başka parça yok.",
+      "similarCount": "Aynı sayıda kenarı olan başka parça yok.",
+      "selectEvery": "Önce yan yana birkaç parça seç, örneğin Halkayı Seç ile."
+    },
+    "lookWider": "Daha geniş ara",
+    "wrongMode": {
+      "edit": "{{name}}, bir nesnenin parçaları için. Önce o nesneyi düzenlemeye başla.",
+      "object": "{{name}}, bütün nesneler için. Önce düzenlemeyi bitir."
+    }
+  },
+  "tip": {
+    "label": "İpucu",
+    "title": "İpuçları",
+    "description": "Sık düşülen bir tuzağa denk gelince alt şeritte kısa bir not çıkar. İstemediğini kapat.",
+    "never": "Bir daha gösterme",
+    "close": "İpucunu kapat",
+    "allOff": "Hepsini kapat",
+    "allOn": "Hepsini aç",
+    "when": {
+      "lost": "Model ekranda görünmeyince",
+      "drag": "Sürüklemek işe yaramayınca",
+      "parts": "Yüz ya da kenar seçmeye çalışınca",
+      "deleted": "Birden çok şey silinince",
+      "shortPull": "Dışa çekme çok kısa kalınca",
+      "huge": "Bir şey birden dev gibi olunca",
+      "leftOn": "Yapışma ya da Yumuşak Seçim açık kalınca",
+      "insideOut": "Yüzler ters durunca"
+    },
+    "text": {
+      "outOfView": "Modelin silinmedi: ekranın dışında ya da çok uzakta kaldı.",
+      "insideModel": "Şu an modelin içindesin: pembe gördüğün, onun iç tarafı.",
+      "allHidden": "Modelin silinmedi: sahnedeki her şey şu an gizli.",
+      "dragObject": "Hiçbir nesne seçili değil, {{name}} bu yüzden işe yaramadı. Önce nesneye bir kez tıkla.",
+      "dragPart": "Hiçbir parça seçili değil, {{name}} bu yüzden işe yaramadı. Önce modelin bir parçasına tıkla.",
+      "dragRing": "Döndürmek için seçili şeyin çevresindeki halkalardan birini sürükle. Başka yerden sürüklemek seçim kutusu çizer.",
+      "dragCube": "Boyutlandırmak için seçili şeyin üstündeki küplerden birini sürükle. Başka yerden sürüklemek seçim kutusu çizer.",
+      "dragView": "Boş yerden sürüklemek seçim kutusu çizer. Etrafına bakmak için sağdaki Çevir düğmesine basılı tutup sürükle.",
+      "parts": "Bir yüz ya da kenar mı seçmek istiyorsun? Nesne modunda tıklamak hep bütün nesneyi seçer.",
+      "deleted": "Az önce çok şey silindi. İstemeden olduysa geri alınca hepsi yerine gelir.",
+      "shortPull": "Yüz yalnızca {{length, length}} çekildi. İstemeden olduysa geri al: üst üste binen yüzler sonra şekli bozar.",
+      "huge": "Bu şimdi {{length, length}} oldu. Başka bir birim istediysen sayının yanına yaz: 20 cm ya da 20 mm.",
+      "snapLeftOn": "Yapışma eskiden açık kalmış: sürüklediğin şey bu yüzden kendiliğinden bir yere oturuyor.",
+      "softLeftOn": "Yumuşak Seçim eskiden açık kalmış: çektiğin parçanın çevresi de bu yüzden geliyor.",
+      "insideOut": "Bu modelin yüzleri içe bakıyor, pembe görünmesi bundan. Yönü Düzelt hepsini dışa çevirir."
+    },
+    "solve": {
+      "snap": "Yapışmayı kapat",
+      "soft": "Yumuşak Seçimi kapat"
+    }
+  },
+  "menu": {
+    "label": "Menüler",
+    "file": {
+      "name": "Dosya",
+      "description": "Modelini kaydetmek, açmak ve dışa aktarmak için."
+    },
+    "edit": {
+      "name": "Düzen",
+      "description": "Kopyalamak, yapıştırmak ve silmek için."
+    },
+    "help": {
+      "name": "Yardım",
+      "description": "Dersler, kısayollar ve program bilgisi için."
+    }
+  },
+  "mode": {
+    "label": "Çalışma modu",
+    "object": {
+      "name": "Nesne",
+      "description": "Nesneleri bütün olarak eklersin, taşırsın, boyutlandırırsın.",
+      "blender": "Object Mode"
+    },
+    "edit": {
+      "name": "Düzenle",
+      "description": "Seçili nesnenin noktalarını, kenarlarını ve yüzlerini değiştirirsin.",
+      "blender": "Edit Mode"
+    },
+    "goToEdit": "Düzenle moduna geç",
+    "goToObject": "Nesne moduna geç"
+  },
+  "edit": {
+    "label": "Geri alma",
+    "next": "Sıradaki: {{name}}",
+    "undo": {
+      "name": "Geri Al",
+      "description": "Son yaptığını geri almak için."
+    },
+    "redo": {
+      "name": "Yinele",
+      "description": "Geri aldığın işlemi tekrar yapmak için."
+    }
+  },
+  "level": {
+    "label": "Gelişmiş mod",
+    "basic": "Basit",
+    "advanced": "Gelişmiş",
+    "description": "Basit mod yalnızca temel şeyleri gösterir. Gelişmiş mod ayrıntıları ve Blender'daki adları da gösterir."
+  },
+  "language": {
+    "label": "Dil",
+    "tr": "Türkçe",
+    "en": "English"
+  },
+  "theme": {
+    "label": "Açık tema",
+    "dark": "Koyu",
+    "light": "Açık",
+    "description": "Pencerenin renklerini değiştirir."
+  },
+  "toolbar": {
+    "label": "Araçlar",
+    "modes": "Araç",
+    "shapes": "Şekil ekle",
+    "object": "Seçili nesne",
+    "kinds": "Neyi seçeceksin?",
+    "parts": "Şekillendir"
+  },
+  "tool": {
+    "welcome": {
+      "name": "Karşılama Ekranı",
+      "description": "Dersler, yeni model ve son dosyalar bir arada.",
+      "blender": "Splash Screen"
+    },
+    "lessons": {
+      "name": "Dersler",
+      "description": "Yaparak öğreten adım adım dersler."
+    },
+    "recordLesson": {
+      "name": "Ders Kaydı",
+      "description": "Ders yazanlar için: yaptıklarından bir ders taslağı çıkarır."
+    },
+    "newFile": {
+      "name": "Yeni",
+      "description": "Boş bir sahneyle yeniden başlar.",
+      "blender": "New"
+    },
+    "openFile": {
+      "name": "Aç",
+      "description": "Daha önce kaydettiğin bir modeli açar.",
+      "blender": "Open"
+    },
+    "save": {
+      "name": "Kaydet",
+      "description": "Modelini dosyaya yazar. Önceki hali yedek olarak kalır.",
+      "blender": "Save"
+    },
+    "saveAs": {
+      "name": "Farklı Kaydet",
+      "description": "Modelini başka bir adla ya da başka bir yere kaydeder.",
+      "blender": "Save As"
+    },
+    "addPicture": {
+      "name": "Referans Resim",
+      "description": "Modellerken bakacağın fotoğrafı, çizimi ya da planı sahneye koyar: PNG ya da JPEG.",
+      "blender": "Reference Image"
+    },
+    "importFile": {
+      "name": "İçe Aktar",
+      "description": "Başka bir programda yapılmış modeli sahneye ekler: glTF, OBJ, STL.",
+      "blender": "Import"
+    },
+    "exportFile": {
+      "name": "Dışa Aktar",
+      "description": "Modelini başka bir program ya da 3D yazıcı için dosyaya yazar.",
+      "blender": "Export"
+    },
+    "select": {
+      "name": "Seç",
+      "description": "Neye tıklarsan o seçilir. Boş yerden sürüklersen kutunun içindekiler seçilir.",
+      "blender": "Select Box"
+    },
+    "lassoSelect": {
+      "name": "Kementle Seç",
+      "description": "Seçeceğin şeyin çevresini elle çizersin, bırakınca içinde kalan seçilir. Shift ekler, Ctrl çıkarır.",
+      "short": "Kement",
+      "blender": "Select Lasso"
+    },
+    "brushSelect": {
+      "name": "Fırçayla Seç",
+      "description": "Yuvarlak fırçayı sürdüğün yer seçilir. Shift ekler, Ctrl çıkarır. Fırçanın boyunu tekerlek değiştirir.",
+      "short": "Fırça",
+      "blender": "Select Circle"
+    },
+    "move": {
+      "name": "Taşı",
+      "description": "Seçtiğini sürükleyip başka yere götürürsün. Oklar tek yönde taşır.",
+      "blender": "Move"
+    },
+    "rotate": {
+      "name": "Döndür",
+      "description": "Halkalardan birini sürükle, seçtiğin o yönde döner.",
+      "blender": "Rotate"
+    },
+    "resize": {
+      "name": "Boyutlandır",
+      "description": "Ortadaki küpü sürükle, her yönden büyüsün. Uçlardaki küpler tek yönde uzatır.",
+      "blender": "Scale"
+    },
+    "measure": {
+      "name": "Ölç",
+      "description": "İki nokta arasını sürükleyince gerçek uzaklığı görürsün. Köşelere kendiliğinden yapışır.",
+      "blender": "Measure"
+    },
+    "snap": {
+      "name": "Yapışma",
+      "description": "Açıkken sürüklediğin şey yuvarlak ölçülere oturur: 10 cm, 15 derece gibi. İstersen başka nesnelerin köşesine, kenarına ya da yüzüne de oturur.",
+      "blender": "Snap"
+    },
+    "soft": {
+      "name": "Yumuşak Seçim",
+      "description": "Seçtiğin parçayı çekince çevresi de gelir, uzaklaştıkça daha az. Tepe, çukur ve kıvrım yapmak için. Alanı sürüklerken tekerlekle değiştirirsin.",
+      "blender": "Proportional Editing"
+    },
+    "mirrorEditing": {
+      "name": "Ayna",
+      "description": "Açıkken bir yanda yaptığın öbür yanda da olur. Yüz, gövde, araba gibi iki yanı aynı şeyler için; ayna nesnenin merkezinde durur.",
+      "blender": "Mirror Editing / Symmetry"
+    },
+    "symmetrize": {
+      "name": "Simetrik Yap",
+      "description": "Nesnenin bir yanını öbür yana kopyalar, iki yan aynı olur. Seçili parçanın durduğu yan kalır; sonradan değiştirebilirsin.",
+      "blender": "Symmetrize"
+    },
+    "wireframe": {
+      "name": "Tel Kafes",
+      "description": "Yalnızca kenar çizgileri görünür.",
+      "blender": "Wireframe"
+    },
+    "xray": {
+      "name": "Röntgen",
+      "description": "Nesneler saydamlaşır; arkada ve içeride kalanı görürsün.",
+      "blender": "X-Ray"
+    },
+    "viewSettings": {
+      "name": "Görünüm Ayarları",
+      "description": "Modelden başka neyin görüneceğini seçersin: ızgara, eksenler, yüz yönleri ve sahnenin sayıları.",
+      "blender": "Viewport Overlays"
+    },
+    "dropToGround": {
+      "name": "Yere Oturt",
+      "description": "Havada ya da zeminin altında kalan nesneyi tam zemine indirir."
+    },
+    "align": {
+      "name": "Hizala",
+      "description": "Seçtiğin nesneleri aynı hizaya getirir ya da aralarını eşitler.",
+      "blender": "Align Objects"
+    },
+    "addCube": {
+      "name": "Küp",
+      "description": "Sahneye bir küp ekler. Kutu, masa, ev gibi köşeli şeylerin başlangıcı.",
+      "blender": "Cube"
+    },
+    "addSphere": {
+      "name": "Küre",
+      "description": "Sahneye bir küre ekler.",
+      "blender": "UV Sphere"
+    },
+    "addCylinder": {
+      "name": "Silindir",
+      "description": "Sahneye bir silindir ekler. Bardak, tekerlek, masa ayağı için iyi bir başlangıç.",
+      "blender": "Cylinder"
+    },
+    "addCone": {
+      "name": "Koni",
+      "description": "Sahneye bir koni ekler.",
+      "blender": "Cone"
+    },
+    "addPlane": {
+      "name": "Düzlem",
+      "description": "Sahneye düz bir yüzey ekler. Zemin ya da duvar yapabilirsin.",
+      "blender": "Plane"
+    },
+    "addTorus": {
+      "name": "Halka",
+      "description": "Sahneye ortası delik bir halka ekler.",
+      "blender": "Torus"
+    },
+    "addIcosphere": {
+      "name": "Üçgen Küre",
+      "description": "Eşit üçgenlerden oluşan bir küre ekler (Ico Sphere).",
+      "blender": "Ico Sphere"
+    },
+    "duplicate": {
+      "name": "Çoğalt",
+      "description": "Seçtiğin nesnenin bir kopyasını yanına koyar.",
+      "blender": "Duplicate Objects"
+    },
+    "duplicateLinked": {
+      "name": "Bağlı Kopya",
+      "description": "Şekli ortak olan bir kopya koyar: birinin noktalarını ya da yüzlerini düzenleyince öteki de değişir. Yeri, dönüşü ve boyutu ayrı kalır.",
+      "blender": "Duplicate Linked"
+    },
+    "delete": {
+      "name": "Sil",
+      "description": "Seçtiğini kaldırır: nesneyi ya da düzenlerken seçili parçaları. Geri Al ile geri gelir.",
+      "blender": "Delete"
+    },
+    "selectAll": {
+      "name": "Tümünü Seç",
+      "description": "Görünen bütün nesneleri seçer; düzenlerken nesnenin bütün parçalarını.",
+      "blender": "Select All"
+    },
+    "rename": {
+      "name": "Ad Ver",
+      "description": "Seçtiğin nesneye kendi istediğin adı verirsin.",
+      "blender": "Rename Active Object"
+    },
+    "hide": {
+      "name": "Gizle",
+      "description": "Seçtiğin nesne ekrandan kalkar ama silinmez. Listedeki göz ile geri gelir.",
+      "blender": "Hide Selected"
+    },
+    "showOnly": {
+      "name": "Yalnız Seçiliyi Göster",
+      "description": "Geri kalan her şeyi gizler. Yeniden basınca hepsi geri gelir.",
+      "blender": "Local View"
+    },
+    "showHidden": {
+      "name": "Gizlileri Göster",
+      "description": "Gizlediğin bütün nesneleri yeniden gösterir.",
+      "blender": "Show Hidden Objects"
+    },
+    "commandSearch": {
+      "name": "Komut Ara",
+      "description": "Bir aracı adını yazarak bulur ve çalıştırırsın.",
+      "blender": "Menu Search"
+    },
+    "roundMenu": {
+      "name": "Sağ Tık Menüsü",
+      "description": "3D görünümde sağ tıkla: orada yapabileceklerin imlecin çevresinde açılır.",
+      "blender": "Context Menu"
+    },
+    "settings": {
+      "name": "Ayarlar",
+      "description": "Dil, renkler, ölçü birimi ve gezinme.",
+      "blender": "Preferences"
+    },
+    "shortcuts": {
+      "name": "Kısayollar",
+      "description": "Hangi tuşun ne yaptığını gösterir.",
+      "blender": "Keymap"
+    },
+    "about": {
+      "name": "Hakkında",
+      "description": "Programın sürümü ve içinde kullanılan açık kaynaklar.",
+      "blender": "About"
+    },
+    "report": {
+      "name": "Hata Raporu Kaydet",
+      "description": "Bir şey ters gittiğinde ne olduğunu anlatan bir dosya yazar. Hiçbir yere gönderilmez.",
+      "blender": "Report a Bug"
+    },
+    "repeatLast": {
+      "name": "Bir Daha Yap",
+      "description": "Son yaptığını seçili nesneye yeniden uygular. Çoğalttıktan sonra basarsan sıra sıra kopya dizer.",
+      "blender": "Repeat Last"
+    },
+    "copy": {
+      "name": "Kopyala",
+      "description": "Seçtiğin nesneyi hafızaya alır. Başka bir dosya açsan bile yapıştırabilirsin.",
+      "blender": "Copy Objects"
+    },
+    "cut": {
+      "name": "Kes",
+      "description": "Seçtiğin nesneyi hafızaya alır ve sahneden kaldırır.",
+      "blender": "Cut"
+    },
+    "paste": {
+      "name": "Yapıştır",
+      "description": "Kopyaladığın nesneyi sahneye ekler; Ctrl + V ile başka programda kopyaladığın resmi de.",
+      "blender": "Paste Objects"
+    },
+    "group": {
+      "name": "Grupla",
+      "description": "Seçtiğin nesneleri bir araya toplar: birine tıklayınca hepsi seçilir. İçindeki tek nesne için çift tıkla.",
+      "blender": "New Collection"
+    },
+    "ungroup": {
+      "name": "Grubu Dağıt",
+      "description": "Gruptaki nesneleri yeniden ayrı ayrı seçilir yapar. Hiçbiri silinmez.",
+      "blender": "Remove from Collection"
+    },
+    "attach": {
+      "name": "Bağla",
+      "description": "Seçtiğin nesne başka bir nesneyi izler: o taşınınca ve dönünce bu da onunla gider.",
+      "blender": "Parent"
+    },
+    "detach": {
+      "name": "Bağı Kaldır",
+      "description": "Seçtiğin nesne artık hiçbir nesneyi izlemez. Olduğu yerde kalır.",
+      "blender": "Clear Parent"
+    },
+    "extrude": {
+      "name": "Dışa Çek",
+      "description": "Yüzü tutup çekersin, arkasından duvarlar gelir. İçeri iterek oyuk da açabilirsin.",
+      "blender": "Extrude"
+    },
+    "spin": {
+      "name": "Döndürerek Çek",
+      "description": "Seçtiğini bir eksenin çevresinde çeker: çizgiden vazo, yüzden halka olur, yükselişle yay.",
+      "blender": "Spin / Screw"
+    },
+    "shear": {
+      "name": "Yatır",
+      "description": "Seçtiğini yana yatırır: altı yerinde kalır, yukarısı gittikçe daha çok kayar.",
+      "blender": "Shear"
+    },
+    "inset": {
+      "name": "İçe Yüz",
+      "description": "Yüzün içine daha küçük bir yüz çizer. Pencere, çerçeve ya da bardak ağzı için.",
+      "blender": "Inset Faces"
+    },
+    "bevel": {
+      "name": "Köşe Yumuşat",
+      "description": "Keskin kenarı yuvarlatır. Bir yüzü tutarsan bütün kenarları yumuşar.",
+      "blender": "Bevel"
+    },
+    "cutLoop": {
+      "name": "Halka Kesim",
+      "description": "Nesnenin çevresini dolanan yeni bir kenar çizgisi ekler. Şekil verecek daha çok parça olur.",
+      "blender": "Loop Cut"
+    },
+    "knife": {
+      "name": "Bıçak",
+      "description": "Yüzeye tıklayarak bir çizgi çizersin, model o çizgi boyunca kesilir. Yeni kenarlar tam istediğin yere gelir.",
+      "blender": "Knife"
+    },
+    "slide": {
+      "name": "Kenar Kaydır",
+      "description": "Kenar çizgisini yüzeyin üstünde kaydırır; nesnenin biçimi bozulmaz. Seçili bir nokta kendi kenarlarından birinin üstünde kayar.",
+      "blender": "Edge Slide, Vertex Slide"
+    },
+    "weld": {
+      "name": "Hedefe Kaynak",
+      "description": "Bir noktayı başka bir noktanın üstüne sürükle: ikisi tek nokta olur, hedef yerinde kalır.",
+      "blender": "Merge at Last, Target Weld"
+    },
+    "rip": {
+      "name": "Yırt",
+      "description": "Yüzeyi seçili kenarlardan ya da bir noktadan açar ve çektiğin yandaki parçayı ayırır.",
+      "blender": "Rip"
+    },
+    "bisect": {
+      "name": "Düzlemle Kes",
+      "description": "Modelin üstünden bir çizgi çiz: testereyle kesilmiş gibi bir yanı gider. Hangi yanın kalacağını sonradan seçebilirsin. Dümdüz kesmek için önce Düz Görünüm'ü aç ve önden bak.",
+      "blender": "Bisect"
+    },
+    "editMode": {
+      "name": "Düzenlemeye Başla / Bitir",
+      "description": "Seçili nesnenin noktalarına, kenarlarına ve yüzlerine geçer; yeniden basınca nesneye döner.",
+      "blender": "Toggle Edit Mode"
+    },
+    "editPoints": {
+      "name": "Nokta",
+      "description": "Tıklayınca köşe noktaları seçilir.",
+      "blender": "Vertex Select"
+    },
+    "editEdges": {
+      "name": "Kenar",
+      "description": "Tıklayınca iki nokta arasındaki kenarlar seçilir.",
+      "blender": "Edge Select"
+    },
+    "editFaces": {
+      "name": "Yüz",
+      "description": "Tıklayınca yüzler seçilir. Başlamak için en kolayı.",
+      "blender": "Face Select"
+    },
+    "subdivide": {
+      "name": "Böl",
+      "description": "Seçili yüzleri ya da kenarları ortadan böler: şekil verecek daha çok parça olur.",
+      "blender": "Subdivide"
+    },
+    "unsubdivide": {
+      "name": "Bölmeyi Geri Al",
+      "description": "Düzgün bölünmüş yüzlerde her iki çizgiden birini kaldırır: Böl aracının tersi.",
+      "blender": "Un-Subdivide"
+    },
+    "merge": {
+      "name": "Birleştir",
+      "description": "Seçili noktaları tek noktada toplar.",
+      "blender": "Merge"
+    },
+    "fill": {
+      "name": "Doldur",
+      "description": "Seçili kenarların ya da noktaların arasına yüz koyar. Delik kapatır.",
+      "blender": "Fill"
+    },
+    "bridge": {
+      "name": "Köprü Kur",
+      "description": "Seçili iki yüzün ya da iki kenar çizgisinin arasını yeni yüzlerle birleştirir. Tünel de açar.",
+      "blender": "Bridge Edge Loops"
+    },
+    "dissolve": {
+      "name": "Çöz",
+      "description": "Seçtiğini delik açmadan kaldırır: çevresindeki yüzler tek yüz olur.",
+      "blender": "Dissolve"
+    },
+    "selectLinked": {
+      "name": "Bağlıyı Seç",
+      "description": "Seçtiğin parçaya değen her şeyi, yani o parçanın bütününü seçer.",
+      "blender": "Select Linked"
+    },
+    "selectLoop": {
+      "name": "Halkayı Seç",
+      "description": "Seçili kenarın devamını, çevreyi dolanan bütün çizgiyi seçer. Bir kenara çift tıklamak da aynısını yapar.",
+      "blender": "Select Edge Loops"
+    },
+    "selectRing": {
+      "name": "Karşı Kenarlar",
+      "description": "Seçili kenarın karşısında duran kenarları da seçer, merdiven basamakları gibi.",
+      "blender": "Select Edge Rings"
+    },
+    "selectInvert": {
+      "name": "Tersini Seç",
+      "description": "Seçili olanları bırakır, geri kalanı seçer.",
+      "blender": "Invert"
+    },
+    "selectMore": {
+      "name": "Seçimi Büyüt",
+      "description": "Seçimin çevresindeki bir sırayı da seçer.",
+      "blender": "Select More"
+    },
+    "selectLess": {
+      "name": "Seçimi Küçült",
+      "description": "Seçimin en dıştaki sırasını bırakır.",
+      "blender": "Select Less"
+    },
+    "selectTrait": {
+      "name": "Özelliğe Göre Seç",
+      "description": "Aradığın yerleri bulup seçer: delikler, başıboş parçalar, iç yüzler, keskin kenarlar.",
+      "blender": "Select All by Trait"
+    },
+    "findOpenEdges": {
+      "name": "Delikler Nerede?",
+      "description": "Yüzeyin bittiği kenarları seçer. Yanlarına gitmek için Seçiliye Odaklan'a bas.",
+      "blender": "Select Non Manifold: Boundaries"
+    },
+    "findCrowdedEdges": {
+      "name": "Fazla Yüzlü Kenarlar",
+      "description": "Üç ya da daha çok yüzün buluştuğu kenarları seçer. 3D baskıda sorun çıkarırlar.",
+      "blender": "Select Non Manifold: Multiple Faces"
+    },
+    "findInterior": {
+      "name": "İç Yüzler",
+      "description": "Gövdenin içinde kapalı kalan duvarları seçer. Dışarıdan görünmezler; silebilirsin.",
+      "blender": "Select Interior Faces"
+    },
+    "findLoose": {
+      "name": "Başıboş Parçalar",
+      "description": "Hiçbir yüze ait olmayan kenarları ve noktaları seçer.",
+      "blender": "Select Loose Geometry"
+    },
+    "findManySided": {
+      "name": "Çok Köşeli Yüzler",
+      "description": "Dörtten çok köşesi olan yüzleri seçer.",
+      "blender": "Select Faces by Sides: Greater Than 4"
+    },
+    "findTriangles": {
+      "name": "Üçgenler",
+      "description": "Üç köşeli yüzleri seçer.",
+      "blender": "Select Faces by Sides: Equal To 3"
+    },
+    "findSharp": {
+      "name": "Keskin Kenarlar",
+      "description": "Yüzeyin 30 dereceden çok büküldüğü kenarları seçer. Açıyı sonradan değiştirebilirsin.",
+      "blender": "Select Sharp Edges"
+    },
+    "selectSimilar": {
+      "name": "Benzerlerini Seç",
+      "description": "Seçtiğin parçaya benzeyen her şeyi seçer: aynı boyda, aynı yönde ya da aynı sayıda kenarı olanları.",
+      "blender": "Select Similar"
+    },
+    "similarSize": {
+      "name": "Aynı Boyda",
+      "description": "Alanı aynı olan yüzleri ya da uzunluğu aynı olan kenarları seçer.",
+      "blender": "Select Similar: Area, Length"
+    },
+    "similarDirection": {
+      "name": "Aynı Yönde",
+      "description": "Aynı yöne bakan yüzleri ya da aynı yönde uzanan kenarları seçer.",
+      "blender": "Select Similar: Normal, Direction"
+    },
+    "similarCount": {
+      "name": "Aynı Sayıda Kenarı Olan",
+      "description": "Köşe sayısı aynı olan yüzleri ya da aynı sayıda kenarın buluştuğu noktaları seçer. Kenarlarda yüz sayısına bakar.",
+      "blender": "Select Similar: Polygon Sides, Connecting Edges"
+    },
+    "selectPath": {
+      "name": "Aradaki Yolu Seç",
+      "description": "Seçtiğin iki parçanın arasındaki en kısa yolu seçer.",
+      "blender": "Select Shortest Path"
+    },
+    "selectEvery": {
+      "name": "Atlayarak Seç",
+      "description": "Seçili sırada bir parçayı tutar, sonrakini bırakır. Kaçta birinin kalacağını sonradan değiştirebilirsin.",
+      "blender": "Checker Deselect"
+    },
+    "smoothLook": {
+      "name": "Pürüzsüz",
+      "description": "Yüzeyi yuvarlak gösterir. Keskin köşeler keskin kalır, şekil değişmez.",
+      "blender": "Shade Auto Smooth"
+    },
+    "flatLook": {
+      "name": "Köşeli",
+      "description": "Her yüzü düz gösterir.",
+      "blender": "Shade Flat"
+    },
+    "smoothByAngle": {
+      "name": "Açıya Göre",
+      "description": "Yüzeyi pürüzsüz gösterir. Seçtiğin açıdan daha çok kırılan kenarlar keskin olur.",
+      "blender": "Shade Smooth by Angle"
+    },
+    "markSharp": {
+      "name": "Keskin Yap",
+      "description": "Pürüzsüz yüzey seçili kenarlarda kesilir ve kenar belirgin görünür. Şekil değişmez.",
+      "blender": "Mark Sharp"
+    },
+    "clearSharp": {
+      "name": "Keskinliği Kaldır",
+      "description": "Seçili kenarların keskinliğini kaldırır; pürüzsüz yüzey oradan devam eder.",
+      "blender": "Clear Sharp"
+    },
+    "fixFacing": {
+      "name": "Yönü Düzelt",
+      "description": "Pembe görünen ters yüzleri dışarı çevirir. Bir şey seçmen gerekmez.",
+      "blender": "Recalculate Outside"
+    },
+    "flipFacing": {
+      "name": "Yüzü Ters Çevir",
+      "description": "Seçili yüzlerin önünü arkaya çevirir.",
+      "blender": "Flip Normals"
+    },
+    "separate": {
+      "name": "Ayır",
+      "description": "Seçili yüzleri ayrı bir nesne yapar.",
+      "blender": "Separate"
+    },
+    "closeHoles": {
+      "name": "Delikleri Kapat",
+      "description": "Yüzeydeki delikleri birer yüzle kapatır.",
+      "blender": "Fill Holes"
+    },
+    "mergeNear": {
+      "name": "Yakınları Birleştir",
+      "description": "Neredeyse aynı yerde duran noktaları tek nokta yapar.",
+      "blender": "Merge by Distance"
+    },
+    "dissolveFlat": {
+      "name": "Düzleri Sadeleştir",
+      "description": "Aynı düzlemde yan yana duran yüzleri tek yüz yapar. Şekil değişmez.",
+      "blender": "Limited Dissolve"
+    },
+    "deleteLoose": {
+      "name": "Başıboşları Sil",
+      "description": "Hiçbir yüze ait olmayan kenarları ve noktaları siler.",
+      "blender": "Delete Loose"
+    },
+    "inflate": {
+      "name": "Şişir",
+      "description": "Seçili yüzeyi her yerde aynı miktarda dışarı iter. Eksi sayı içeri çeker.",
+      "blender": "Shrink/Fatten"
+    },
+    "relax": {
+      "name": "Düzgünleştir",
+      "description": "Seçili yerdeki girinti ve çıkıntıları azaltır. Yeniden basınca daha da düzelir.",
+      "blender": "Smooth Vertices"
+    },
+    "toSphere": {
+      "name": "Küreye Yaklaştır",
+      "description": "Seçili bölümü top gibi yuvarlar. Noktası az olan şekilde önce Böl'ü kullan.",
+      "blender": "To Sphere"
+    },
+    "scatter": {
+      "name": "Dağıt",
+      "description": "Seçili noktaları rastgele biraz oynatır: kaya ya da engebeli zemin için.",
+      "blender": "Randomize"
+    },
+    "triangulate": {
+      "name": "Üçgenlere Böl",
+      "description": "Seçili yüzleri köşeden köşeye ya da ortalarından üçgenlere böler.",
+      "blender": "Triangulate / Poke Faces"
+    },
+    "joinTriangles": {
+      "name": "Üçgenleri Birleştir",
+      "description": "Yan yana duran seçili üçgenleri ikişer ikişer dört kenarlı yüz yapar.",
+      "blender": "Tris to Quads"
+    },
+    "split": {
+      "name": "Kopar",
+      "description": "Seçili yüzleri çevresinden koparır ya da yüzeyi seçili kenarlar boyunca açar. Nesne tek kalır; koparılanı Taşı ile çekebilirsin.",
+      "blender": "Split"
+    },
+    "join": {
+      "name": "Tek Nesne Yap",
+      "description": "Seçili nesneleri tek nesnede toplar. Ayır ile yeniden ayrılır.",
+      "blender": "Join"
+    },
+    "originToBase": {
+      "name": "Altta",
+      "description": "Merkez noktasını nesnenin altına, ortaya koyar. Nesne yerinden oynamaz.",
+      "blender": "Set Origin"
+    },
+    "originToCenter": {
+      "name": "Ortada",
+      "description": "Merkez noktasını nesnenin tam ortasına koyar. Nesne yerinden oynamaz.",
+      "blender": "Origin to Geometry"
+    },
+    "applyTransform": {
+      "name": "Dönüşümü Sabitle",
+      "description": "Nesnenin şu anki duruşunu ve boyutunu yeni başlangıcı yapar: dönüşü sıfırlanır, eksenleri düzelir. Görünüşü değişmez.",
+      "blender": "Apply Transform"
+    },
+    "makeUnique": {
+      "name": "Şekli Ayır",
+      "description": "Seçili nesneye kendi şeklini verir. Artık bağlı kopyalarıyla birlikte değişmez.",
+      "blender": "Make Single User"
+    }
+  },
+  "command": {
+    "unknown": "İşlem",
+    "object": {
+      "add": "Şekil ekleme",
+      "delete": "Silme",
+      "duplicate": "Çoğaltma",
+      "move": "Taşıma",
+      "rotate": "Döndürme",
+      "resize": "Boyutlandırma",
+      "setPosition": "Yer değiştirme",
+      "setRotation": "Açı değiştirme",
+      "setTransform": "Konum ve açı değiştirme",
+      "setSize": "Ölçü değiştirme",
+      "dropToGround": "Yere oturtma",
+      "rename": "Ad değiştirme",
+      "setVisible": "Gizleme / gösterme",
+      "align": "Hizalama",
+      "distribute": "Eşit aralıkla dizme",
+      "import": "İçe aktarma",
+      "paste": "Yapıştırma",
+      "attach": "Bağlama",
+      "detach": "Bağı kaldırma",
+      "join": "Tek nesne yapma",
+      "setOrigin": "Merkez noktasını değiştirme",
+      "applyTransform": "Dönüşümü sabitleme",
+      "makeUnique": "Şekli ayırma",
+      "setSmooth": "Yüzey görünümü",
+      "smoothByAngle": "Açıya göre pürüzsüz yapma"
+    },
+    "selection": {
+      "set": "Seçim"
+    },
+    "group": {
+      "create": "Gruplama",
+      "dissolve": "Grubu dağıtma",
+      "rename": "Grup adını değiştirme"
+    },
+    "edit": {
+      "start": "Düzenlemeye başlama",
+      "stop": "Düzenlemeyi bitirme",
+      "select": "Parça seçimi",
+      "selectBy": "Parça seçimi",
+      "selectKind": "Nokta / kenar / yüz seçimi",
+      "selectTrait": "Özelliğe göre seçim",
+      "selectSimilar": "Benzerlerini seçme",
+      "selectPath": "Aradaki yolu seçme",
+      "selectEvery": "Atlayarak seçme",
+      "setMirror": "Ayna"
+    },
+    "mesh": {
+      "move": "Parça taşıma",
+      "rotate": "Parça döndürme",
+      "resize": "Parça boyutlandırma",
+      "extrude": "Dışa çekme",
+      "spin": "Döndürerek çekme",
+      "shear": "Yatırma",
+      "inset": "İçe yüz",
+      "cutLoop": "Halka kesim",
+      "slide": "Kenar kaydırma",
+      "slidePoints": "Nokta kaydırma",
+      "merge": "Noktaları birleştirme",
+      "weld": "Hedefe kaynak",
+      "fill": "Doldurma",
+      "bridge": "Köprü",
+      "bevel": "Köşe yumuşatma",
+      "knife": "Bıçakla kesme",
+      "bisect": "Düzlemle kesme",
+      "symmetrize": "Simetrik yapma",
+      "mergeNear": "Yakın noktaları birleştirme",
+      "deleteLoose": "Başıboşları silme",
+      "closeHoles": "Delik kapatma",
+      "dissolveFlat": "Düzleri sadeleştirme",
+      "subdivide": "Bölme",
+      "unsubdivide": "Bölmeyi geri alma",
+      "inflate": "Şişirme",
+      "relax": "Düzgünleştirme",
+      "toSphere": "Küreye yaklaştırma",
+      "scatter": "Dağıtma",
+      "triangulate": "Üçgenlere bölme",
+      "joinTriangles": "Üçgenleri birleştirme",
+      "split": "Kopararak ayırma",
+      "rip": "Yırtma",
+      "delete": "Parça silme",
+      "dissolve": "Çözme",
+      "flip": "Yüzü ters çevirme",
+      "fixFacing": "Yüz yönünü düzeltme",
+      "setSmooth": "Yüzey görünümü",
+      "markSharp": "Kenar keskinliği",
+      "separate": "Ayırma"
+    },
+    "image": {
+      "add": "Resim ekleme",
+      "setLook": "Resmin görünüşü"
+    }
+  },
+  "viewport": {
+    "label": "3D görünüm",
+    "gridScale": "Bir kare: {{spacing, length}}"
+  },
+  "nav": {
+    "label": "Görünümde gezinme",
+    "orbit": {
+      "name": "Çevir",
+      "description": "Modelin çevresinde dönersin."
+    },
+    "pan": {
+      "name": "Kaydır",
+      "description": "Görünümü yana, yukarı ya da aşağı kaydırırsın."
+    },
+    "zoom": {
+      "name": "Yakınlaştır",
+      "description": "Yukarı sürükleyince yaklaşır, aşağı sürükleyince uzaklaşırsın."
+    },
+    "holdAndDrag": "Basılı tutup sürükle ya da ok tuşlarını kullan.",
+    "showAll": {
+      "name": "Tümünü Göster",
+      "description": "Kaybolursan bas: bütün model ekrana sığar.",
+      "blender": "Frame All"
+    },
+    "focus": {
+      "name": "Seçiliye Odaklan",
+      "description": "Seçtiğin nesne ekranı doldurur; görünüm onun çevresinde döner.",
+      "blender": "Frame Selected"
+    },
+    "flat": {
+      "name": "Düz Görünüm",
+      "description": "Uzaktaki şeyler küçük görünmez. Ölçü karşılaştırmak için ön, yan ya da üstten bak.",
+      "blender": "Orthographic"
+    },
+    "device": {
+      "label": "Dokunmatik yüzeyle gezin",
+      "title": "Neyle geziniyorsun?",
+      "mouse": "Fare",
+      "touchpad": "Dokunmatik yüzey",
+      "description": "Hangisini seçersen, görünüm onun hareketlerini dinler."
+    }
+  },
+  "view": {
+    "label": "Görünüm küpü",
+    "description": "Bir yüze basınca modele o taraftan bakarsın. Görünmeyen yüzler küpün altında bekler.",
+    "front": "Ön",
+    "back": "Arka",
+    "left": "Sol",
+    "right": "Sağ",
+    "top": "Üst",
+    "bottom": "Alt"
+  },
+  "frame": {
+    "rotate": "Dönme yeri",
+    "resize": "Sabit kalan yer",
+    "axes": "Eksenler",
+    "rotateDescription": "Neyin çevresinde dönsün? Orta: seçilenlerin tam ortası. Merkez noktası: her nesne kendi merkezinin çevresinde döner.",
+    "resizeDescription": "Boyut değişirken neresi yerinde kalsın? Merkez noktası: her nesne kendi merkezinden büyür, araları açılmaz.",
+    "partsDescription": "Seçtiğin parçaların ortası ya da nesnenin merkez noktası yerinde kalır.",
+    "axesDescription": "X, Y ve Z hangi yönü göstersin? Dünya: hep aynı yönler, Z yukarısı. Nesne: nesneyle birlikte dönen yönler; birden çok nesnede ilkininkiler.",
+    "around": {
+      "base": "Taban",
+      "middle": "Orta",
+      "origin": "Merkez noktası",
+      "origins": "Kendi merkezleri",
+      "objectOrigin": "Nesnenin merkezi"
+    },
+    "along": {
+      "world": "Dünya",
+      "own": "Nesne"
+    }
+  },
+  "viewSettings": {
+    "button": "Görünüm",
+    "grid": {
+      "name": "Izgara",
+      "note": "Zemindeki kareler."
+    },
+    "axes": {
+      "name": "Eksenler",
+      "note": "Kırmızı çizgi X, yeşil çizgi Y yönüdür."
+    },
+    "directions": {
+      "name": "Yüz yönleri",
+      "note": "Seçili nesnede her yüzün önünü kısa bir çizgi gösterir. Küçük yüzlerin çizgisi yaklaşınca çıkar."
+    },
+    "statistics": {
+      "name": "Sahnenin sayıları",
+      "note": "Kaç nesne, nokta, kenar, yüz ve üçgen olduğu köşede yazar.",
+      "selected": "Seçili",
+      "scene": "Sahne",
+      "objects": "Nesne",
+      "points": "Nokta",
+      "edges": "Kenar",
+      "faces": "Yüz",
+      "triangles": "Üçgen"
+    }
+  },
+  "softSettings": {
+    "name": "Yumuşak Seçim Ayarları",
+    "description": "Çevrenin nasıl geleceğini seçersin: tepe ne kadar sivri olsun, ayrı duran parçalar da gelsin mi?",
+    "connected": "Seçtiğine bağlı olmayan yerler, yakında olsa da yerinde kalır: bir parmağı çekince yandaki gelmez."
+  },
+  "snapTo": {
+    "label": "Neye yapışsın?",
+    "grid": "Izgara",
+    "corner": "Köşe",
+    "edge": "Kenar",
+    "face": "Yüz"
+  },
+  "panel": {
+    "label": "Paneller",
+    "scene": {
+      "name": "Sahne Listesi",
+      "blender": "Outliner",
+      "empty": "Sahnede hiç nesne yok.",
+      "search": "Ada göre süz",
+      "nothingFound": "Bu süzgece uyan nesne yok.",
+      "filter": {
+        "label": "Hangileri gösterilsin",
+        "all": "Tümü",
+        "visible": "Görünen",
+        "hidden": "Gizli",
+        "selected": "Seçili"
+      }
+    },
+    "properties": {
+      "name": "Özellikler",
+      "blender": "Properties",
+      "empty": "Adını, yerini ve ölçüsünü görmek için bir nesne seç."
+    },
+    "lastOperation": {
+      "name": "Son işlemi ayarla",
+      "blender": "Adjust Last Operation",
+      "empty": "Bir araç kullandığında sonucunu burada ince ince ayarlayacaksın.",
+      "nothing": "Son işlemin ayarlanacak bir sayısı yok."
+    },
+    "history": {
+      "name": "Geçmiş",
+      "blender": "Undo History",
+      "start": "Başlangıç"
+    }
+  },
+  "object": {
+    "size": "Gerçek ölçü",
+    "width": "Genişlik",
+    "depth": "Derinlik",
+    "height": "Yükseklik",
+    "details": "Model ayrıntısı",
+    "points": "Nokta",
+    "faces": "Yüz",
+    "triangles": "Üçgen",
+    "unnamed": "Adsız nesne",
+    "image": "Resim",
+    "group": "Grup",
+    "name": "Ad",
+    "groupName": "Grubun adı",
+    "position": "Konum",
+    "rotation": "Dönüş",
+    "hide": "{{name}}: gizle",
+    "show": "{{name}}: göster",
+    "selectedCount_one": "{{count}} nesne seçili",
+    "selectedCount_other": "{{count}} nesne seçili",
+    "sizeTogether": "Birlikte kapladıkları yer",
+    "selectOne": "Ayrıntılarını değiştirmek için tek bir nesne seç.",
+    "hiddenCount_one": "{{count}} nesne gizli",
+    "hiddenCount_other": "{{count}} nesne gizli",
+    "openGroup": "{{name}}: içini göster",
+    "closeGroup": "{{name}}: içini kapat",
+    "follows": "Bağlı olduğu nesne",
+    "followsNothing": "Hiçbiri",
+    "followsMixed": "Farklı nesneler",
+    "attachedTo": "Bağlı: {{name}}",
+    "edges": "Kenar",
+    "surface": "Yüzey",
+    "origin": "Merkez noktası",
+    "transform": "Dönüşüm",
+    "sharedShape": "Ortak şekil",
+    "sharedWith_one": "Şekli {{count}} nesneyle ortak. Birini düzenlersen hepsi değişir.",
+    "sharedWith_other": "Şekli {{count}} nesneyle ortak. Birini düzenlersen hepsi değişir.",
+    "sharedSelected_one": "Seçilenlerden {{count}} tanesinin şekli başka nesnelerle ortak.",
+    "sharedSelected_other": "Seçilenlerden {{count}} tanesinin şekli başka nesnelerle ortak.",
+    "together": "Birlikte"
+  },
+  "field": {
+    "less": "{{name}}: azalt",
+    "more": "{{name}}: artır",
+    "size": "Kenar",
+    "radius": "Yarıçap",
+    "height": "Yükseklik",
+    "tubeRadius": "Halka kalınlığı (yarıçap)",
+    "segments": "Bölüm sayısı",
+    "rings": "Sıra sayısı",
+    "tubeSegments": "Halka bölümü",
+    "subdivisions": "Ayrıntı",
+    "offset": "Kayma",
+    "angle": "Açı",
+    "factor": "Kat",
+    "scale": "Boyut",
+    "distance": "Mesafe",
+    "frame": "Çerçeve",
+    "raise": "Yükselt",
+    "width": "Genişlik",
+    "steps": "Basamak sayısı",
+    "cuts": "Kesim sayısı",
+    "twist": "Burma",
+    "near": "En çok uzaklık",
+    "reach": "Etki alanı",
+    "brushSize": "Fırça boyu",
+    "falloff": "Azalma",
+    "connected": "Yalnızca bağlı parçalar",
+    "mostEdges": "En çok kenar (0: hepsi)",
+    "opacity": "Görünürlük",
+    "bend": "En çok eğim",
+    "smoothUpTo": "Pürüzsüz sınırı",
+    "leastBend": "En az eğim",
+    "tolerance": "Fark payı",
+    "oneIn": "Kaçta bir",
+    "passOver": "Baştan atla",
+    "which": "Aranan",
+    "alikeBy": "Benzerlik",
+    "strength": "Güç",
+    "repeats": "Tekrar",
+    "rim": "Açık kenarlar da",
+    "roundness": "Yuvarlaklık",
+    "seed": "Dağılım",
+    "another": "Başka bir dağılım dene",
+    "triangles": "Bölünüş",
+    "slant": "En çok yamukluk",
+    "grid": "Izgara gibi",
+    "slide": "Kaydırma",
+    "rise": "Tur başına yükseliş",
+    "center": "Merkez",
+    "axis": "Eksen",
+    "along": "Yattığı yön",
+    "up": "Arttığı yön",
+    "fixedAt": "Sabit kalan yer",
+    "way": "Yüzler",
+    "each": "Her yüze ayrı",
+    "mergeAt": "Nerede",
+    "part": "Kalan",
+    "close": "Kesiği kapat",
+    "sides": "Hangi iki yan",
+    "keptSide": "Kalan yan"
+  },
+  "shape": {
+    "cube": "Küp",
+    "sphere": "Küre",
+    "icosphere": "Üçgen Küre",
+    "cylinder": "Silindir",
+    "cone": "Koni",
+    "plane": "Düzlem",
+    "torus": "Halka"
+  },
+  "tutorial": {
+    "open": "Dersi aç",
+    "label": "Ders",
+    "step": "Adım {{step}} / {{count}}",
+    "next": "Devam",
+    "doIt": "Benim için yap",
+    "hint": "İpucu",
+    "restart": "Adımı baştan başlat",
+    "skip": "Atla",
+    "leave": "Dersten çık",
+    "stuck": "Bu adımda gereken nesne artık sahnede yok. Adımı baştan başlat onu geri getirir.",
+    "cannotRestart": "Bu olmadı: sahne baştaki haline dönemiyor. İstersen baştan kurulur.",
+    "noExample": "Örnek şimdi eklenemiyor: ona gereken bir nesne silinmiş olabilir. Yaptıkların duruyor; istersen sahne baştan kurulur.",
+    "rebuild": "Sahneyi yeniden kur",
+    "finished": "Ders bitti",
+    "finishedText": "Tebrikler, \"{{title}}\" dersini tamamladın.",
+    "following": "Sıradaki: {{title}}",
+    "challenge": "Alıştırma",
+    "goal": "Hedef",
+    "missing": "Henüz yok",
+    "challengeFinished": "Alıştırma bitti",
+    "challengeFinishedText": "Tebrikler, \"{{title}}\" alıştırmasını tamamladın.",
+    "all": "Bütün dersler",
+    "listText": "Kendi sahnende yaparak öğrenirsin. Her ders birkaç dakika sürer.",
+    "minutes_one": "Yaklaşık {{count}} dakika",
+    "minutes_other": "Yaklaşık {{count}} dakika",
+    "done": "Tamamlandı",
+    "start": "Başla",
+    "resume": "{{step}}. adımdan devam et",
+    "again": "Yeniden yap",
+    "fromStart": "Baştan başla"
+  },
+  "roundMenu": {
+    "stroke": "Bir işin yönünü öğrendiysen: sağ tuşu basılı tut, o yöne çek, bırak."
+  },
+  "recorder": {
+    "on": "Kaydediliyor",
+    "off": "Kayıt bitti",
+    "empty": "Şimdi dersin sonundaki modeli yap. Her işin burada bir adım olur; geri aldıkların silinir.",
+    "prepared": "Bu sahne yeni bir belge değil. Ders de böyle başlayacaksa şimdi start.polyfinch adıyla kaydet; değilse [Ctrl] + [N] ile yeni bir belge aç.",
+    "tooMany": "{{count}} adım çok uzun: bir ders en çok {{most}} adım olur. Taslakta birleştir ya da sil.",
+    "problems_one": "Taslakta elle düzeltilecek {{count}} yer var; ders denetimi (npm run check) hangisi olduğunu yazar.",
+    "problems_other": "Taslakta elle düzeltilecek {{count}} yer var; ders denetimi (npm run check) hangileri olduğunu yazar.",
+    "save": "Taslağı Kaydet",
+    "copy": "Kopyala",
+    "copied": "Kopyalandı",
+    "copyFailed": "Kopyalanamadı",
+    "stop": "Kaydı Bitir",
+    "again": "Baştan Kaydet",
+    "close": "Kaydı kapat, taslağı at",
+    "fileKind": "Ders taslağı"
+  },
+  "hint": {
+    "label": "Şu an kullanabileceğin tuşlar",
+    "tool": {
+      "select": "[Sol tuş] ya da boş yerden sürükle",
+      "move": "nesneyi ya da bir oku sürükle",
+      "rotate": "bir halkayı sürükle",
+      "resize": "küplerden birini sürükle",
+      "lassoSelect": "çevresine bir çizgi çiz, [Shift] ekler",
+      "brushSelect": "üstünden sürükle, [Shift] ekler",
+      "measure": "bir noktadan ötekine sürükle",
+      "extrude": "bir yüzü tut ve dışarı çek",
+      "inset": "bir yüzü tut, ortasına doğru sürükle",
+      "bevel": "bir kenarı ya da yüzü tut ve çek",
+      "cutLoop": "modelin üstünde gez, çizgiyi gör, tıkla",
+      "knife": "kesimin başlayacağı yere, en iyisi bir kenara tıkla",
+      "slide": "bir kenarı ya da noktayı tut ve kaydır",
+      "weld": "bir noktayı tut, ötekinin üstünde bırak",
+      "rip": "bir kenarı ya da noktayı tut ve çek",
+      "bisect": "modelin bir yanından öbür yanına çizgi çiz"
+    },
+    "knife": {
+      "next": "[Sol tuş] sonraki nokta",
+      "cut": "[Enter] ya da çift tık: kes",
+      "close": "İlk noktaya tıkla: kapat ve kes",
+      "closes": "[Sol tuş] çizgiyi kapat ve kes",
+      "back": "[Esc] son noktayı geri al",
+      "held": "Kesene kadar görünüm sabit"
+    },
+    "drag": {
+      "cancel": "[Esc] vazgeç",
+      "fine": "[Shift] yavaş ve ince",
+      "snap": "[Ctrl] adım adım",
+      "free": "[Ctrl] yapışmadan",
+      "straight": "[Ctrl] tam yatay, dik ya da 15° adımlarla",
+      "dock": "[Ctrl] yapıştır",
+      "axis": "[X] [Y] [Z] tek yöne kilitle",
+      "reach": "[Tekerlek] etki alanı",
+      "number": "Sayı yaz: tam ölçü",
+      "length": "Ölçü yaz, örneğin 30 cm",
+      "cuts": "Sayı yaz: kaç kesim",
+      "percent": "Sayı yaz: yüzde"
+    },
+    "mouse": {
+      "orbit": "[Orta tuş] ya da [Alt] + [Sol tuş] ile sürükle",
+      "pan": "[Shift] + [Orta tuş] ile sürükle",
+      "zoom": "[Tekerlek]",
+      "zoomWithBrush": "[Ctrl] + [Tekerlek]"
+    },
+    "touchpad": {
+      "orbit": "[İki parmak] ile sürükle",
+      "pan": "[Shift] + [İki parmak] ile sürükle",
+      "zoom": "[İki parmak] ile kıstır"
+    },
+    "editTool": {
+      "select": "[Sol tuş] ya da kutu çiz, [Shift] ekler",
+      "move": "bir parçayı ya da bir oku sürükle",
+      "bisect": "seçili yüzleri keser; hepsi için boşa tıkla"
+    },
+    "onlySelectedFaces": "yalnız seçili yüzler"
+  },
+  "error": {
+    "gpu": {
+      "title": "3D görünüm bu bilgisayarda açılamadı",
+      "body": "Polyfinch modeli çizmek için ekran kartını kullanır. Ekran kartın ya da sürücüsü gereken özelliği (WebGL 2) şu an sunmuyor.",
+      "step1": "Windows Update'i aç, bekleyen güncellemeleri ve ekran kartı sürücüsünü kur.",
+      "step2": "Bilgisayarı yeniden başlat ve Polyfinch'i tekrar aç.",
+      "step3": "Uzaktan bağlanıyorsan (Uzak Masaüstü) programı bilgisayarın başında aç."
+    },
+    "start": {
+      "title": "Polyfinch başlatılamadı",
+      "step1": "Aşağıdaki düğmeye bas, program yeniden denesin.",
+      "step2": "Olmazsa Polyfinch'i kapatıp tekrar aç.",
+      "step3": "Yine olmazsa programı yeniden kur; dosyaları eksik ya da bozuk olabilir."
+    },
+    "crash": {
+      "title": "Beklenmeyen bir sorun oldu",
+      "step1": "Aşağıdaki düğmeye bas, program baştan açılsın.",
+      "step2": "Aynı şeyi yapınca yine oluyorsa teknik ayrıntıyı kopyalayıp sakla; sorunu bildirirken işe yarar."
+    },
+    "unexpected": {
+      "title": "Ekran çizilirken bir sorun oldu",
+      "body": "Programın bu penceresi devam edemiyor. Bu senin hatan değil.",
+      "step1": "Aşağıdaki düğmeye bas, program baştan açılsın.",
+      "step2": "Aynı şeyi yapınca yine oluyorsa teknik ayrıntıyı kopyalayıp sakla; sorunu bildirirken işe yarar."
+    },
+    "whatToDo": "Ne yapabilirsin?",
+    "retry": "Yeniden başlat",
+    "details": "Teknik ayrıntı",
+    "core": {
+      "loadFailed": "Modelleri hesaplayan bölüm açılmadı. Bilgisayarına bir zarar gelmedi; aşağıdaki adımları sırayla dene.",
+      "crashed": "Modelleri hesaplayan bölüm durdu ve bu pencerede devam edemiyor. Bu senin hatan değil; programı yeniden başlat."
+    },
+    "mesh": {
+      "invalid": "Bu işlemden bozuk bir model çıkacaktı, bu yüzden yapılmadı. Değerleri değiştirip yeniden dene."
+    },
+    "shape": {
+      "sizeOutOfRange": "Bu ölçü kullanılamıyor. {{min, length}} ile {{max, length}} arasında bir değer gir.",
+      "segmentsOutOfRange": "{{segments}} bölüm kullanılamıyor. {{min}} ile {{max}} arasında bir sayı gir."
+    },
+    "document": {
+      "objectNotFound": "Bu nesne artık sahnede yok (numarası {{id}}). Sahne Listesi'nden başka bir nesne seç.",
+      "corrupt": "Sahnedeki bir modelin bilgisi eksik (numarası {{id}}). Programı yeniden başlat.",
+      "groupNotFound": "Bu grup artık yok (numarası {{id}}). Sahne Listesi'nden başka bir grup seç."
+    },
+    "object": {
+      "outOfRange": "Nesne çok uzağa gidecek, çok büyüyecek ya da çok küçülecekti; bu yüzden değişmedi. Daha yakın bir değer dene.",
+      "nameTooLong": "Bu ad çok uzun. En çok {{max}} harf kullan.",
+      "followsItself": "Bir nesne kendini ya da kendisini izleyen bir nesneyi izleyemez. Başka bir nesne seç.",
+      "notAttached": "Seçtiğin nesneler zaten hiçbir nesneye bağlı değil."
+    },
+    "selection": {
+      "empty": "Hiç nesne seçili değil. Önce bir nesne seç, sonra yeniden dene.",
+      "tooFew": "Bunun için en az {{needed}} nesne seçmelisin. Shift ile tıklayarak seçime ekle.",
+      "notOne": "Düzenlemek için tek bir nesne seç, sonra yeniden dene."
+    },
+    "session": {
+      "busy": "Şu an bir şey sürüklüyorsun. Önce onu bitir ya da Esc ile vazgeç.",
+      "notAdjustable": "Son işlem artık ayarlanamıyor, çünkü ondan sonra başka bir şey yapıldı.",
+      "nothingToRepeat": "Burada bir daha yapılacak bir işlem yok. Önce bir şeyi taşı ya da döndür."
+    },
+    "command": {
+      "invalid": "Program bu işlemi tanımadı ve yapmadı. Modelin olduğu gibi duruyor."
+    },
+    "file": {
+      "notPolyfinch": "Bu bir Polyfinch dosyası değil. Adı .polyfinch ile biten bir dosya seç.",
+      "tooNew": "Bu dosya Polyfinch'in daha yeni bir sürümüyle kaydedilmiş. Programı güncelle, sonra dosyayı yeniden aç.",
+      "tooLarge": "Bu sahne tek bir dosya için çok büyük. Gerekmeyen nesneleri sil ya da daha az bölümlü şekiller kullan.",
+      "unknownContent": "Bu dosyada programın tanımadığı bir nesne türü var, bu yüzden açılmadı. Programı güncelleyip yeniden dene.",
+      "damaged": "Bu dosya bozuk ya da yarım kalmış, bu yüzden açılmadı. Varsa yanındaki .bak ile biten yedek dosyayı aç."
+    },
+    "journal": {
+      "unreadable": "Kaydedilmemiş son işlemlerin kaydı okunamadı. Son kaydettiğin dosyayı açarak devam et.",
+      "tooNew": "Kaydedilmemiş son işlemler programın daha yeni bir sürümüyle yapılmış. Programı güncelle, sonra yeniden dene.",
+      "wrongDocument": "Kaydedilmemiş son işlemler bu dosyaya ait değil ya da dosya sonradan değişmiş. Bu yüzden dosyaya dokunulmadı; onu olduğu gibi aç."
+    },
+    "disk": {
+      "notFound": "Dosya bulunamadı. Taşınmış, adı değişmiş ya da silinmiş olabilir.",
+      "folderMissing": "Dosyanın klasörü artık yok. Farklı Kaydet ile başka bir yer seç.",
+      "unreachable": "Dosyanın bulunduğu sürücüye ulaşılamıyor. Bağlı olduğundan emin olup yeniden dene.",
+      "noPermission": "Buraya yazmaya ya da buradan okumaya izin yok. Belgeler klasörü gibi başka bir yer seç.",
+      "inUse": "Dosyayı başka bir program kullanıyor. Onu kapatıp yeniden dene.",
+      "diskFull": "Diskte yer kalmadı. Yer aç ya da Farklı Kaydet ile başka bir diske kaydet.",
+      "pathTooLong": "Dosyanın yolu çok uzun. Daha kısa bir ad ya da daha yakın bir klasör seç.",
+      "tooLarge": "Bu dosya açılamayacak kadar büyük.",
+      "notAFile": "Bu bir dosya değil. Klasör yerine içindeki dosyayı seç.",
+      "notAllowed": "Bu dosyaya şu an erişilemiyor. Dosya menüsündeki Aç ile yeniden seç.",
+      "dialogOpen": "Dosya seçme penceresi zaten açık. Önce onu tamamla.",
+      "failed": "Dosya işlemi tamamlanamadı. Yeniden dene; olmazsa Farklı Kaydet ile başka bir yer seç."
+    },
+    "import": {
+      "fileTooLarge": "Bu dosya çok büyük. En çok {{max}} MB olabilir. Modeli yapan programda sadeleştirip yeniden dene.",
+      "wrongFormat": "Dosyanın içi uzantısıyla uyuşmuyor. Dosyanın adı değiştirilmiş olabilir; özgün dosyayı seç.",
+      "unsupportedVersion": "Bu dosya biçimin {{version}} numaralı sürümüyle yazılmış; Polyfinch onu okuyamıyor. Modeli glTF 2.0 olarak yeniden dışa aktar.",
+      "incomplete": "Dosyanın sonu eksik. Dosyayı yeniden indir ya da kopyala, sonra tekrar dene.",
+      "badLine": "Dosya bozuk: {{line}}. satır okunamadı. Modeli yapan programdan yeniden dışa aktar.",
+      "damaged": "Dosya bozuk; içindeki bilgiler birbirini tutmuyor. Modeli yapan programdan yeniden dışa aktar.",
+      "compressed": "Bu dosyadaki model sıkıştırılmış ve Polyfinch onu açamıyor. Modeli sıkıştırma (Draco, meshopt) kapalıyken yeniden dışa aktar.",
+      "externalFile": "Modelin kendisi başka bir dosyada duruyor. Modeli tek dosya olarak (.glb) dışa aktarıp onu seç.",
+      "empty": "Bu dosyada gösterilecek bir model yok. Başka bir dosya seç.",
+      "tooDetailed": "Bu model çok ayrıntılı. En çok {{max}} üçgen alınabilir. Modeli yapan programda sadeleştirip yeniden dene.",
+      "tooManyObjects": "Bu dosyada çok fazla nesne var. En çok {{max}} nesne alınabilir. Modeli yapan programda nesneleri birleştirip yeniden dene.",
+      "sizeOutOfRange": "Bu modelin ölçüsü kullanılamıyor: {{min, length}} ile {{max, length}} arasında olmalı. Başka bir birim seçip yeniden dene."
+    },
+    "format": {
+      "unknown": "Polyfinch bu dosya türüyle bunu yapamıyor. Model için glTF, OBJ ya da STL, resim için PNG ya da JPEG dene."
+    },
+    "export": {
+      "empty": "Dışa aktarılacak bir şey yok. Sahneye bir nesne ekle ya da gizli olanları göster.",
+      "tooLarge": "Dosya bu tür için çok büyük olacaktı. Daha az nesne seçip yeniden dene."
+    },
+    "group": {
+      "already": "Bu nesneler zaten bir grup.",
+      "none": "Seçtiğin nesneler bir grupta değil."
+    },
+    "edit": {
+      "notEditing": "Şu an hiçbir nesneyi düzenlemiyorsun. Bir nesne seç ve Düzenle moduna geç.",
+      "hiddenObject": "Gizli bir nesne düzenlenemez. Önce onu göster.",
+      "noSuchElement": "Bu parça artık yok. Yeniden seçip dene.",
+      "nothingSelected": "Hiçbir parça seçili değil. Önce bir nokta, kenar ya da yüz seç.",
+      "needsEdges": "Bu araç için en az bir kenar seç. Noktalarla çalışırken kenarın iki ucunu da seç.",
+      "needsFaces": "Bu araç için en az bir yüz seç.",
+      "tooFewPoints": "Bunun için en az {{needed}} nokta seçmelisin. Shift ile tıklayarak seçime ekle.",
+      "nothingChanges": "Bu işlem burada hiçbir şeyi değiştirmiyor; zaten istediğin gibi.",
+      "alreadyRound": "Seçili noktalar ortaya zaten eşit uzaklıkta. Yuvarlaklaşması için önce Böl ile daha çok nokta ekle.",
+      "nothingLeft": "Bu işlemden sonra nesneden geriye bir şey kalmazdı. Nesneyi kaldırmak için Nesne moduna geçip sil.",
+      "noRim": "Seçili yüzler her yandan kapalı, çerçeve konacak bir kenarı yok. Daha az yüz seç.",
+      "cannotDissolve": "Seçtiğinin yerini tek bir yüz alamıyor. Başka bir parça seç ya da Sil'i kullan.",
+      "cannotFill": "Bunların arasına yüz konamıyor. Bir deliğin çevresindeki kenarları ya da en az üç nokta seç.",
+      "needsEvenLine": "Izgara için delik en az dört kenarlı olmalı ve kenar sayısı çift olmalı.",
+      "cannotBridge": "Köprü için iki ayrı yüz ya da iki ayrı kenar çizgisi seç; aralarında yeni yüzlere yer olmalı.",
+      "noHoles": "Kapatılacak delik yok.",
+      "angleOutOfRange": "Eğim 0 ile 90 derece arasında olmalı.",
+      "bendOutOfRange": "Açı 0 ile 180 derece arasında olmalı.",
+      "needsSmooth": "Bu kenarların yanındaki yüzler köşeli görünüyor, kenarlar zaten belirgin. Önce Pürüzsüz'e bas.",
+      "cutsOutOfRange": "Kesim sayısı 1 ile {{max}} arasında olmalı.",
+      "tooManyFaces": "Bu işlem çok fazla yüz üretecekti. Daha az yüz seç ya da kesim sayısını azalt.",
+      "notDivided": "Seçili yüzler düzgün bölünmüş değil; kaldırılacak ara çizgi yok. Böl ile bölünmüş ya da sıra sıra dört kenarlı yüzler seç.",
+      "noLoop": "Devam eden bir çizgi bulunamadı. Bir kenar ya da yan yana iki yüz seçip dene.",
+      "noQuads": "Halka Kesim dört kenarlı yüzlerin arasından geçer; burada öyle bir yüz yok.",
+      "slideOutOfRange": "Çizgi en çok komşu çizgiye kadar kayabilir: %100.",
+      "cannotSlide": "Kaydırmak için dallanmayan bir kenar çizgisi seç: tek bir kenar ya da bir halka. Tek bir nokta da kayar.",
+      "cannotSpin": "Seçtiğin parça bu eksenin çevresinde yalnızca kendi içinde dönerdi. Eksenin yanında duran bir çizgi ya da yüz seç.",
+      "acrossAxis": "Çizgi eksenin iki yanında da duruyor; tam turda iki yan üst üste gelirdi. Bir yanını sil, sonra yeniden dene.",
+      "turnOutOfRange": "Yükseliş 0 iken en çok bir tam tur (360°) dönebilir. Daha fazlası için önce yükselişi gir; o zaman en çok {{max}} tur olur.",
+      "sameAxis": "İki yön aynı olamaz. Birini değiştirip yeniden dene.",
+      "leanOutOfRange": "Yatırma açısı -{{max}} ile {{max}} derece arasında olmalı.",
+      "notSymmetric": "Bu nesnenin iki yanı birbirine benzemiyor. Önce Simetrik Yap ile iki yanı aynı yap, sonra Ayna'yı aç.",
+      "negativeFactor": "Kat sıfırdan küçük olamaz.",
+      "cannotBevel": "Burada yumuşatılacak yer yok. İki yüzün birleştiği bir kenar seç; açık kenarlar yumuşamaz.",
+      "segmentsOutOfRange": "Basamak sayısı 1 ile {{max}} arasında olmalı.",
+      "noDirection": "Bunun için bir yön gerekiyor.",
+      "cutMissed": "Çizgi kesilecek bir yere değmedi. Modelin bir yanından öbür yanına çiz; seçili yüz varsa yalnız o kesilir.",
+      "knifeUnclear": "Bıçağın yolu burada tek anlama gelmiyor. Arada bir noktaya daha tıkla.",
+      "knifeCrosses": "Kesim çizgisi aynı yüzün içinde kendini kesiyor. Çizgiyi başka yerden geçir.",
+      "knifeReturns": "Çizgi, kenarda başladığı noktaya geri dönüyor. Kenarın başka bir yerinde bitir ya da bütün çizgiyi yüzün içinde çiz.",
+      "knifeRingOnMirror": "Ayna açıkken iki yana yayılan bir yüzün içine pencere açılamaz. Önce bu yüzü tam ortasından kes ya da Ayna'yı kapat.",
+      "knifeCutsNothing": "Bu çizgi hiçbir yüzü kesmiyor. Bir kenardan başka bir kenara çiz ya da ilk noktaya tıklayıp çizgiyi kapat.",
+      "valueOutOfRange": "Bu sayı {{min}} ile {{max}} arasında olmalı.",
+      "nothingFound": "Bu nesnede böyle bir parça yok.",
+      "needsTwo": "Bunun için tam iki parça seç; ikincisini Shift ile tıkla.",
+      "notConnected": "Seçtiğin iki parça birbirine bağlı değil.",
+      "cannotSplit": "Seçtiğin yer burada ayrılamaz: çevresinde ondan ayrılacak bir yüz yok.",
+      "cannotRip": "Yüzey burada yırtılamaz. Yüzlerin arasındaki bir kenarı ya da çevresinde en az iki yüz olan bir noktayı seç.",
+      "notWithMirror": "Ayna açıkken bu yapılamaz: iki yan aynı kalmazdı. Aynayı kapatıp yeniden dene."
+    },
+    "image": {
+      "notAnImage": "Bu dosya açılamadı. PNG ya da JPEG biçiminde bir resim seç.",
+      "wrongSize": "Resmin boyu beklenenden farklı: {{width}} × {{height}} piksel.",
+      "tooLarge": "Bu resim çok büyük. En çok {{megabytes}} MB ve bir kenarı en çok {{side}} piksel olabilir.",
+      "unreadable": "Bu resim okunamadı; dosyası bozuk olabilir. Yerinde çarpı işaretli bir kart duruyor: onu sil ve resmi yeniden ekle.",
+      "opacityOutOfRange": "Görünürlük %0 ile %100 arasında olmalı.",
+      "none": "Bunun için bir referans resim seç.",
+      "noGeometry": "Referans resmin noktası, kenarı ya da yüzü yoktur; bu işlem ona yapılamaz."
+    }
+  },
+  "dialog": {
+    "close": "Kapat"
+  },
+  "commandSearch": {
+    "lessonKey": "[Shift] + [Enter] bu aracı öğreten dersi açar: {{title}}",
+    "placeholder": "Ne yapmak istiyorsun?",
+    "nothing": "Böyle bir araç ya da ders yok. Daha kısa ya da başka bir sözcük dene."
+  },
+  "settings": {
+    "updates": {
+      "label": "Yeni sürümler",
+      "description": "Arka planda indirilir, programı kapatınca kurulur. Açık işine dokunulmaz.",
+      "on": "Kendiliğinden gelsin",
+      "off": "Ben bakarım"
+    },
+    "description": "Her değişiklik hemen uygulanır ve kendiliğinden kaydedilir.",
+    "theme": "Renkler",
+    "unit": {
+      "label": "Ölçü birimi",
+      "choose": "Kendiliğinden",
+      "auto": "Büyük şeyler metre, küçükler santimetre ya da milimetre ile gösterilir.",
+      "fixed": "Bütün ölçüler bu birimle gösterilir. Yazarken yine başka birim kullanabilirsin: 30 cm."
+    }
+  },
+  "shortcuts": {
+    "howTo": "Değiştirmek için bir tuşa tıkla, sonra klavyede yenisine bas.",
+    "press": "Tuşa bas…",
+    "change": "{{name}}, şu an {{keys}}. Değiştir",
+    "taken": "Bu tuş dolu: {{name}}. Başka bir tuş dene.",
+    "notPossible": "Bu tuş kullanılamıyor. Bir harf, rakam ya da F tuşu dene.",
+    "reset": "Hepsini ilk haline getir"
+  },
+  "about": {
+    "title": "Polyfinch hakkında",
+    "version": "Sürüm {{version}}",
+    "what": "Yeni başlayanlar için 3D modelleme programı. Yaparak öğretir: ilk akşamında kendi modelini kur, sonra oyun motoruna ya da 3D yazıcıya gönder.",
+    "private": "İnternetsiz ve hesapsız çalışır; senin hakkında veri toplamaz. İnternete yalnızca yeni sürüm var mı diye bakmak için çıkar.",
+    "licences": "Açık kaynak lisansları"
+  },
+  "update": {
+    "ready": "{{version}} sürümü hazır. Programı kapatınca kurulacak.",
+    "upToDate": "En yeni sürümü kullanıyorsun.",
+    "searching": "Yeni sürüm aranıyor…",
+    "offline": "Sunucuya ulaşılamadı. İnternet bağlantını denetleyip yeniden dene.",
+    "failed": "Yeni sürüm alınamadı. Birazdan yeniden dene.",
+    "notInstalled": "Bu kopya kurulum dosyasıyla kurulmamış, kendini yenileyemez.",
+    "search": "Yeni sürüm var mı?",
+    "restart": "Kur ve yeniden başlat"
+  },
+  "licences": {
+    "title": "Açık kaynak lisansları",
+    "description": "Polyfinch bu açık kaynak yazılımların üstüne kurulu. Lisansını okumak için birine tıkla.",
+    "search": "Ada ya da lisansa göre süz",
+    "nothingFound": "Bu süzgece uyan yazılım yok.",
+    "kind": {
+      "font": "Yazı tipi",
+      "interface": "Arayüz ve 3D görünüm",
+      "program": "Çekirdek ve masaüstü programı"
+    },
+    "source": "Kaynak kodu: {{address}}",
+    "standard": "Bu yazılım kendi lisans dosyasını taşımıyor; aşağıdaki, bildirdiği lisansın genel metnidir.",
+    "failed": "Lisans listesi açılamadı. Pencereyi kapatıp yeniden dene.",
+    "back": "Geri"
+  },
+  "report": {
+    "title": "Hata raporu",
+    "description": "Dosyaya aşağıdaki yazı girer. Hiçbir yere gönderilmez; kime vereceğine sen karar verirsin.",
+    "leftOut": "Modelin, dosya adların, klasörlerin ve bilgisayardaki adın yazılmaz. Göz at: içinde paylaşmak istemediğin bir şey görürsen kaydetme.",
+    "collecting": "Bilgiler toplanıyor…",
+    "contents": "Raporun içindekiler",
+    "save": "Dosyaya kaydet…",
+    "saved": "Kaydedildi: {{name}}",
+    "fileKind": "Metin dosyası",
+    "fileName": "polyfinch-hata-raporu-{{date}}",
+    "unknown": "bilinmiyor",
+    "none": "yok",
+    "part": {
+      "program": "Program",
+      "computer": "Bilgisayar",
+      "settings": "Ayarlar",
+      "commands": "Son komutlar (eskiden yeniye)",
+      "log": "Günlüğün son satırları"
+    },
+    "field": {
+      "time": "Hazırlandığı an",
+      "version": "Sürüm",
+      "runsAs": "Çalıştığı yer",
+      "desktop": "masaüstü programı",
+      "browser": "tarayıcı",
+      "problem": "Sorun",
+      "system": "Sistem",
+      "webView": "Web görünümü",
+      "processors": "İşlemci çekirdeği",
+      "memory": "Bellek (GB, yaklaşık)",
+      "screen": "Ekran",
+      "graphics": "Ekran kartı"
+    }
+  },
+  "align": {
+    "title": "Hizala",
+    "distribute": "Aralarını eşitle",
+    "distributeDescription": "En dıştaki ikisi yerinde kalır. En az üç nesne gerekir.",
+    "x": {
+      "name": "Genişlikte",
+      "min": "Sola hizala",
+      "center": "Yatayda ortala",
+      "max": "Sağa hizala"
+    },
+    "y": {
+      "name": "Derinlikte",
+      "min": "Öne hizala",
+      "center": "Derinlikte ortala",
+      "max": "Arkaya hizala"
+    },
+    "z": {
+      "name": "Yükseklikte",
+      "min": "Alta hizala",
+      "center": "Yükseklikte ortala",
+      "max": "Üste hizala"
+    }
+  },
+  "project": {
+    "untitled": "Adsız",
+    "unsaved": "kaydedilmedi",
+    "fileKind": "Polyfinch modeli",
+    "backupKind": "Yedek dosya",
+    "recent": {
+      "name": "Son Dosyalar",
+      "missing": "Bu yerde artık yok"
+    },
+    "ask": {
+      "title": "\"{{name}}\" kaydedilmedi",
+      "text": "Son değişikliklerin dosyada değil. Kaydetmezsen kaybolurlar.",
+      "save": "Kaydet",
+      "discard": "Kaydetmeden devam et",
+      "cancel": "Vazgeç"
+    }
+  },
+  "recovery": {
+    "title": "Kaydedilmemiş çalışman duruyor",
+    "description": "Program son seferinde beklenmedik biçimde kapandı. Kaldığın yerden devam edebilirsin.",
+    "later": "Şimdi karar vermezsen bir sonraki açılışta yeniden sorulur.",
+    "recover": "Geri getir",
+    "remove": "Sil",
+    "reallyRemove": "Kalıcı olarak sil"
+  },
+  "warning": {
+    "import": {
+      "brokenFaces": "Bozuk yüzler dışarıda kaldı: {{count}}. Modelde küçük delikler görebilirsin.",
+      "splitFaces": "Üçgenlere bölünen karışık yüzler: {{count}}. Görünüşleri değişmedi.",
+      "looseParts": "Yüzü olmayan çizgi ve noktalar alınmadı: {{count}}.",
+      "curves": "Eğri yüzeyler alınmadı: {{count}}. Modeli yapan programda onları mesh (yüzlü model) yapıp yeniden dışa aktar.",
+      "emptyObjects": "İçinde görünecek bir şey olmayan nesneler alınmadı: {{count}}.",
+      "materials": "Renkler ve malzemeler alınmadı: {{count}}. Model düz renkte görünür.",
+      "textures": "Resim kaplamaları alınmadı: {{count}}.",
+      "skins": "İskeletler alınmadı: {{count}}. Model duruşu değişmiş görünebilir.",
+      "animations": "Hareketler (animasyon) alınmadı: {{count}}.",
+      "shapeKeys": "Şekil değişimleri (yüz ifadesi gibi) alınmadı: {{count}}. Model ilk haliyle geldi.",
+      "unknownExtensions": "Dosyada Polyfinch'in tanımadığı ek özellikler var: {{count}}. Bir şey eksikse modeli STL ya da OBJ olarak kaydedip dene."
+    }
+  },
+  "transfer": {
+    "size": "Modelin {{width, length}} genişliğinde, {{depth, length}} derinliğinde ve {{height, length}} yüksekliğinde.",
+    "unit": {
+      "millimetre": "mm",
+      "centimetre": "cm",
+      "metre": "m",
+      "inch": "inç"
+    }
+  },
+  "picture": {
+    "fileKind": "PNG ya da JPEG resim",
+    "look": "Resmin görünüşü",
+    "proportions": "Birini yazınca öteki de değişir; resmin oranı bozulmaz.",
+    "depth": {
+      "label": "Nerede çizilsin?",
+      "behind": "Arkada",
+      "scene": "Sahnede",
+      "front": "Önde"
+    },
+    "mirrored": "Aynadaki gibi (sol ile sağ yer değiştirir)",
+    "locked": "Kilitli",
+    "lockedNote": "Kilitli resim 3D görünümde tıklanınca seçilmez, grubuna tıklayınca da. Onu Sahne Listesi'nden seçebilirsin.",
+    "isLocked": "Kilitli resim"
+  },
+  "import": {
+    "fileKind": "3D modeller",
+    "title": "\"{{name}}\" eklendi",
+    "keep": "Tamam",
+    "undo": "Vazgeç, geri al",
+    "drop": "Bırak, sahneye gelsin",
+    "unit": {
+      "label": "Dosyadaki birim",
+      "note": "Bu tür dosyalar birimini söylemez. Ölçü yanlış görünüyorsa başka birim seç."
+    },
+    "up": {
+      "label": "Model yan mı yatıyor?",
+      "keep": "Hayır",
+      "turn": "Evet, dik çevir"
+    }
+  },
+  "export": {
+    "description": "Modelin değişmez; ayrı bir dosya yazılır.",
+    "formats": "Dosya türü",
+    "write": "Dosyayı yaz",
+    "format": {
+      "gltf": {
+        "name": "glTF (.glb)",
+        "use": "Oyun motorları, web sayfaları ve Blender için. En iyi genel seçim."
+      },
+      "obj": {
+        "name": "OBJ (.obj)",
+        "use": "Eski ya da glTF tanımayan 3D programları için."
+      },
+      "stl": {
+        "name": "STL (.stl)",
+        "use": "3D yazıcı için. Adlar ve ayrı nesneler korunmaz."
+      }
+    },
+    "scope": {
+      "label": "Neler yazılsın?",
+      "all": "Görünen her şey",
+      "selected": "Yalnız seçili ({{count}})"
+    },
+    "unit": {
+      "label": "Dosyadaki birim",
+      "note": "3D yazıcı programları mm bekler. Modelin gerçek ölçüsü değişmez."
+    },
+    "up": "Yukarı bakan eksen",
+    "withoutPictures": "Referans resimler dosyaya yazılmaz.",
+    "onlyPictures": "Burada yalnızca referans resim var, o da dosyaya yazılmaz. Yazılacak bir nesne ekle ya da seç."
+  },
+  "choice": {
+    "around": {
+      "pivot": "Sabit bir nokta",
+      "middle": "Orta",
+      "origins": "Kendi merkezleri"
+    },
+    "axes": {
+      "world": "Dünya",
+      "own": "Kendi eksenleri",
+      "one": "İlk nesneninki"
+    },
+    "position": {
+      "no": "Kalsın",
+      "yes": "Sabitle"
+    },
+    "rotation": {
+      "no": "Kalsın",
+      "yes": "Sabitle"
+    },
+    "scale": {
+      "no": "Kalsın",
+      "yes": "Sabitle"
+    },
+    "way": {
+      "together": "Birlikte",
+      "evenThickness": "Eşit kalınlıkta",
+      "each": "Her biri ayrı"
+    },
+    "each": {
+      "no": "Hayır",
+      "yes": "Evet"
+    },
+    "grid": {
+      "no": "Hayır",
+      "yes": "Evet"
+    },
+    "connected": {
+      "no": "Hayır",
+      "yes": "Evet"
+    },
+    "which": {
+      "openEdges": "Açık kenarlar",
+      "crowdedEdges": "Fazla yüzlü kenarlar",
+      "interiorFaces": "İç yüzler",
+      "loose": "Başıboş parçalar",
+      "manySided": "Çok köşeli yüzler",
+      "triangles": "Üçgenler",
+      "sharpEdges": "Keskin kenarlar"
+    },
+    "by": {
+      "size": "Boy",
+      "direction": "Yön",
+      "count": "Kenar sayısı"
+    },
+    "rim": {
+      "no": "Hayır",
+      "yes": "Evet"
+    },
+    "triangles": {
+      "corners": "Köşeden köşeye",
+      "center": "Ortadan"
+    },
+    "falloff": {
+      "smooth": "Yumuşak",
+      "round": "Yuvarlak",
+      "linear": "Düz",
+      "sharp": "Sivri"
+    },
+    "at": {
+      "center": "Hepsi ortada",
+      "eachPiece": "Parça parça"
+    },
+    "part": {
+      "front": "Bir yan",
+      "back": "Öbür yan",
+      "both": "İki yan da"
+    },
+    "close": {
+      "no": "Hayır",
+      "yes": "Evet"
+    },
+    "sides": {
+      "x": "Sağ ve sol",
+      "y": "Ön ve arka",
+      "z": "Üst ve alt"
+    },
+    "axis": {
+      "x": "Sağa sola (X)",
+      "y": "Öne arkaya (Y)",
+      "z": "Yukarı aşağı (Z)"
+    },
+    "along": {
+      "x": "Sağa sola (X)",
+      "y": "Öne arkaya (Y)",
+      "z": "Yukarı aşağı (Z)"
+    },
+    "up": {
+      "x": "Sağa sola (X)",
+      "y": "Öne arkaya (Y)",
+      "z": "Yukarı aşağı (Z)"
+    },
+    "side": {
+      "right": "Sağ",
+      "left": "Sol",
+      "back": "Arka",
+      "front": "Ön",
+      "top": "Üst",
+      "bottom": "Alt"
+    }
+  },
+  "editing": {
+    "selected": {
+      "points_one": "{{count}} nokta seçili",
+      "points_other": "{{count}} nokta seçili",
+      "edges_one": "{{count}} kenar seçili",
+      "edges_other": "{{count}} kenar seçili",
+      "faces_one": "{{count}} yüz seçili",
+      "faces_other": "{{count}} yüz seçili"
+    },
+    "none": {
+      "points": "Seçmek için bir noktaya tıkla.",
+      "edges": "Seçmek için bir kenara tıkla.",
+      "faces": "Seçmek için bir yüze tıkla."
+    },
+    "size": "Ölçü",
+    "selecting": "Seçim",
+    "cleanup": "Temizlik",
+    "form": "Biçim ve Üçgenler",
+    "openEdges_one": "{{count}} açık kenar.",
+    "openEdges_other": "{{count}} açık kenar.",
+    "openEdgesHelp": "Pembe çizgilerde yüzey bitiyor. Delikse Delikleri Kapat'a bas.",
+    "sharpEdges_one": "{{count}} keskin kenar.",
+    "sharpEdges_other": "{{count}} keskin kenar.",
+    "sharpEdgesHelp": "Mor çizgilerde pürüzsüz yüzey kesilir."
+  },
+  "welcome": {
+    "title": "Nereden başlayalım?",
+    "description": "Bir dersle yaparak öğren ya da hemen kendi modeline başla.",
+    "offer": {
+      "first": "Buradan başla",
+      "next": "Sıradaki ders",
+      "resume": "Yarım kalan ders"
+    },
+    "goOn": "Devam et",
+    "own": "Kendi modelin",
+    "new": {
+      "name": "Yeni model",
+      "note": "Bir küple başlarsın."
+    },
+    "open": {
+      "name": "Dosya aç",
+      "note": "Kaydettiğin bir model."
+    },
+    "examples": {
+      "title": "Örnek modeller",
+      "table": "Masa ve sandalyeler",
+      "breakfast": "Kahve ve çörek",
+      "house": "Küçük ev",
+      "rocket": "Roket"
+    },
+    "notAtStart": "Açılışta gösterme",
+    "later": "(Yardım menüsünden açabilirsin.)",
+    "questions": "Başlangıç soruları",
+    "first": {
+      "title": "Polyfinch'e hoş geldin",
+      "description": "Üç kısa soru. Emin değilsen olduğu gibi bırak: hepsi sonra Ayarlar'dan değişir.",
+      "language": "Dil (Language)",
+      "experience": {
+        "label": "Daha önce 3D model yaptın mı?",
+        "none": {
+          "name": "Hiç yapmadım",
+          "note": "Temel araçları görürsün."
+        },
+        "some": {
+          "name": "Başka programda yaptım",
+          "note": "Bütün araçları görürsün."
+        }
+      },
+      "navigation": {
+        "label": "Fare mi, dokunmatik yüzey mi?",
+        "mouse": "Orta tuşla dönersin, tekerlekle yaklaşırsın.",
+        "touchpad": "İki parmakla dönersin, kıstırarak yaklaşırsın."
+      },
+      "skip": "Soruları atla",
+      "go": "Devam"
+    }
+  }
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-append-journal"
+description = "Enables the append_journal command without any pre-configured scope."
+commands.allow = ["append_journal"]
+
+[[permission]]
+identifier = "deny-append-journal"
+description = "Denies the append_journal command without any pre-configured scope."
+commands.deny = ["append_journal"]

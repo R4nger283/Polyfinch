@@ -1,0 +1,234 @@
+import { create } from 'zustand';
+import type { Command, CoreError, ElementKind, SceneId } from '../../session';
+import type { FileErrorCode, RecoveryEntry, UpdateSearch } from '../../platform';
+import type { DragInfo, Shading, Viewport, ViewTool } from '../../viewport';
+import type { FatalProblem } from '../errors/classify';
+import type { ProjectState, UnsavedAnswer } from '../project/project';
+import type { Tip } from '../tips/rules';
+import type { ToolDefinition } from '../tools/registry';
+import type { ImportReview } from '../transfer/ImportDialog';
+import type { RoundMenuState } from '../view/menuDirections';
+import { defaultSettings, type Settings } from './settings';
+
+export type DialogId =
+  | ('commands' | 'settings' | 'shortcuts' | 'recovery' | 'import' | 'export')
+  | ('firstStart' | 'welcome' | 'lessons')
+  | ('about' | 'licences' | 'report');
+/** Small windows below a button; they do not cover the model. */
+export type PopoverId = 'view' | 'soft';
+export type PanelId = 'scene' | 'properties' | 'lastOperation' | 'history';
+
+export type Cleanup = 'closeHoles' | 'mergeNear' | 'dissolveFlat' | 'deleteLoose';
+/** Tools that select by a rule. */
+export type Finder =
+  | ('findOpenEdges' | 'findCrowdedEdges' | 'findInterior' | 'findLoose' | 'findManySided')
+  | ('findTriangles' | 'findSharp' | 'similarSize' | 'similarDirection' | 'similarCount')
+  | 'selectEvery';
+
+/** A short sentence in the bottom strip. Stored as keys so that it follows a language change. */
+export type Notice =
+  | { kind: 'coreError'; error: CoreError }
+  | { kind: 'platformError'; code: FileErrorCode }
+  | { kind: 'saved' | 'imported' | 'pictureAdded' | 'exported'; name: string }
+  /** Something came into the scene, which only whole objects can do. */
+  | { kind: 'editingEnded'; name: string }
+  | { kind: 'copied'; count: number }
+  /** Of the program: downloaded, and installed when the window closes. */
+  | { kind: 'updateReady'; version: string }
+  /** How much a tool that repairs the model has found. */
+  | { kind: 'cleaned'; tool: Cleanup; count: number }
+  /** The same search with more room, if that can help. */
+  | { kind: 'foundNothing'; tool: Finder; wider: readonly Command[] }
+  /** A tool was asked for that only works with whole objects, or only with parts of one. */
+  | { kind: 'wrongMode'; needed: 'object' | 'edit'; tool: ToolDefinition }
+  | {
+      kind:
+        | 'holdAndDrag'
+        | 'settingsNotSaved'
+        | 'nothingToUndo'
+        | 'nothingToRedo'
+        | 'nothingToPaste'
+        | 'nothingByAngle'
+        | 'notANumber'
+        /** With the knife: beside the model, and while a line is being drawn. */
+        | 'knifeMissed'
+        | 'viewHeld'
+        | 'tipIsOff'
+        | 'recoveryNotKept'
+        /** Fixing a transform has given linked copies different shapes. */
+        | 'linksCut'
+        /** Parts can be stretched only along the axes of their object. */
+        | 'onlyObjectAxes';
+    };
+
+export interface UiState {
+  settings: Settings;
+  closedPanels: readonly PanelId[];
+  /** The window in front of the program. */
+  dialog: DialogId | null;
+  popover: PopoverId | null;
+  project: ProjectState;
+  /** Set while the user is being asked about unsaved changes; call it with the answer. */
+  unsavedQuestion: ((answer: UnsavedAnswer) => void) | null;
+  /** Unsaved work of a program that crashed. */
+  recoverable: readonly RecoveryEntry[];
+  /** What the import window is about. */
+  imported: ImportReview | null;
+  /** For actions that do not start in a component. */
+  viewport: Viewport | null;
+  /** What a drag in the 3D view does; null is the plain select tool. */
+  activeTool: ViewTool | null;
+  /** With what the editing mode begins: what was used last. */
+  elementKind: ElementKind;
+  /** Not saved: transparent objects would puzzle whoever opens the program the next day. */
+  shading: Shading;
+  flatView: boolean;
+  /** The menu around the pointer; null while it is closed. */
+  roundMenu: RoundMenuState | null;
+  /** Whose name is being typed in the scene list; an object or a group. */
+  renaming: SceneId | null;
+  /** The field for attaching was asked for; otherwise beginners do not see it. */
+  isAttaching: boolean;
+  /** The id of the tool whose menu is open. */
+  toolMenu: string | null;
+  /** What is being dragged in the 3D view right now. */
+  dragging: DragInfo['kind'] | null;
+  /** What is done is written down as the draft of a lesson; for authors. */
+  isRecording: boolean;
+  notice: Notice | null;
+  /** Advice that nobody asked for; a notice goes before it. */
+  tip: Tip | null;
+  /** What is known about newer versions; null: nobody has looked yet. */
+  update: UpdateSearch | { kind: 'searching' } | null;
+  fatal: FatalProblem | null;
+  changeSettings: (change: Partial<Settings>) => void;
+  togglePanel: (panel: PanelId) => void;
+  showPanel: (panel: PanelId) => void;
+  openDialog: (dialog: DialogId | null) => void;
+  openPopover: (popover: PopoverId | null) => void;
+  setRecoverable: (entries: readonly RecoveryEntry[]) => void;
+  activateTool: (tool: ViewTool | null) => void;
+  rememberKind: (kind: ElementKind) => void;
+  changeView: (change: Partial<Pick<UiState, 'shading' | 'flatView'>>) => void;
+  setDragging: (dragging: DragInfo['kind'] | null) => void;
+  showRoundMenu: (menu: RoundMenuState | null) => void;
+  /** Opens the name for typing; null when that is over. */
+  rename: (id: SceneId | null) => void;
+  startAttaching: () => void;
+  record: (isRecording: boolean) => void;
+  openToolMenu: (tool: string | null) => void;
+  notify: (notice: Notice) => void;
+  /** For when the notice no longer applies, e.g. because the next attempt worked. */
+  clearNotice: () => void;
+  closeTip: () => void;
+  fail: (problem: FatalProblem) => void;
+}
+
+const noticeMs = 6000;
+/** One that offers a wider search has to be read, and its button reached. */
+const offerMs = 20_000;
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Interface state only. The document is never copied here; it is read from the session. */
+export const useUi = create<UiState>()((set) => ({
+  settings: defaultSettings('tr'),
+  // Long, and rarely needed: Undo does the same step by step.
+  closedPanels: ['history'],
+  dialog: null,
+  popover: null,
+  project: { name: '', file: null, modified: false },
+  unsavedQuestion: null,
+  recoverable: [],
+  imported: null,
+  viewport: null,
+  activeTool: 'move',
+  elementKind: 'faces',
+  shading: 'solid',
+  flatView: false,
+  roundMenu: null,
+  renaming: null,
+  isAttaching: false,
+  toolMenu: null,
+  dragging: null,
+  isRecording: false,
+  notice: null,
+  tip: null,
+  update: null,
+  fatal: null,
+  changeSettings: (change) => {
+    set((state) => ({ settings: { ...state.settings, ...change } }));
+  },
+  togglePanel: (panel) => {
+    set(({ closedPanels }) => ({
+      closedPanels: closedPanels.includes(panel)
+        ? closedPanels.filter((id) => id !== panel)
+        : [...closedPanels, panel],
+    }));
+  },
+  showPanel: (panel) => {
+    set(({ closedPanels }) => ({ closedPanels: closedPanels.filter((id) => id !== panel) }));
+  },
+  openDialog: (dialog) => {
+    // The bytes of a large file must not stay in memory for ever.
+    set({ dialog, imported: null });
+  },
+  openPopover: (popover) => {
+    set({ popover });
+  },
+  setRecoverable: (recoverable) => {
+    set({ recoverable });
+  },
+  activateTool: (activeTool) => {
+    set({ activeTool });
+  },
+  rememberKind: (elementKind) => {
+    set({ elementKind });
+  },
+  changeView: (change) => {
+    set(change);
+  },
+  setDragging: (dragging) => {
+    set((state) => (state.dragging === dragging ? state : { dragging }));
+  },
+  showRoundMenu: (roundMenu) => {
+    set({ roundMenu });
+  },
+  rename: (renaming) => {
+    // Typing in a closed panel would be invisible.
+    set(({ closedPanels }) => ({
+      renaming,
+      closedPanels: closedPanels.filter((id) => renaming === null || id !== 'scene'),
+    }));
+  },
+  startAttaching: () => {
+    set({ isAttaching: true });
+  },
+  record: (isRecording) => {
+    set({ isRecording });
+  },
+  openToolMenu: (toolMenu) => {
+    set({ toolMenu });
+  },
+  notify: (notice) => {
+    clearTimeout(noticeTimer);
+    set({ notice });
+    const isOffer = notice.kind === 'foundNothing' && notice.wider.length > 0;
+    noticeTimer = setTimeout(
+      () => {
+        set({ notice: null });
+      },
+      isOffer ? offerMs : noticeMs,
+    );
+  },
+  clearNotice: () => {
+    clearTimeout(noticeTimer);
+    set({ notice: null });
+  },
+  closeTip: () => {
+    set((state) => (state.tip ? { tip: null } : state));
+  },
+  // The first problem is the cause; later ones are usually its echoes.
+  fail: (problem) => {
+    set((state) => ({ fatal: state.fatal ?? problem }));
+  },
+}));

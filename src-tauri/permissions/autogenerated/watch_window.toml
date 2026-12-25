@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-watch-window"
+description = "Enables the watch_window command without any pre-configured scope."
+commands.allow = ["watch_window"]
+
+[[permission]]
+identifier = "deny-watch-window"
+description = "Denies the watch_window command without any pre-configured scope."
+commands.deny = ["watch_window"]

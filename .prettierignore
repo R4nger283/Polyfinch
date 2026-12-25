@@ -1,0 +1,12 @@
+node_modules
+target
+dist
+.vite
+pkg
+*.md
+package-lock.json
+src/session/generated
+src-tauri/gen
+src-tauri/icons
+test-results
+playwright-report

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-choose-file-to-open"
+description = "Enables the choose_file_to_open command without any pre-configured scope."
+commands.allow = ["choose_file_to_open"]
+
+[[permission]]
+identifier = "deny-choose-file-to-open"
+description = "Denies the choose_file_to_open command without any pre-configured scope."
+commands.deny = ["choose_file_to_open"]

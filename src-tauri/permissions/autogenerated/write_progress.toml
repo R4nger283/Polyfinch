@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-write-progress"
+description = "Enables the write_progress command without any pre-configured scope."
+commands.allow = ["write_progress"]
+
+[[permission]]
+identifier = "deny-write-progress"
+description = "Denies the write_progress command without any pre-configured scope."
+commands.deny = ["write_progress"]

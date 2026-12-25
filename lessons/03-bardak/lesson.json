@@ -1,0 +1,253 @@
+{
+  "$schema": "../schema.json",
+  "id": "03-bardak",
+  "version": 1,
+  "kind": "guided",
+  "title": { "tr": "Düzenle modu: bardak", "en": "Edit mode: a cup" },
+  "summary": {
+    "tr": "Bir silindirin üst yüzünü içeri iterek bardak yap.",
+    "en": "Turn a cylinder into a cup by pushing its upper face in."
+  },
+  "minutes": 7,
+  "level": "basic",
+  "requires": ["02-masa"],
+  "steps": [
+    {
+      "id": "kupu-sil",
+      "text": {
+        "tr": "Bardak küpten değil silindirden başlar. Küpe tıkla, sonra soldan **Sil** düğmesine bas.",
+        "en": "A cup starts from a cylinder, not from a cube. Click the cube, then press **Delete** on the left."
+      },
+      "hint": {
+        "tr": "Küp seçiliyken klavyedeki [Delete] tuşu da siler. Yanlış bir şeyi silersen **Geri Al** geri getirir.",
+        "en": "While the cube is selected, the [Delete] key works as well. If you delete the wrong thing, **Undo** brings it back."
+      },
+      "highlight": ["viewport.canvas", "tool.delete"],
+      "complete": {
+        "type": "scene",
+        "check": "object.exists",
+        "target": "@start",
+        "where": { "exists": { "eq": false } }
+      },
+      "auto": [{ "name": "object.delete", "params": { "objects": ["@start"] } }]
+    },
+    {
+      "id": "silindir-ekle",
+      "text": {
+        "tr": "Soldaki şekillerden **Silindir** düğmesine bas: bardağın gövdesi bu olacak.",
+        "en": "Press **Cylinder** among the shapes on the left: this will be the body of the cup."
+      },
+      "hint": {
+        "tr": "Yeni silindir hemen seçili olur; bir sonraki adımda onu düzenleyeceksin.",
+        "en": "The new cylinder is selected at once; you will edit it in the next step."
+      },
+      "highlight": ["tool.addCylinder"],
+      "complete": {
+        "type": "command",
+        "name": "object.add",
+        "where": { "shape.kind": { "in": ["cylinder", "cube"] } },
+        "bind": "bardak"
+      },
+      "auto": [
+        {
+          "name": "object.add",
+          "params": {
+            "shape": { "kind": "cylinder", "radius": 0.5, "height": 1, "segments": 32 },
+            "position": [0, 0, 0]
+          }
+        }
+      ]
+    },
+    {
+      "id": "duzenle",
+      "text": {
+        "tr": "Üstteki **Düzenle** düğmesine bas. Artık bütün nesneyi değil, yüzlerini tek tek değiştirebilirsin.",
+        "en": "Press **Edit** at the top. From now on you change single faces instead of the whole object."
+      },
+      "hint": {
+        "tr": "Önce silindir seçili olmalı: değilse üstüne tıkla. Klavyede [Tab] de aynı işi yapar.",
+        "en": "The cylinder must be selected first: if it is not, click it. The [Tab] key does the same."
+      },
+      "highlight": ["mode.edit"],
+      "complete": {
+        "type": "scene",
+        "check": "edit.mode",
+        "target": "@bardak",
+        "where": { "editing": { "eq": true } }
+      },
+      "auto": [{ "name": "edit.start", "params": { "object": "@bardak", "kind": "faces" } }]
+    },
+    {
+      "id": "ust-yuz",
+      "text": {
+        "tr": "Silindirin üstündeki yuvarlak yüze tıkla.",
+        "en": "Click the round face at the top of the cylinder."
+      },
+      "hint": {
+        "tr": "Nokta ya da kenar seçiliyorsa önce soldan **Yüz** düğmesine bas. Yalnızca üstteki yüz seçili kalsın.",
+        "en": "If points or edges are selected instead, press **Face** on the left first. Only the upper face should be selected."
+      },
+      "highlight": ["tool.editFaces", "viewport.canvas"],
+      "viewport": { "focus": "@bardak", "pick": { "face": "top", "of": "@bardak" } },
+      "complete": {
+        "type": "scene",
+        "check": "edit.selection",
+        "target": "@bardak",
+        "where": {
+          "kind": { "eq": "faces" },
+          "count": { "eq": 1 },
+          "up": { "gt": 0.9 },
+          "height": { "gt": 0.9 }
+        }
+      },
+      "auto": [
+        { "name": "edit.selectKind", "params": { "kind": "faces" } },
+        {
+          "name": "edit.select",
+          "params": { "elements": { "faces": [{ "face": "top", "of": "@bardak" }] } }
+        }
+      ]
+    },
+    {
+      "id": "ice-yuz",
+      "text": {
+        "tr": "**İçe Yüz** aracını seç, üst yüzü tut ve ortasına doğru biraz sürükle. Aradaki halka bardağın kenarı olacak.",
+        "en": "Choose the **Inset** tool, take the upper face and drag a little towards its middle. The ring that appears will be the rim of the cup."
+      },
+      "hint": {
+        "tr": "Halka ince olsun: çok sürüklersen bardağın içi küçük kalır. Olmadıysa **Geri Al** ve yeniden dene.",
+        "en": "Keep the ring thin: the further you drag, the smaller the inside becomes. If it went wrong, press **Undo** and try again."
+      },
+      "highlight": ["tool.inset", "viewport.canvas"],
+      "viewport": {
+        "pick": { "face": "top", "of": "@bardak" },
+        "arrow": { "from": { "in": "@bardak", "at": [0.95, 0.5, 1] }, "direction": [-1, 0, 0] }
+      },
+      "complete": {
+        "type": "scene",
+        "check": "edit.selection",
+        "target": "@bardak",
+        "where": {
+          "count": { "eq": 1 },
+          "up": { "gt": 0.9 },
+          "height": { "gt": 0.9 },
+          "share": { "between": [0.4, 0.97] }
+        }
+      },
+      "auto": [
+        {
+          "name": "edit.select",
+          "params": { "elements": { "faces": [{ "face": "top", "of": "@bardak" }] } }
+        },
+        { "name": "mesh.inset", "params": { "thickness": 0.08 } }
+      ]
+    },
+    {
+      "id": "ice-it",
+      "text": {
+        "tr": "Şimdi **Dışa Çek** aracını seç, ortadaki yüzü tut ve aşağı, silindirin içine it. Bardağın içi açılsın.",
+        "en": "Now choose the **Pull Out** tool, take the face in the middle and push it down into the cylinder. That opens up the inside of the cup."
+      },
+      "hint": {
+        "tr": "Yarısından derine it ama dibini delme. Yüz yukarı çıktıysa **Geri Al** düğmesine bas ve bu kez aşağı sürükle.",
+        "en": "Push it deeper than half way, but not through the bottom. If the face went up, press **Undo** and drag down this time."
+      },
+      "highlight": ["tool.extrude", "viewport.canvas"],
+      "viewport": {
+        "pick": { "face": "top", "of": "@bardak" },
+        "arrow": { "from": { "in": "@bardak", "at": [0.5, 0.5, 1] }, "direction": [0, 0, -1] }
+      },
+      "complete": {
+        "type": "scene",
+        "check": "edit.selection",
+        "target": "@bardak",
+        "where": {
+          "count": { "eq": 1 },
+          "up": { "gt": 0.9 },
+          "height": { "between": [0.01, 0.5] }
+        }
+      },
+      "auto": [
+        {
+          "name": "edit.select",
+          "params": { "elements": { "faces": [{ "face": "top", "of": "@bardak" }] } }
+        },
+        { "name": "mesh.extrude", "params": { "distance": -0.9 } }
+      ]
+    },
+    {
+      "id": "nesne",
+      "text": {
+        "tr": "Bardağın içi hazır. Üstteki **Nesne** düğmesine basıp düzenlemeyi bitir.",
+        "en": "The inside of the cup is done. Press **Object** at the top to finish editing."
+      },
+      "hint": {
+        "tr": "**Düzenle** düğmesinin hemen solunda. Klavyede [Tab] de geri döndürür.",
+        "en": "It is just to the left of **Edit**. The [Tab] key takes you back as well."
+      },
+      "highlight": ["mode.object"],
+      "complete": {
+        "type": "scene",
+        "check": "edit.mode",
+        "target": "@bardak",
+        "where": { "editing": { "eq": false } }
+      },
+      "auto": [{ "name": "edit.stop", "params": {} }]
+    },
+    {
+      "id": "puruzsuz",
+      "text": {
+        "tr": "Yan duvarda ince düz şeritler görünüyor. Sağdaki **Özellikler** panelinde **Pürüzsüz** düğmesine bas, duvar yuvarlak görünsün.",
+        "en": "The wall looks like many flat strips. Press **Smooth Look** in the **Properties** panel on the right to make it look round."
+      },
+      "hint": {
+        "tr": "Düğme yoksa önce bardağa tıkla: panel yalnızca seçili nesneyi gösterir.",
+        "en": "If the button is not there, click the cup first: the panel only shows what is selected."
+      },
+      "highlight": ["tool.smoothLook"],
+      "viewport": { "focus": "@bardak" },
+      "complete": {
+        "type": "any",
+        "of": [
+          {
+            "type": "command",
+            "name": "object.setSmooth",
+            "where": { "objects": { "eq": "@bardak" }, "smooth": { "eq": true } }
+          },
+          { "type": "command", "name": "mesh.setSmooth", "where": { "smooth": { "eq": true } } }
+        ]
+      },
+      "auto": [{ "name": "object.setSmooth", "params": { "objects": ["@bardak"], "smooth": true } }]
+    },
+    {
+      "id": "gercek-olcu",
+      "text": {
+        "tr": "Bu bardak 1 metre boyunda! **Özellikler** panelinde **Genişlik** ve **Derinlik** için 8 cm, **Yükseklik** için 10 cm yaz.",
+        "en": "This cup is 1 metre tall! In the **Properties** panel type 8 cm for **Width** and **Depth**, and 10 cm for **Height**."
+      },
+      "hint": {
+        "tr": "Her sayıdan sonra [Enter] tuşuna bas. Bardak küçülüp uzakta kalırsa **Seçiliye Odaklan** onu yaklaştırır.",
+        "en": "Press [Enter] after every number. When the cup gets small and far away, **Focus on Selected** brings it closer."
+      },
+      "highlight": ["object.size.x", "object.size.y", "object.size.z"],
+      "complete": {
+        "type": "scene",
+        "check": "object.size",
+        "target": "@bardak",
+        "where": { "x": { "lt": 0.16 }, "y": { "lt": 0.16 }, "z": { "lt": 0.25 } }
+      },
+      "auto": [
+        { "name": "object.setSize", "params": { "object": "@bardak", "size": [0.08, 0.08, 0.1] } }
+      ]
+    },
+    {
+      "id": "bitti",
+      "text": {
+        "tr": "Bardağın hazır! **Seçiliye Odaklan** düğmesine bas, sonra **Çevir** ile içine bak.",
+        "en": "Your cup is ready! Press **Focus on Selected**, then look inside with **Turn**."
+      },
+      "highlight": ["nav.focus", "nav.orbit"],
+      "complete": { "type": "manual" }
+    }
+  ]
+}

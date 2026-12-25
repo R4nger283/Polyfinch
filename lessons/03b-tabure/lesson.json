@@ -1,0 +1,154 @@
+{
+  "$schema": "../schema.json",
+  "id": "03b-tabure",
+  "version": 1,
+  "kind": "challenge",
+  "title": { "tr": "Kendin yap: tabure", "en": "On your own: a stool" },
+  "summary": {
+    "tr": "Masanın yanına ayrı parçalardan bir tabure yap. Hangi araçla ve hangi sırayla yapacağın sana kalmış.",
+    "en": "Build a stool from separate parts beside the table. Which tools you use, and in which order, is up to you."
+  },
+  "minutes": 5,
+  "level": "basic",
+  "requires": ["02-masa"],
+  "startScene": "start.polyfinch",
+  "steps": [
+    {
+      "id": "oturak",
+      "text": {
+        "tr": "Oturak: 25–60 cm eninde, ince bir parça. Ayaklardan ayrı bir nesne olarak kalmalı.",
+        "en": "A seat: a thin piece, 25 to 60 cm wide. It has to stay a separate object from the legs."
+      },
+      "hint": {
+        "tr": "**Silindir** ya da **Küp** ekle. Sonra **Özellikler** panelinde **Genişlik** ve **Derinlik** için 35 cm, **Yükseklik** için 4 cm yaz.",
+        "en": "Add a **Cylinder** or a **Cube**. Then type 35 cm for **Width** and **Depth** and 4 cm for **Height** in the **Properties** panel."
+      },
+      "complete": {
+        "type": "some",
+        "as": "oturak",
+        "of": [
+          {
+            "type": "scene",
+            "check": "object.size",
+            "target": "@oturak",
+            "where": {
+              "x": { "between": [0.24, 0.62] },
+              "y": { "between": [0.24, 0.62] },
+              "flatness": { "lt": 0.35 }
+            }
+          }
+        ]
+      },
+      "auto": [
+        {
+          "name": "object.add",
+          "params": {
+            "shape": { "kind": "cylinder", "radius": 0.18, "height": 0.04, "segments": 32 },
+            "position": [1.3, -0.6, 0]
+          }
+        }
+      ]
+    },
+    {
+      "id": "yukseklik",
+      "text": {
+        "tr": "Oturağın üstü yerden 35–60 cm yüksekte.",
+        "en": "The top of the seat is 35 to 60 cm above the ground."
+      },
+      "hint": {
+        "tr": "**Taşı** aracıyla oturağın mavi okunu yukarı çek. **Konum** başlığının altındaki Z alanına 42 cm yazmak da olur.",
+        "en": "Pull the blue arrow of the seat up with the **Move** tool. Typing 42 cm into the Z field below **Position** works as well."
+      },
+      "complete": {
+        "type": "some",
+        "as": "oturak",
+        "of": [
+          {
+            "type": "scene",
+            "check": "object.size",
+            "target": "@oturak",
+            "where": {
+              "x": { "between": [0.24, 0.62] },
+              "y": { "between": [0.24, 0.62] },
+              "flatness": { "lt": 0.35 }
+            }
+          },
+          {
+            "type": "scene",
+            "check": "object.place",
+            "target": "@oturak",
+            "where": { "top": { "between": [0.34, 0.62] } }
+          }
+        ]
+      },
+      "auto": [
+        {
+          "name": "object.setPosition",
+          "params": { "object": "@last", "position": [1.3, -0.6, 0.42] }
+        }
+      ]
+    },
+    {
+      "id": "ayaklar",
+      "text": {
+        "tr": "En az üç ayak yere basıyor ve oturağı ayrı köşelerinden taşıyor.",
+        "en": "At least three legs stand on the ground and carry the seat at different corners."
+      },
+      "hint": {
+        "tr": "Bir silindiri inceltip ayak yap, **Çoğalt** ile çoğalt ve her birini oturağın başka bir köşesinin altına sürükle. Ayağın boyu tam oturağın altına yetişmeli.",
+        "en": "Make a cylinder as thin as a leg, copy it with **Duplicate** and drag each one below another corner of the seat. A leg should just reach the bottom of the seat."
+      },
+      "complete": {
+        "type": "some",
+        "as": "oturak",
+        "of": [
+          {
+            "type": "scene",
+            "check": "object.size",
+            "target": "@oturak",
+            "where": {
+              "x": { "between": [0.24, 0.62] },
+              "y": { "between": [0.24, 0.62] },
+              "flatness": { "lt": 0.35 }
+            }
+          },
+          {
+            "type": "scene",
+            "check": "object.place",
+            "target": "@oturak",
+            "where": { "top": { "between": [0.34, 0.62] } }
+          },
+          {
+            "type": "scene",
+            "check": "object.support",
+            "target": "@oturak",
+            "where": { "grounded": { "gt": 2 } }
+          }
+        ]
+      },
+      "auto": [
+        {
+          "name": "object.add",
+          "params": {
+            "shape": { "kind": "cylinder", "radius": 0.02, "height": 0.42, "segments": 32 },
+            "position": [1.3, -0.48, 0]
+          }
+        },
+        {
+          "name": "object.add",
+          "params": {
+            "shape": { "kind": "cylinder", "radius": 0.02, "height": 0.42, "segments": 32 },
+            "position": [1.2, -0.66, 0]
+          }
+        },
+        {
+          "name": "object.add",
+          "params": {
+            "shape": { "kind": "cylinder", "radius": 0.02, "height": 0.42, "segments": 32 },
+            "position": [1.4, -0.66, 0]
+          }
+        }
+      ]
+    }
+  ]
+}

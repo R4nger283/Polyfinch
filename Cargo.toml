@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = ["crates/cli", "crates/core", "crates/core-wasm", "crates/files", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+base64 = { version = "0.23.1", default-features = false, features = ["alloc"] }
+crc32fast = "1.5.6"
+glam = { version = "0.34.4", features = ["scalar-math"] }
+log = "0.4.35"
+miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
+proptest = { version = "1", default-features = false, features = ["std"] }
+schemars = "1.2.3"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.24"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+
+[profile.release]
+lto = true
+codegen-units = 1

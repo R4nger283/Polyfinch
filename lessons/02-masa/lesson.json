@@ -1,0 +1,305 @@
+{
+  "$schema": "../schema.json",
+  "id": "02-masa",
+  "version": 2,
+  "kind": "guided",
+  "title": { "tr": "İlk modelin: masa", "en": "Your first model: a table" },
+  "summary": {
+    "tr": "Bir küpü masa tablası, bir silindiri ayak yap; sonra ayağı çoğalt.",
+    "en": "Turn a cube into a tabletop and a cylinder into a leg, then duplicate the leg."
+  },
+  "minutes": 8,
+  "level": "basic",
+  "requires": ["01-arayuz"],
+  "steps": [
+    {
+      "id": "kup-sec",
+      "text": {
+        "tr": "Bu küp masanın tablası olacak. Seçmek için üstüne tıkla.",
+        "en": "This cube will be the tabletop. Click it to select it."
+      },
+      "hint": {
+        "tr": "Farenin sol tuşuyla küpe bir kez tıkla. Seçilince çevresinde turuncu bir çizgi belirir.",
+        "en": "Click the cube once with the left mouse button. An orange line appears around it when it is selected."
+      },
+      "highlight": ["viewport.canvas"],
+      "viewport": { "focus": "@start" },
+      "complete": {
+        "type": "scene",
+        "check": "object.selected",
+        "target": "@start",
+        "where": { "selected": { "eq": true } }
+      },
+      "auto": [{ "name": "selection.set", "params": { "objects": ["@start"] } }]
+    },
+    {
+      "id": "yassilt",
+      "text": {
+        "tr": "Soldan **Boyutlandır** aracını seç, sonra üstteki mavi küpü aşağı sürükle. Küp bir tahta gibi incelsin.",
+        "en": "Choose the **Resize** tool on the left, then drag the blue cube at the top down. Make the cube as thin as a board."
+      },
+      "hint": {
+        "tr": "Mavi küp yalnızca yüksekliği değiştirir. Sağdaki **Özellikler** panelinde **Yükseklik** alanına 5 cm yazmak da olur.",
+        "en": "The blue cube changes only the height. You can also type 5 cm into **Height** in the **Properties** panel on the right."
+      },
+      "highlight": ["tool.resize", "viewport.canvas"],
+      "viewport": {
+        "ghost": { "of": "@start", "size": [1, 1, 0.05] },
+        "arrow": { "from": { "in": "@start", "at": [0.5, 0, 1] }, "direction": [0, 0, -1] }
+      },
+      "complete": {
+        "type": "scene",
+        "check": "object.size",
+        "target": "@start",
+        "where": { "flatness": { "lt": 0.25 } }
+      },
+      "auto": [{ "name": "object.setSize", "params": { "object": "@start", "size": [1, 1, 0.05] } }]
+    },
+    {
+      "id": "uzat",
+      "text": {
+        "tr": "Şimdi kırmızı küpü dışarı sürükleyip tablayı uzat.",
+        "en": "Now drag the red cube outwards to make the tabletop longer."
+      },
+      "hint": {
+        "tr": "**Boyutlandır** aracı seçiliyken yandaki kırmızı küpü tut. Tabla en az 1,2 m olunca adım biter.",
+        "en": "With the **Resize** tool on, take the red cube at the side. The step ends when the tabletop is at least 1.2 m long."
+      },
+      "highlight": ["tool.resize", "viewport.canvas"],
+      "viewport": {
+        "focus": "@start",
+        "ghost": { "of": "@start", "size": [1.4, 1, 0.05] },
+        "arrow": { "from": { "in": "@start", "at": [1, 0.5, 0.5] }, "direction": [1, 0, 0] }
+      },
+      "complete": {
+        "type": "scene",
+        "check": "object.size",
+        "target": "@start",
+        "where": { "longest": { "gt": 1.19 }, "flatness": { "lt": 0.25 } }
+      },
+      "auto": [
+        { "name": "object.setSize", "params": { "object": "@start", "size": [1.4, 1, 0.05] } }
+      ]
+    },
+    {
+      "id": "yukselt",
+      "text": {
+        "tr": "Tablayı masa yüksekliğine kaldır: sağdaki **Özellikler** panelinde **Konum** başlığının altındaki Z alanına 70 cm yaz ve [Enter] tuşuna bas.",
+        "en": "Raise the tabletop to the height of a table: in the **Properties** panel on the right, type 70 cm into the Z field below **Position** and press [Enter]."
+      },
+      "hint": {
+        "tr": "Birimi de yaz: yalnızca 70 yazarsan 70 metre olur. **Taşı** aracıyla mavi oku yukarı çekmek de olur; 70 cm'ye yakın olması yeter.",
+        "en": "Type the unit as well: 70 alone would mean 70 metres. You can also pull the blue arrow up with the **Move** tool; close to 70 cm is enough."
+      },
+      "highlight": ["object.position.z"],
+      "viewport": {
+        "focus": "@start",
+        "arrow": { "from": { "in": "@start", "at": [0.5, 0.5, 1] }, "direction": [0, 0, 1] }
+      },
+      "complete": {
+        "type": "scene",
+        "check": "object.place",
+        "target": "@start",
+        "where": { "bottom": { "between": [0.6, 0.8] } }
+      },
+      "auto": [
+        { "name": "object.setPosition", "params": { "object": "@start", "position": [0, 0, 0.7] } }
+      ]
+    },
+    {
+      "id": "silindir-ekle",
+      "text": {
+        "tr": "Sıra ayaklarda. Soldaki şekillerden **Silindir** düğmesine bas.",
+        "en": "Now the legs. Press **Cylinder** among the shapes on the left."
+      },
+      "hint": {
+        "tr": "Yeni silindir masanın yanında, boş bir yerde belirir ve hemen seçili olur.",
+        "en": "The new cylinder appears in a free spot beside the table and is selected at once."
+      },
+      "highlight": ["tool.addCylinder"],
+      "complete": {
+        "type": "command",
+        "name": "object.add",
+        "where": { "shape.kind": { "in": ["cylinder", "cube"] } },
+        "bind": "ayak"
+      },
+      "auto": [
+        {
+          "name": "object.add",
+          "params": {
+            "shape": { "kind": "cylinder", "radius": 0.5, "height": 1, "segments": 32 },
+            "position": [2, 0, 0]
+          }
+        }
+      ]
+    },
+    {
+      "id": "ayak-incelt",
+      "text": {
+        "tr": "Silindiri inceltip ayak yap: **Özellikler** panelinde **Genişlik** ve **Derinlik** alanlarına 6 cm yaz.",
+        "en": "Make the cylinder as thin as a leg: type 6 cm into **Width** and **Depth** in the **Properties** panel."
+      },
+      "hint": {
+        "tr": "Her alandan sonra [Enter] tuşuna bas. Alanlar yoksa önce silindire tıkla: panel seçili nesneyi gösterir.",
+        "en": "Press [Enter] after each field. If the fields are not there, click the cylinder first: the panel shows what is selected."
+      },
+      "highlight": ["object.size.x", "object.size.y"],
+      "viewport": {
+        "focus": ["@start", "@ayak"],
+        "ghost": { "of": "@ayak", "size": [0.06, 0.06, 1] }
+      },
+      "complete": {
+        "type": "scene",
+        "check": "object.size",
+        "target": "@ayak",
+        "where": { "x": { "lt": 0.16 }, "y": { "lt": 0.16 } }
+      },
+      "auto": [
+        { "name": "object.setSize", "params": { "object": "@ayak", "size": [0.06, 0.06, 1] } }
+      ]
+    },
+    {
+      "id": "ayak-boyu",
+      "text": {
+        "tr": "Ayak tam tablanın altına yetişsin: **Yükseklik** alanına 70 cm yaz.",
+        "en": "The leg should just reach the tabletop: type 70 cm into **Height**."
+      },
+      "hint": {
+        "tr": "Bu, tablayı kaldırdığın yükseklikle aynı. Tabla başka bir yükseklikteyse o sayıyı yaz.",
+        "en": "It is the height to which you raised the tabletop. If yours is at another height, type that number."
+      },
+      "highlight": ["object.size.z"],
+      "viewport": {
+        "focus": ["@start", "@ayak"],
+        "ghost": { "of": "@ayak", "size": [0.06, 0.06, 0.7] }
+      },
+      "complete": {
+        "type": "scene",
+        "check": "object.gap",
+        "target": "@start",
+        "other": "@ayak",
+        "where": { "gap": { "between": [-0.05, 0.05] } }
+      },
+      "auto": [
+        { "name": "object.setPosition", "params": { "object": "@start", "position": [0, 0, 0.7] } },
+        { "name": "object.setPosition", "params": { "object": "@ayak", "position": [2, 0, 0] } },
+        { "name": "object.setSize", "params": { "object": "@ayak", "size": [0.06, 0.06, 0.7] } },
+        { "name": "selection.set", "params": { "objects": ["@ayak"] } }
+      ]
+    },
+    {
+      "id": "ilk-kose",
+      "text": {
+        "tr": "**Taşı** aracını seç ve ayağı tablanın bir köşesinin altına sürükle.",
+        "en": "Choose the **Move** tool and drag the leg below a corner of the tabletop."
+      },
+      "hint": {
+        "tr": "Görünüm küpünde **Üst** yazan yüze basıp yukarıdan bakarsan daha kolay olur. Kırmızı ve yeşil oklar ayağı yerden kaldırmadan taşır.",
+        "en": "It is easier from above: press **Top** on the view cube. The red and green arrows move the leg without lifting it off the ground."
+      },
+      "highlight": ["tool.move", "viewport.canvas"],
+      "viewport": {
+        "focus": ["@start", "@ayak"],
+        "ghost": { "of": "@ayak", "position": { "freeCornerOf": "@start" } },
+        "arrow": {
+          "from": { "in": "@ayak", "at": [0.5, 0.5] },
+          "direction": { "freeCornerOf": "@start" }
+        }
+      },
+      "complete": {
+        "type": "scene",
+        "check": "object.support",
+        "target": "@start",
+        "where": { "corners": { "gt": 0 } }
+      },
+      "auto": [
+        {
+          "name": "object.setPosition",
+          "params": { "object": "@ayak", "position": { "freeCornerOf": "@start" } }
+        },
+        { "name": "selection.set", "params": { "objects": ["@ayak"] } }
+      ]
+    },
+    {
+      "id": "cogalt",
+      "text": {
+        "tr": "Aynı ayağı yeniden yapmana gerek yok: **Çoğalt** düğmesine bas ve kopyayı ikinci bir köşeye sürükle.",
+        "en": "No need to make the same leg again: press **Duplicate** and drag the copy to a second corner."
+      },
+      "hint": {
+        "tr": "Önce ayağın seçili olduğundan emin ol. Kopya yanda belirir; **Taşı** aracıyla tutup köşeye götür.",
+        "en": "First make sure that the leg is selected. The copy appears beside everything; take it to the corner with the **Move** tool."
+      },
+      "highlight": ["tool.duplicate", "viewport.canvas"],
+      "viewport": {
+        "focus": ["@start", "@ayak"],
+        "ghost": { "of": "@ayak", "position": { "freeCornerOf": "@start" } }
+      },
+      "complete": {
+        "type": "scene",
+        "check": "object.support",
+        "target": "@start",
+        "where": { "corners": { "gt": 1 } }
+      },
+      "auto": [
+        {
+          "name": "object.duplicate",
+          "params": { "objects": ["@ayak"], "offset": [2, 0, 0], "linked": false }
+        },
+        {
+          "name": "object.setPosition",
+          "params": { "object": "@last", "position": { "freeCornerOf": "@start" } }
+        }
+      ]
+    },
+    {
+      "id": "dort-kose",
+      "text": {
+        "tr": "Aynısını iki kez daha yap: dört köşenin dördünde de bir ayak olsun.",
+        "en": "Do the same twice more, until there is a leg at all four corners."
+      },
+      "hint": {
+        "tr": "**Çoğalt**, sonra **Taşı**. Yanlış yere giderse **Geri Al** düğmesine basıp yeniden dene.",
+        "en": "**Duplicate**, then **Move**. If a leg ends up in the wrong place, press **Undo** and try again."
+      },
+      "highlight": ["tool.duplicate", "viewport.canvas"],
+      "viewport": {
+        "focus": ["@start", "@ayak"],
+        "ghost": { "of": "@ayak", "position": { "freeCornerOf": "@start" } }
+      },
+      "complete": {
+        "type": "scene",
+        "check": "object.support",
+        "target": "@start",
+        "where": { "corners": { "eq": 4 } }
+      },
+      "auto": [
+        {
+          "name": "object.duplicate",
+          "params": { "objects": ["@ayak"], "offset": [2, 0, 0], "linked": false }
+        },
+        {
+          "name": "object.setPosition",
+          "params": { "object": "@last", "position": { "freeCornerOf": "@start" } }
+        },
+        {
+          "name": "object.duplicate",
+          "params": { "objects": ["@ayak"], "offset": [2, 0, 0], "linked": false }
+        },
+        {
+          "name": "object.setPosition",
+          "params": { "object": "@last", "position": { "freeCornerOf": "@start" } }
+        }
+      ]
+    },
+    {
+      "id": "bitti",
+      "text": {
+        "tr": "Masan hazır! **Tümünü Göster** düğmesine bas ve **Çevir** ile her yandan bak.",
+        "en": "Your table is ready! Press **Show All** and look at it from every side with **Turn**."
+      },
+      "highlight": ["nav.showAll", "nav.orbit"],
+      "complete": { "type": "manual" }
+    }
+  ]
+}

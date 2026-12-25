@@ -1,0 +1,9 @@
+{
+  "categories": [
+    {
+      "id": "ilk-adimlar",
+      "title": { "tr": "İlk adımlar", "en": "First steps" },
+      "lessons": ["01-arayuz", "02-masa", "03-bardak", "03b-tabure"]
+    }
+  ]
+}

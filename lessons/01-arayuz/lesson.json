@@ -1,0 +1,182 @@
+{
+  "$schema": "../schema.json",
+  "id": "01-arayuz",
+  "version": 2,
+  "kind": "guided",
+  "title": { "tr": "Etrafına bak", "en": "Look around" },
+  "summary": {
+    "tr": "Modelin çevresinde dön, yaklaş, bir nesne seç ve yaptığını geri al.",
+    "en": "Turn around the model, get closer, select an object and undo what you did."
+  },
+  "minutes": 4,
+  "level": "basic",
+  "requires": [],
+  "steps": [
+    {
+      "id": "hos-geldin",
+      "text": {
+        "tr": "Ortadaki küp senin ilk modelin, soldaki düğmeler de araçların. Her adımda sıradaki düğme mavi çerçeveyle gösterilir.",
+        "en": "The cube in the middle is your first model, and the buttons on the left are your tools. At every step a blue frame shows the next button."
+      },
+      "highlight": ["toolbar"],
+      "complete": { "type": "manual" }
+    },
+    {
+      "id": "cevir",
+      "text": {
+        "tr": "Modelin çevresinde dön: **Çevir** düğmesini basılı tut ve fareyi sürükle.",
+        "en": "Go around the model: hold the **Turn** button down and drag the mouse."
+      },
+      "hint": {
+        "tr": "Düğme sağda, görünüm küpünün altında. Farenin orta tuşunu basılı tutup sürüklemek de aynı işi yapar.",
+        "en": "The button is on the right, below the view cube. Dragging with the middle mouse button does the same."
+      },
+      "highlight": ["nav.orbit"],
+      "complete": { "type": "ui", "check": "camera.turn", "where": { "angle": { "gt": 0.2 } } },
+      "auto": [{ "ui": "camera.turn", "params": { "yaw": 0.7, "pitch": 0 } }]
+    },
+    {
+      "id": "yakinlas",
+      "text": {
+        "tr": "Şimdi yaklaş: **Yakınlaştır** düğmesini basılı tutup yukarı sürükle ya da farenin tekerleğini çevir.",
+        "en": "Now get closer: hold the **Zoom** button down and drag up, or turn the mouse wheel."
+      },
+      "hint": {
+        "tr": "Aşağı sürüklersen uzaklaşırsın. İkisi de olur, yeter ki küpün boyu gözle görülür biçimde değişsin.",
+        "en": "Dragging down moves you away. Either is fine, as long as the cube clearly changes its size on the screen."
+      },
+      "highlight": ["nav.zoom"],
+      "complete": { "type": "ui", "check": "camera.zoom", "where": { "times": { "gt": 1.15 } } },
+      "auto": [{ "ui": "camera.zoom", "params": { "times": 1.5 } }]
+    },
+    {
+      "id": "kaydir",
+      "text": {
+        "tr": "Görünümü yana kaydır: **Kaydır** düğmesini basılı tut ve sürükle.",
+        "en": "Slide the view to the side: hold the **Slide** button down and drag."
+      },
+      "hint": {
+        "tr": "El simgeli düğme. Küp yerinde durur, yalnızca sen başka yere bakarsın.",
+        "en": "It is the button with the hand. The cube stays where it is, only you look somewhere else."
+      },
+      "highlight": ["nav.pan"],
+      "complete": { "type": "ui", "check": "camera.slide", "where": { "share": { "gt": 0.05 } } },
+      "auto": [{ "ui": "camera.slide", "params": { "share": 0.3 } }]
+    },
+    {
+      "id": "karsidan",
+      "text": {
+        "tr": "Modele tam karşıdan bak: sağ üstteki görünüm küpünde **Ön** yazan yüze bas.",
+        "en": "Look at the model straight from the front: press the side of the view cube at the top right that says **Front**."
+      },
+      "hint": {
+        "tr": "O yüz görünmüyorsa adı küpün altında yazar. Başka bir yüze basmak da olur.",
+        "en": "If you cannot see that side, its name is below the cube. Any other side will do as well."
+      },
+      "highlight": ["view.front"],
+      "complete": {
+        "type": "ui",
+        "check": "camera.side",
+        "where": { "side": { "in": ["front", "back", "left", "right", "top", "bottom"] } }
+      },
+      "auto": [{ "ui": "camera.side", "params": { "side": "front" } }]
+    },
+    {
+      "id": "tumunu-goster",
+      "text": {
+        "tr": "Kaybolduğunu hissedersen **Tümünü Göster** seni hep geri getirir. Şimdi bas.",
+        "en": "Whenever you feel lost, **Show All** brings you back. Press it now."
+      },
+      "hint": {
+        "tr": "Düğme sağda, gezinme düğmelerinin arasında. Klavyede [Home] tuşu da aynı işi yapar.",
+        "en": "The button is on the right, among the ones for moving around. The [Home] key does the same."
+      },
+      "highlight": ["nav.showAll"],
+      "complete": { "type": "ui", "check": "camera.framing", "where": { "off": { "lt": 0.03 } } },
+      "auto": [{ "ui": "camera.showAll", "params": {} }]
+    },
+    {
+      "id": "sec",
+      "text": {
+        "tr": "Küpe tıkla: çevresindeki turuncu çizgi seçili olduğunu gösterir.",
+        "en": "Click the cube: the orange line around it shows that it is selected."
+      },
+      "hint": {
+        "tr": "Farenin sol tuşuyla küpün üstüne bir kez bas. Sağdaki **Sahne Listesi** içinden de seçebilirsin.",
+        "en": "Press the left mouse button once while pointing at the cube. You can also choose it in the **Scene List** on the right."
+      },
+      "highlight": ["viewport.canvas"],
+      "viewport": { "focus": "@start" },
+      "complete": {
+        "type": "scene",
+        "check": "object.selected",
+        "target": "@start",
+        "where": { "selected": { "eq": true } }
+      },
+      "auto": [{ "name": "selection.set", "params": { "objects": ["@start"] } }]
+    },
+    {
+      "id": "tasi",
+      "text": {
+        "tr": "Soldan **Taşı** aracını seç, sonra küpü tutup başka bir yere sürükle.",
+        "en": "Choose the **Move** tool on the left, then take the cube and drag it somewhere else."
+      },
+      "hint": {
+        "tr": "Küpün kendisini ya da üstündeki renkli oklardan birini tut, sürükle ve bırak.",
+        "en": "Take the cube itself or one of the coloured arrows on it, drag it and let go."
+      },
+      "highlight": ["tool.move", "viewport.canvas"],
+      "viewport": {
+        "focus": "@start",
+        "arrow": { "from": { "in": "@start", "at": [1, 0.5, 0.5] }, "direction": [1, 0, 0] }
+      },
+      "complete": {
+        "type": "scene",
+        "check": "object.place",
+        "target": "@start",
+        "where": { "moved": { "gt": 0.05 } }
+      },
+      "auto": [{ "name": "object.move", "params": { "objects": ["@start"], "offset": [1, 0, 0] } }]
+    },
+    {
+      "id": "geri-al",
+      "text": {
+        "tr": "Burada yanlış yapmaktan korkma: **Geri Al** her şeyi adım adım geri getirir. Bas ve küpün eski yerine döndüğünü gör.",
+        "en": "Never be afraid of mistakes here: **Undo** brings everything back, step by step. Press it and see the cube return to its old place."
+      },
+      "hint": {
+        "tr": "Düğme üstte, **Düzenle** düğmesinin sağında. Klavyede [Ctrl] + [Z] de aynı işi yapar.",
+        "en": "The button is at the top, to the right of **Edit**. [Ctrl] + [Z] does the same."
+      },
+      "highlight": ["edit.undo"],
+      "complete": { "type": "scene", "check": "history.steps", "where": { "undone": { "gt": 0 } } },
+      "auto": [{ "ui": "history.undo", "params": {} }]
+    },
+    {
+      "id": "birak",
+      "text": {
+        "tr": "Son olarak küpü bırak: boş bir yere tıkla, seçim kalkar.",
+        "en": "Finally let go of the cube: click an empty spot, and nothing is selected any more."
+      },
+      "hint": {
+        "tr": "Küpün dışında, zeminde ya da arka planda bir yere bir kez tıkla.",
+        "en": "Click once beside the cube, on the ground or in the background."
+      },
+      "highlight": ["viewport.canvas"],
+      "complete": {
+        "type": "scene",
+        "check": "scene.selection",
+        "where": { "count": { "eq": 0 } }
+      },
+      "auto": [{ "name": "selection.set", "params": { "objects": [] } }]
+    },
+    {
+      "id": "bitti",
+      "text": {
+        "tr": "Artık sahnede gezmeyi, seçmeyi ve geri almayı biliyorsun. Sıradaki derste ilk modelini yapacaksın: bir masa.",
+        "en": "Now you can move around, select and undo. In the next lesson you will build your first model: a table."
+      },
+      "complete": { "type": "manual" }
+    }
+  ]
+}

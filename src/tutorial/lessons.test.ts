@@ -1,0 +1,128 @@
+import { readdirSync } from 'node:fs';
+import { beforeAll, describe, expect, it } from 'vitest';
+import en from '../ui/i18n/locales/en.json';
+import tr from '../ui/i18n/locales/tr.json';
+import commandSource from '../session/generated/Command.ts?raw';
+import { createSession } from '../session';
+import { tools } from '../ui/tools/registry';
+import { loadLessons, rawLessons } from './lessons';
+import { isTarget } from './targets';
+import { createBench, loadCore, readScene } from './testing';
+import type { Lesson } from './types';
+
+function textsOf(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  return typeof value === 'object' && value !== null ? Object.values(value).flatMap(textsOf) : [];
+}
+const shelf = loadLessons({
+  commands: new Set(
+    [...commandSource.matchAll(/"name": "([\w.]+)"/g)].map(([, name]) => name ?? ''),
+  ),
+  targets: (id) => isTarget(id, tools),
+  names: { tr: new Set(textsOf(tr)), en: new Set(textsOf(en)) },
+});
+
+beforeAll(loadCore);
+
+describe('the lessons', () => {
+  it('are sound, in every folder and in the order of the index', () => {
+    expect(shelf.problems).toEqual([]);
+    const folders = readdirSync(new URL('../../lessons', import.meta.url), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map(({ name }) => name);
+    expect([...rawLessons.keys()].sort()).toEqual(folders.sort());
+    expect(shelf.lessons.map(({ id }) => id)).toEqual(folders);
+  });
+
+  /** Watches from outside: the lesson must end because of its own steps, not because of a skip. */
+  async function play(lesson: Lesson) {
+    const bench = await createBench(shelf.lessons);
+    const { tutorial } = bench;
+    await tutorial.start(lesson.id);
+    if (lesson.kind === 'challenge') {
+      // Nothing of it is there yet, and the example shows that it can be done.
+      expect(tutorial.getSnapshot()).toMatchObject({ parts: lesson.steps.map(() => false) });
+      expect(tutorial.doStep()).toBe(true);
+      expect(tutorial.getSnapshot()).toMatchObject({ phase: 'completed' });
+      return bench;
+    }
+    for (const [index, step] of lesson.steps.entries()) {
+      const at = tutorial.getSnapshot();
+      if (at.phase !== 'running') throw new Error(`over before step ${step.id}`);
+      expect([at.index, at.step.id, at.isStuck]).toEqual([index, step.id, false]);
+      expect(at.targets).toHaveLength(step.highlight?.length ?? 0);
+      if (step.viewport) {
+        const hints = tutorial.viewportHints();
+        for (const [name, hint] of Object.entries(step.viewport)) {
+          expect([step.id, name, hint && hints?.[name as 'focus']]).not.toContain(null);
+        }
+      }
+      if (step.complete.type === 'manual') tutorial.next();
+      else expect([step.id, tutorial.doStep()]).toEqual([step.id, true]);
+    }
+    expect(tutorial.getSnapshot()).toMatchObject({ phase: 'completed' });
+    return bench;
+  }
+
+  it.each(shelf.lessons.map((lesson) => [lesson.id, lesson] as const))(
+    '%s can be played from start to end',
+    async (_, lesson) => {
+      const { saved } = await play(lesson);
+      expect(JSON.parse(saved.at(-1) ?? '')).toMatchObject({ completed: [lesson.id] });
+    },
+  );
+
+  it('begin with scenes that open in the file format of today', async () => {
+    const scenes = shelf.lessons.flatMap(({ id, startScene }) =>
+      startScene === undefined ? [] : [[id, startScene] as const],
+    );
+    expect(scenes.length).toBeGreaterThan(0);
+    for (const [folder, file] of scenes) {
+      const session = await createSession();
+      session.open(readScene(folder, file));
+      expect([folder, session.objects().length > 0]).toEqual([folder, true]);
+    }
+  });
+
+  it('leave a table, a cup and a stool beside the table behind', async () => {
+    const [, table, cup, stool] = shelf.lessons;
+    if (!table || !cup || !stool) throw new Error('lessons are missing');
+    const furniture = (await play(table)).session.objects();
+    expect(furniture).toHaveLength(5);
+    expect(furniture.map(({ boundsMin }) => boundsMin[2])).toEqual([
+      expect.closeTo(0.7),
+      ...[0, 0, 0, 0].map((ground) => expect.closeTo(ground) as number),
+    ]);
+    const [body, ...others] = (await play(cup)).session.objects();
+    expect(others).toEqual([]);
+    expect(body?.size.map((length) => Number(length.toFixed(3)))).toEqual([0.08, 0.08, 0.1]);
+    expect((await play(stool)).session.objects()).toHaveLength(5 + 4);
+  });
+
+  it('do not take blocks that hang below the seat for the legs of a stool', async () => {
+    const { session, tutorial } = await createBench(shelf.lessons);
+    await tutorial.start('03b-tabure');
+    function put(size: [number, number, number], position: [number, number, number]) {
+      const shape = { kind: 'cylinder', radius: 0.5, height: 1, segments: 32 } as const;
+      session.execute({ name: 'object.add', params: { shape, position } });
+      const object = session.objects().at(-1)?.id ?? NaN;
+      session.execute({ name: 'object.setSize', params: { object, size } });
+    }
+    const legs = [
+      ...([
+        [1.5, 0.12],
+        [1.4, -0.06],
+        [1.6, -0.06],
+      ] as const),
+    ];
+    const withoutLegs = { phase: 'running', parts: [true, true, false] };
+    put([0.35, 0.35, 0.04], [1.5, 0, 0.42]);
+    for (const [x, y] of legs) put([0.05, 0.05, 0.05], [x, y, 0.37]);
+    expect(tutorial.getSnapshot()).toMatchObject(withoutLegs);
+    // Three legs side by side would tip over.
+    for (const aside of [0, 0.02, 0.04]) put([0.02, 0.02, 0.42], [1.53 + aside, 0.05, 0]);
+    expect(tutorial.getSnapshot()).toMatchObject(withoutLegs);
+    for (const [x, y] of legs) put([0.04, 0.04, 0.42], [x, y, 0]);
+    expect(tutorial.getSnapshot()).toMatchObject({ phase: 'completed' });
+  });
+});

@@ -1,0 +1,2 @@
+# Samples of saved files must stay as they were written, byte for byte.
+crates/core/tests/fixtures/** -text

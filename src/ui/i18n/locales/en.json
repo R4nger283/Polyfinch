@@ -1,0 +1,1818 @@
+{
+  "app": {
+    "loading": "Getting ready…"
+  },
+  "notice": {
+    "holdAndDrag": "Hold the button down and drag the mouse.",
+    "settingsNotSaved": "Your settings could not be saved. This change may be lost when you close the app.",
+    "nothingToUndo": "There is nothing to undo.",
+    "nothingToRedo": "There is nothing to redo.",
+    "nothingToPaste": "There is nothing to paste. Select an object first and copy it with Ctrl + C. For a picture that you copied: Ctrl + V.",
+    "nothingByAngle": "Nothing changed at this angle. Try another one under \"Adjust last action\".",
+    "knifeMissed": "There is no model here. The knife only draws on the model: click on one of its edges.",
+    "viewHeld": "The cut follows the direction you look in, so the view stands still while you draw. Cut with Enter, or take the points back with Esc.",
+    "tipIsOff": "This tip will not come again. You can turn it on again in the Settings.",
+    "notANumber": "That is not a number. You can type 2.5 or 30 cm, for example.",
+    "saved": "Saved: {{name}}",
+    "recoveryNotKept": "Your work cannot be protected against a crash right now. Save it with Ctrl + S.",
+    "imported": "Added: {{name}}",
+    "editingEnded": "Added: {{name}}. Editing has ended. To go on, select your object and press Edit.",
+    "pictureAdded": "Picture added: {{name}}. You can type its real width in the properties.",
+    "exported": "Exported: {{name}}",
+    "linksCut": "Linked copies are not linked any more: editing one no longer changes the other. Undo if you did not want that.",
+    "onlyObjectAxes": "While editing, Resize works only along the object's own axes.",
+    "copied_one": "{{count}} object copied. To paste it: Ctrl + V.",
+    "copied_other": "{{count}} objects copied. To paste them: Ctrl + V.",
+    "cleaned": {
+      "closeHoles_one": "{{count}} hole closed.",
+      "closeHoles_other": "{{count}} holes closed.",
+      "mergeNear_one": "{{count}} point fewer.",
+      "mergeNear_other": "{{count}} points fewer.",
+      "dissolveFlat_one": "{{count}} edge fewer; same shape.",
+      "dissolveFlat_other": "{{count}} edges fewer; same shape.",
+      "deleteLoose_one": "{{count}} loose part deleted.",
+      "deleteLoose_other": "{{count}} loose parts deleted."
+    },
+    "foundNothing": {
+      "findOpenEdges": "There are no holes. Any pink lines come from a turned or extra face, or from a loose edge.",
+      "findCrowdedEdges": "No edge has more than two faces.",
+      "findInterior": "No closed-in faces were found. Close any holes first, or look at Edges with Too Many Faces.",
+      "findLoose": "There are no loose edges or points.",
+      "findManySided": "No face has more than four corners.",
+      "findTriangles": "No face has three corners.",
+      "findSharp": "No edge is as sharp as that.",
+      "similarSize": "Nothing else has this size.",
+      "similarDirection": "Nothing else has this direction.",
+      "similarCount": "Nothing else has as many edges.",
+      "selectEvery": "First select a few parts side by side, for example with Select Loop."
+    },
+    "lookWider": "Look wider",
+    "wrongMode": {
+      "edit": "{{name}} is for the parts of an object. Start editing that object first.",
+      "object": "{{name}} is for whole objects. Finish editing first."
+    }
+  },
+  "tip": {
+    "label": "Tip",
+    "title": "Tips",
+    "description": "When you run into a common trap, a short note appears in the bottom strip. Turn off the ones you do not want.",
+    "never": "Don't show again",
+    "close": "Close the tip",
+    "allOff": "Turn all off",
+    "allOn": "Turn all on",
+    "when": {
+      "lost": "When the model is out of sight",
+      "drag": "When dragging does nothing",
+      "parts": "When you try to select a face or an edge",
+      "deleted": "When a lot is deleted at once",
+      "shortPull": "When a pull turns out very short",
+      "huge": "When something is suddenly huge",
+      "leftOn": "When Snap or Soft Selection was left on",
+      "insideOut": "When faces are the wrong way round"
+    },
+    "text": {
+      "outOfView": "Your model is not deleted: it is outside of the picture or very far away.",
+      "insideModel": "You are inside the model right now: the pink is its inner side.",
+      "allHidden": "Your model is not deleted: everything in the scene is hidden right now.",
+      "dragObject": "No object is selected, so {{name}} had nothing to work on. Click the object once first.",
+      "dragPart": "No part is selected, so {{name}} had nothing to work on. Click a part of the model first.",
+      "dragRing": "To rotate, drag one of the rings around what is selected. Dragging anywhere else draws a selection box.",
+      "dragCube": "To resize, drag one of the small cubes on what is selected. Dragging anywhere else draws a selection box.",
+      "dragView": "Dragging from an empty spot draws a selection box. To look around, hold the Turn button on the right and drag.",
+      "parts": "Would you like to select a face or an edge? In Object mode a click always selects the whole object.",
+      "deleted": "A lot was deleted just now. If you did not mean to, undo brings all of it back.",
+      "shortPull": "The face was pulled out by only {{length, length}}. If you did not mean to, undo it: faces on top of each other spoil the shape later.",
+      "huge": "This is {{length, length}} now. If you meant another unit, type it after the number: 20 cm or 20 mm.",
+      "snapLeftOn": "Snap was still on from before: that is why what you drag jumps into place by itself.",
+      "softLeftOn": "Soft Selection was still on from before: that is why the surroundings of the part come along.",
+      "insideOut": "The faces of this model look inwards, which is why it is pink. Fix Direction turns all of them outwards."
+    },
+    "solve": {
+      "snap": "Turn Snap off",
+      "soft": "Turn Soft Selection off"
+    }
+  },
+  "menu": {
+    "label": "Menus",
+    "file": {
+      "name": "File",
+      "description": "For saving, opening and exporting your model."
+    },
+    "edit": {
+      "name": "Edit",
+      "description": "For copying, pasting and deleting."
+    },
+    "help": {
+      "name": "Help",
+      "description": "For lessons, shortcuts and information about the app."
+    }
+  },
+  "mode": {
+    "label": "Working mode",
+    "object": {
+      "name": "Object",
+      "description": "For adding, moving and resizing whole objects.",
+      "blender": "Object Mode"
+    },
+    "edit": {
+      "name": "Edit",
+      "description": "For changing the points, edges and faces of the selected object.",
+      "blender": "Edit Mode"
+    },
+    "goToEdit": "Go to Edit mode",
+    "goToObject": "Go to Object mode"
+  },
+  "edit": {
+    "label": "Undo and redo",
+    "next": "Next: {{name}}",
+    "undo": {
+      "name": "Undo",
+      "description": "Takes back the last thing you did."
+    },
+    "redo": {
+      "name": "Redo",
+      "description": "Does again what you just took back."
+    }
+  },
+  "level": {
+    "label": "Advanced mode",
+    "basic": "Basic",
+    "advanced": "Advanced",
+    "description": "Basic shows only the essentials. Advanced also shows details and the names used in Blender."
+  },
+  "language": {
+    "label": "Language",
+    "tr": "Türkçe",
+    "en": "English"
+  },
+  "theme": {
+    "label": "Light theme",
+    "dark": "Dark",
+    "light": "Light",
+    "description": "Changes the colours of the window."
+  },
+  "toolbar": {
+    "label": "Tools",
+    "modes": "Tool",
+    "shapes": "Add a shape",
+    "object": "Selected object",
+    "kinds": "What to select",
+    "parts": "Shape"
+  },
+  "tool": {
+    "welcome": {
+      "name": "Welcome Screen",
+      "description": "Lessons, a new model and your recent files in one place.",
+      "blender": "Splash Screen"
+    },
+    "lessons": {
+      "name": "Lessons",
+      "description": "Step-by-step lessons that teach by doing."
+    },
+    "recordLesson": {
+      "name": "Record Lesson",
+      "description": "For authors of lessons: turns what you do into the draft of a lesson."
+    },
+    "newFile": {
+      "name": "New",
+      "description": "Starts over with an empty scene.",
+      "blender": "New"
+    },
+    "openFile": {
+      "name": "Open",
+      "description": "Opens a model that you saved before.",
+      "blender": "Open"
+    },
+    "save": {
+      "name": "Save",
+      "description": "Writes your model to its file. The previous version stays as a backup.",
+      "blender": "Save"
+    },
+    "saveAs": {
+      "name": "Save As",
+      "description": "Saves your model under another name or in another place.",
+      "blender": "Save As"
+    },
+    "addPicture": {
+      "name": "Reference Picture",
+      "description": "Puts a photo, a drawing or a plan to model along into the scene: PNG or JPEG.",
+      "blender": "Reference Image"
+    },
+    "importFile": {
+      "name": "Import",
+      "description": "Adds a model made in another program to the scene: glTF, OBJ, STL.",
+      "blender": "Import"
+    },
+    "exportFile": {
+      "name": "Export",
+      "description": "Writes your model to a file for another program or a 3D printer.",
+      "blender": "Export"
+    },
+    "select": {
+      "name": "Select",
+      "description": "Selects what you click. Drag from an empty spot to select everything in a box.",
+      "blender": "Select Box"
+    },
+    "lassoSelect": {
+      "name": "Lasso Select",
+      "description": "Draw a line around what you want; when you let go, everything inside is selected. Shift adds, Ctrl takes away.",
+      "short": "Lasso",
+      "blender": "Select Lasso"
+    },
+    "brushSelect": {
+      "name": "Brush Select",
+      "description": "Whatever you brush over is selected. Shift adds, Ctrl takes away. The wheel changes the size of the brush.",
+      "short": "Brush",
+      "blender": "Select Circle"
+    },
+    "move": {
+      "name": "Move",
+      "description": "Drag what you selected to another place. The arrows move it in one direction.",
+      "blender": "Move"
+    },
+    "rotate": {
+      "name": "Rotate",
+      "description": "Drag one of the rings to turn what you selected.",
+      "blender": "Rotate"
+    },
+    "resize": {
+      "name": "Resize",
+      "description": "Drag the cube in the middle to grow in every direction. The cubes at the ends stretch one way.",
+      "blender": "Scale"
+    },
+    "measure": {
+      "name": "Measure",
+      "description": "Drag from one point to another to see the real distance. It snaps to corners.",
+      "blender": "Measure"
+    },
+    "snap": {
+      "name": "Snap",
+      "description": "While on, what you drag lands on round measures such as 10 cm or 15 degrees. It can also dock at the corners, edges or faces of other objects.",
+      "blender": "Snap"
+    },
+    "soft": {
+      "name": "Soft Selection",
+      "description": "When you pull a part, its surroundings come along, less with the distance. For hills, dents and curves. Turn the wheel while dragging to change the reach.",
+      "blender": "Proportional Editing"
+    },
+    "mirrorEditing": {
+      "name": "Mirror",
+      "description": "While it is on, whatever you do on one side also happens on the other. For faces, bodies, cars and anything with two equal sides. The mirror stands in the centre of the object.",
+      "blender": "Mirror Editing / Symmetry"
+    },
+    "symmetrize": {
+      "name": "Make Symmetric",
+      "description": "Copies one side of the object to the other, so that both are alike. The side where something is selected stays; you can change that afterwards.",
+      "blender": "Symmetrize"
+    },
+    "wireframe": {
+      "name": "Wireframe",
+      "description": "Only the edges can be seen.",
+      "blender": "Wireframe"
+    },
+    "xray": {
+      "name": "X-Ray",
+      "description": "Objects become transparent, so you see what is behind and inside them.",
+      "blender": "X-Ray"
+    },
+    "viewSettings": {
+      "name": "View Settings",
+      "description": "Choose what can be seen besides the model: the grid, the axes, the face directions and the numbers of the scene.",
+      "blender": "Viewport Overlays"
+    },
+    "dropToGround": {
+      "name": "Drop to Ground",
+      "description": "Puts an object that floats or is below the ground exactly on the ground."
+    },
+    "align": {
+      "name": "Align",
+      "description": "Lines up the selected objects or makes the gaps between them equal.",
+      "blender": "Align Objects"
+    },
+    "addCube": {
+      "name": "Cube",
+      "description": "Adds a cube to the scene. A good start for boxes, tables and houses.",
+      "blender": "Cube"
+    },
+    "addSphere": {
+      "name": "Sphere",
+      "description": "Adds a sphere to the scene.",
+      "blender": "UV Sphere"
+    },
+    "addCylinder": {
+      "name": "Cylinder",
+      "description": "Adds a cylinder to the scene. A good start for cups, wheels and table legs.",
+      "blender": "Cylinder"
+    },
+    "addCone": {
+      "name": "Cone",
+      "description": "Adds a cone to the scene.",
+      "blender": "Cone"
+    },
+    "addPlane": {
+      "name": "Plane",
+      "description": "Adds a flat surface to the scene. Use it as a floor or a wall.",
+      "blender": "Plane"
+    },
+    "addTorus": {
+      "name": "Ring",
+      "description": "Adds a ring with a hole in the middle to the scene.",
+      "blender": "Torus"
+    },
+    "addIcosphere": {
+      "name": "Triangle Sphere",
+      "description": "Adds a sphere made of equal triangles (Ico Sphere).",
+      "blender": "Ico Sphere"
+    },
+    "duplicate": {
+      "name": "Duplicate",
+      "description": "Puts a copy of the selected object next to it.",
+      "blender": "Duplicate Objects"
+    },
+    "duplicateLinked": {
+      "name": "Linked Copy",
+      "description": "Adds a copy with the same shape: when you edit points or faces of one, the other changes, too. Place, rotation and size stay separate.",
+      "blender": "Duplicate Linked"
+    },
+    "delete": {
+      "name": "Delete",
+      "description": "Removes what you selected: an object or, while editing, its parts. Undo brings it back.",
+      "blender": "Delete"
+    },
+    "selectAll": {
+      "name": "Select All",
+      "description": "Selects all visible objects or, while editing, all parts of the object.",
+      "blender": "Select All"
+    },
+    "rename": {
+      "name": "Rename",
+      "description": "Gives the selected object a name of your own.",
+      "blender": "Rename Active Object"
+    },
+    "hide": {
+      "name": "Hide",
+      "description": "The selected object leaves the screen but is not deleted. The eye in the list brings it back.",
+      "blender": "Hide Selected"
+    },
+    "showOnly": {
+      "name": "Show Only Selected",
+      "description": "Hides everything else. Press again and it all comes back.",
+      "blender": "Local View"
+    },
+    "showHidden": {
+      "name": "Show Hidden",
+      "description": "Shows everything you have hidden again.",
+      "blender": "Show Hidden Objects"
+    },
+    "commandSearch": {
+      "name": "Search Commands",
+      "description": "Finds a tool by its name and runs it.",
+      "blender": "Menu Search"
+    },
+    "roundMenu": {
+      "name": "Right-Click Menu",
+      "description": "Right-click in the 3D view: what you can do there opens around the pointer.",
+      "blender": "Context Menu"
+    },
+    "settings": {
+      "name": "Settings",
+      "description": "Language, colours, unit of length and navigation.",
+      "blender": "Preferences"
+    },
+    "shortcuts": {
+      "name": "Shortcuts",
+      "description": "Shows which key does what.",
+      "blender": "Keymap"
+    },
+    "about": {
+      "name": "About",
+      "description": "The version of the program and the open source software in it.",
+      "blender": "About"
+    },
+    "report": {
+      "name": "Save Problem Report",
+      "description": "Writes a file that tells what happened when something went wrong. It is not sent anywhere.",
+      "blender": "Report a Bug"
+    },
+    "repeatLast": {
+      "name": "Do Again",
+      "description": "Applies your last action once more to the selected object. After duplicating, it makes a row of copies.",
+      "blender": "Repeat Last"
+    },
+    "copy": {
+      "name": "Copy",
+      "description": "Remembers the selected object. You can paste it even after opening another file.",
+      "blender": "Copy Objects"
+    },
+    "cut": {
+      "name": "Cut",
+      "description": "Remembers the selected object and removes it from the scene.",
+      "blender": "Cut"
+    },
+    "paste": {
+      "name": "Paste",
+      "description": "Adds the object that you copied to the scene; with Ctrl + V also a picture copied in another program.",
+      "blender": "Paste Objects"
+    },
+    "group": {
+      "name": "Group",
+      "description": "Keeps the selected objects together: a click on one selects all. Double-click to get a single one.",
+      "blender": "New Collection"
+    },
+    "ungroup": {
+      "name": "Ungroup",
+      "description": "Makes the objects of the group separate again. Nothing is deleted.",
+      "blender": "Remove from Collection"
+    },
+    "attach": {
+      "name": "Attach",
+      "description": "The selected object follows another one: when that moves or turns, this goes along.",
+      "blender": "Parent"
+    },
+    "detach": {
+      "name": "Detach",
+      "description": "The selected object no longer follows another one. It stays where it is.",
+      "blender": "Clear Parent"
+    },
+    "extrude": {
+      "name": "Pull Out",
+      "description": "Pull a face and walls grow behind it. Push it in to make a hollow.",
+      "blender": "Extrude"
+    },
+    "spin": {
+      "name": "Pull Around",
+      "description": "Pulls your selection around an axis: a line becomes a vase, a face a ring, and with a rise a spring.",
+      "blender": "Spin / Screw"
+    },
+    "shear": {
+      "name": "Lean",
+      "description": "Tilts your selection to one side: the bottom stays in place, and the higher a part is, the farther it moves.",
+      "blender": "Shear"
+    },
+    "inset": {
+      "name": "Inset",
+      "description": "Draws a smaller face inside a face. For windows, frames or the rim of a cup.",
+      "blender": "Inset Faces"
+    },
+    "bevel": {
+      "name": "Round Edges",
+      "description": "Rounds a sharp edge off. Take a face to round all of its edges.",
+      "blender": "Bevel"
+    },
+    "cutLoop": {
+      "name": "Loop Cut",
+      "description": "Adds a new line of edges around the object. It gives you more parts to shape.",
+      "blender": "Loop Cut"
+    },
+    "knife": {
+      "name": "Knife",
+      "description": "Click a line onto the surface, and the model is cut along it. The new edges are exactly where you want them.",
+      "blender": "Knife"
+    },
+    "slide": {
+      "name": "Slide Edges",
+      "description": "Slides a line of edges over the surface; the object keeps its shape. A selected point slides along one of its own edges.",
+      "blender": "Edge Slide, Vertex Slide"
+    },
+    "weld": {
+      "name": "Weld to Target",
+      "description": "Drag a point onto another one: the two become one, and the target stays in place.",
+      "blender": "Merge at Last, Target Weld"
+    },
+    "rip": {
+      "name": "Tear Open",
+      "description": "Opens the surface along the selected edges or at a point, and pulls the side you drag away.",
+      "blender": "Rip"
+    },
+    "bisect": {
+      "name": "Plane Cut",
+      "description": "Draw a line across the model: one side of it goes away, as if cut with a saw. You can choose afterwards which side stays. For a perfectly level cut, turn on Flat View first and look from the front.",
+      "blender": "Bisect"
+    },
+    "editMode": {
+      "name": "Start / Finish Editing",
+      "description": "Goes to the points, edges and faces of the selected object, and back again.",
+      "blender": "Toggle Edit Mode"
+    },
+    "editPoints": {
+      "name": "Point",
+      "description": "Clicks select corner points.",
+      "blender": "Vertex Select"
+    },
+    "editEdges": {
+      "name": "Edge",
+      "description": "Clicks select edges, the lines between two points.",
+      "blender": "Edge Select"
+    },
+    "editFaces": {
+      "name": "Face",
+      "description": "Clicks select faces. The easiest way to begin.",
+      "blender": "Face Select"
+    },
+    "subdivide": {
+      "name": "Subdivide",
+      "description": "Cuts the selected faces or edges in the middle, for more parts to shape.",
+      "blender": "Subdivide"
+    },
+    "unsubdivide": {
+      "name": "Un-Subdivide",
+      "description": "Takes out every second line of faces that are divided evenly: the reverse of Subdivide.",
+      "blender": "Un-Subdivide"
+    },
+    "merge": {
+      "name": "Merge",
+      "description": "Brings the selected points together into one.",
+      "blender": "Merge"
+    },
+    "fill": {
+      "name": "Fill",
+      "description": "Puts a face between the selected edges or points. Closes holes.",
+      "blender": "Fill"
+    },
+    "bridge": {
+      "name": "Bridge",
+      "description": "Joins two selected faces or two lines of edges with new faces. Also makes tunnels.",
+      "blender": "Bridge Edge Loops"
+    },
+    "dissolve": {
+      "name": "Dissolve",
+      "description": "Removes what you selected without a hole: the faces around it become one.",
+      "blender": "Dissolve"
+    },
+    "selectLinked": {
+      "name": "Select Linked",
+      "description": "Selects everything that hangs together with what you selected.",
+      "blender": "Select Linked"
+    },
+    "selectLoop": {
+      "name": "Select Loop",
+      "description": "Selects the whole line that runs on from the selected edge. Double-clicking an edge does the same.",
+      "blender": "Select Edge Loops"
+    },
+    "selectRing": {
+      "name": "Select Ring",
+      "description": "Also selects the edges across from the selected one, like the rungs of a ladder.",
+      "blender": "Select Edge Rings"
+    },
+    "selectInvert": {
+      "name": "Select Inverse",
+      "description": "Lets go of what is selected and selects the rest.",
+      "blender": "Invert"
+    },
+    "selectMore": {
+      "name": "Select More",
+      "description": "Also selects one row around the selection.",
+      "blender": "Select More"
+    },
+    "selectLess": {
+      "name": "Select Less",
+      "description": "Lets go of the outermost row of the selection.",
+      "blender": "Select Less"
+    },
+    "selectTrait": {
+      "name": "Select by Trait",
+      "description": "Finds and selects what you look for: holes, loose parts, inner faces, sharp edges.",
+      "blender": "Select All by Trait"
+    },
+    "findOpenEdges": {
+      "name": "Where Are the Holes?",
+      "description": "Selects the edges where the surface ends. To go there, press Focus on Selected.",
+      "blender": "Select Non Manifold: Boundaries"
+    },
+    "findCrowdedEdges": {
+      "name": "Edges with Too Many Faces",
+      "description": "Selects edges where three or more faces meet. They cause trouble in 3D printing.",
+      "blender": "Select Non Manifold: Multiple Faces"
+    },
+    "findInterior": {
+      "name": "Inner Faces",
+      "description": "Selects walls that are closed in by the body. Nobody sees them from outside; you can delete them.",
+      "blender": "Select Interior Faces"
+    },
+    "findLoose": {
+      "name": "Loose Parts",
+      "description": "Selects edges and points that belong to no face.",
+      "blender": "Select Loose Geometry"
+    },
+    "findManySided": {
+      "name": "Many-Sided Faces",
+      "description": "Selects faces with more than four corners.",
+      "blender": "Select Faces by Sides: Greater Than 4"
+    },
+    "findTriangles": {
+      "name": "Triangles",
+      "description": "Selects faces with three corners.",
+      "blender": "Select Faces by Sides: Equal To 3"
+    },
+    "findSharp": {
+      "name": "Sharp Edges",
+      "description": "Selects edges where the surface bends by more than 30 degrees. You can change the angle afterwards.",
+      "blender": "Select Sharp Edges"
+    },
+    "selectSimilar": {
+      "name": "Select Similar",
+      "description": "Selects everything that is like the selected part: of the same size, in the same direction or with as many edges.",
+      "blender": "Select Similar"
+    },
+    "similarSize": {
+      "name": "Same Size",
+      "description": "Selects faces with the same area, or edges with the same length.",
+      "blender": "Select Similar: Area, Length"
+    },
+    "similarDirection": {
+      "name": "Same Direction",
+      "description": "Selects faces that look the same way, or edges that run the same way.",
+      "blender": "Select Similar: Normal, Direction"
+    },
+    "similarCount": {
+      "name": "Same Number of Edges",
+      "description": "Selects faces with as many corners, or points where as many edges meet. For edges the number of faces counts.",
+      "blender": "Select Similar: Polygon Sides, Connecting Edges"
+    },
+    "selectPath": {
+      "name": "Select Way Between",
+      "description": "Selects the shortest way between the two selected parts.",
+      "blender": "Select Shortest Path"
+    },
+    "selectEvery": {
+      "name": "Select Every Other",
+      "description": "Keeps one part of the selected row and lets go of the next. You can change how many are kept afterwards.",
+      "blender": "Checker Deselect"
+    },
+    "smoothLook": {
+      "name": "Smooth Look",
+      "description": "Shows the surface as round. Sharp edges stay sharp; the shape does not change.",
+      "blender": "Shade Auto Smooth"
+    },
+    "flatLook": {
+      "name": "Flat Look",
+      "description": "Shows every face as flat.",
+      "blender": "Shade Flat"
+    },
+    "smoothByAngle": {
+      "name": "By Angle",
+      "description": "Shows the surface as smooth. Edges that bend more than the angle you choose become sharp.",
+      "blender": "Shade Smooth by Angle"
+    },
+    "markSharp": {
+      "name": "Make Sharp",
+      "description": "The smooth surface ends at the selected edges, so they stand out. The shape does not change.",
+      "blender": "Mark Sharp"
+    },
+    "clearSharp": {
+      "name": "Clear Sharpness",
+      "description": "The selected edges are no longer sharp; the smooth surface goes on across them.",
+      "blender": "Clear Sharp"
+    },
+    "fixFacing": {
+      "name": "Fix Direction",
+      "description": "Turns faces outwards that are inside out and look pink. Nothing has to be selected.",
+      "blender": "Recalculate Outside"
+    },
+    "flipFacing": {
+      "name": "Flip Faces",
+      "description": "Turns the front of the selected faces to the back.",
+      "blender": "Flip Normals"
+    },
+    "separate": {
+      "name": "Separate",
+      "description": "Turns the selected faces into an object of their own.",
+      "blender": "Separate"
+    },
+    "closeHoles": {
+      "name": "Close Holes",
+      "description": "Closes the holes in the surface with one face each.",
+      "blender": "Fill Holes"
+    },
+    "mergeNear": {
+      "name": "Merge Close Points",
+      "description": "Makes one point out of points that lie almost at the same place.",
+      "blender": "Merge by Distance"
+    },
+    "dissolveFlat": {
+      "name": "Simplify Flat Areas",
+      "description": "Makes one face out of neighbours that lie in one plane. The shape stays the same.",
+      "blender": "Limited Dissolve"
+    },
+    "deleteLoose": {
+      "name": "Delete Loose Parts",
+      "description": "Deletes edges and points that belong to no face.",
+      "blender": "Delete Loose"
+    },
+    "inflate": {
+      "name": "Inflate",
+      "description": "Pushes the selected surface outwards, equally far everywhere. A negative number pulls it in.",
+      "blender": "Shrink/Fatten"
+    },
+    "relax": {
+      "name": "Relax",
+      "description": "Evens out dents and bumps in the selection. Press it again for more.",
+      "blender": "Smooth Vertices"
+    },
+    "toSphere": {
+      "name": "Round to a Sphere",
+      "description": "Makes the selection round like a ball. If a shape has few points, use Subdivide first.",
+      "blender": "To Sphere"
+    },
+    "scatter": {
+      "name": "Scatter",
+      "description": "Moves the selected points a little at random: for rocks or rough ground.",
+      "blender": "Randomize"
+    },
+    "triangulate": {
+      "name": "Split into Triangles",
+      "description": "Splits the selected faces into triangles, from corner to corner or from the middle.",
+      "blender": "Triangulate / Poke Faces"
+    },
+    "joinTriangles": {
+      "name": "Join Triangles",
+      "description": "Makes faces with four corners out of selected triangles that lie side by side.",
+      "blender": "Tris to Quads"
+    },
+    "split": {
+      "name": "Split Off",
+      "description": "Detaches the selected faces, or opens the surface along the selected edges. It stays one object; pull the loose part away with Move.",
+      "blender": "Split"
+    },
+    "join": {
+      "name": "Join",
+      "description": "Makes one object out of the selected ones. Separate takes them apart again.",
+      "blender": "Join"
+    },
+    "originToBase": {
+      "name": "At the Base",
+      "description": "Puts the center point below the object, in the middle. The object stays in place.",
+      "blender": "Set Origin"
+    },
+    "originToCenter": {
+      "name": "In the Middle",
+      "description": "Puts the center point into the middle of the object. The object stays in place.",
+      "blender": "Origin to Geometry"
+    },
+    "applyTransform": {
+      "name": "Apply Transform",
+      "description": "Makes the way the object stands now, and its size, its new start: the rotation goes back to zero and the axes are straight. It looks the same.",
+      "blender": "Apply Transform"
+    },
+    "makeUnique": {
+      "name": "Separate Shape",
+      "description": "Gives the selected object a shape of its own. It no longer changes together with its linked copies.",
+      "blender": "Make Single User"
+    }
+  },
+  "command": {
+    "unknown": "Action",
+    "object": {
+      "add": "Adding a shape",
+      "delete": "Deleting",
+      "duplicate": "Duplicating",
+      "move": "Moving",
+      "rotate": "Rotating",
+      "resize": "Resizing",
+      "setPosition": "Changing the position",
+      "setRotation": "Changing the angle",
+      "setTransform": "Changing position and angle",
+      "setSize": "Changing the size",
+      "dropToGround": "Dropping to the ground",
+      "rename": "Renaming",
+      "setVisible": "Hiding / showing",
+      "align": "Aligning",
+      "distribute": "Equal spacing",
+      "import": "Importing",
+      "paste": "Pasting",
+      "attach": "Attaching",
+      "detach": "Detaching",
+      "join": "Joining",
+      "setOrigin": "Moving the center point",
+      "applyTransform": "Applying the transform",
+      "makeUnique": "Making the shape independent",
+      "setSmooth": "Surface look",
+      "smoothByAngle": "Smooth by angle"
+    },
+    "selection": {
+      "set": "Selecting"
+    },
+    "group": {
+      "create": "Grouping",
+      "dissolve": "Ungrouping",
+      "rename": "Renaming a group"
+    },
+    "edit": {
+      "start": "Starting to edit",
+      "stop": "Finishing editing",
+      "select": "Selecting parts",
+      "selectBy": "Selecting parts",
+      "selectKind": "Point / edge / face",
+      "selectTrait": "Selecting by trait",
+      "selectSimilar": "Selecting similar parts",
+      "selectPath": "Selecting the way between",
+      "selectEvery": "Selecting every other part",
+      "setMirror": "Mirror"
+    },
+    "mesh": {
+      "move": "Moving a part",
+      "rotate": "Rotating a part",
+      "resize": "Resizing a part",
+      "extrude": "Pulling out",
+      "spin": "Pulling around",
+      "shear": "Leaning",
+      "inset": "Insetting",
+      "cutLoop": "Cutting a loop",
+      "slide": "Sliding edges",
+      "slidePoints": "Sliding points",
+      "merge": "Merging points",
+      "weld": "Welding to a target",
+      "fill": "Filling",
+      "bridge": "Bridge",
+      "bevel": "Rounding edges",
+      "knife": "Cutting with the knife",
+      "bisect": "Cutting with a plane",
+      "symmetrize": "Making both sides alike",
+      "mergeNear": "Merge close points",
+      "deleteLoose": "Delete loose parts",
+      "closeHoles": "Close holes",
+      "dissolveFlat": "Simplify flat areas",
+      "subdivide": "Subdividing",
+      "unsubdivide": "Un-subdividing",
+      "inflate": "Inflating",
+      "relax": "Relaxing",
+      "toSphere": "Rounding to a sphere",
+      "scatter": "Scattering",
+      "triangulate": "Splitting into triangles",
+      "joinTriangles": "Joining triangles",
+      "split": "Splitting off",
+      "rip": "Tearing open",
+      "delete": "Deleting a part",
+      "dissolve": "Dissolving",
+      "flip": "Flipping faces",
+      "fixFacing": "Fixing the face direction",
+      "setSmooth": "Surface look",
+      "markSharp": "Edge sharpness",
+      "separate": "Separating"
+    },
+    "image": {
+      "add": "Adding a picture",
+      "setLook": "Look of the picture"
+    }
+  },
+  "viewport": {
+    "label": "3D view",
+    "gridScale": "One square: {{spacing, length}}"
+  },
+  "nav": {
+    "label": "Moving around the view",
+    "orbit": {
+      "name": "Turn",
+      "description": "You go around the model."
+    },
+    "pan": {
+      "name": "Slide",
+      "description": "You slide the view sideways, up or down."
+    },
+    "zoom": {
+      "name": "Zoom",
+      "description": "Drag up to come closer, down to move away."
+    },
+    "holdAndDrag": "Hold it down and drag, or use the arrow keys.",
+    "showAll": {
+      "name": "Show All",
+      "description": "Lost? Press this and the whole model fits the screen.",
+      "blender": "Frame All"
+    },
+    "focus": {
+      "name": "Focus on Selected",
+      "description": "The selected object fills the screen, and the view turns around it.",
+      "blender": "Frame Selected"
+    },
+    "flat": {
+      "name": "Flat View",
+      "description": "Things far away do not look smaller. Look from the front, side or top to compare sizes.",
+      "blender": "Orthographic"
+    },
+    "device": {
+      "label": "Move around with a touchpad",
+      "title": "What are you using?",
+      "mouse": "Mouse",
+      "touchpad": "Touchpad",
+      "description": "The view listens for the gestures of the one you choose."
+    }
+  },
+  "view": {
+    "label": "View cube",
+    "description": "Press a side to look at the model from there. Sides you cannot see wait under the cube.",
+    "front": "Front",
+    "back": "Back",
+    "left": "Left",
+    "right": "Right",
+    "top": "Top",
+    "bottom": "Bottom"
+  },
+  "frame": {
+    "rotate": "Turns around",
+    "resize": "Stays in place",
+    "axes": "Axes",
+    "rotateDescription": "What should it turn around? Middle: the exact middle of what is selected. Center point: every object turns around its own.",
+    "resizeDescription": "What should stay where it is while the size changes? Center point: every object grows from its own, and the gaps stay.",
+    "partsDescription": "The middle of the selected parts stays in place, or the center point of the object.",
+    "axesDescription": "Which way should X, Y and Z point? World: always the same way, Z is up. Object: they turn with the object; with several objects, those of the first one.",
+    "around": {
+      "base": "Base",
+      "middle": "Middle",
+      "origin": "Center point",
+      "origins": "Own center points",
+      "objectOrigin": "Object's center point"
+    },
+    "along": {
+      "world": "World",
+      "own": "Object"
+    }
+  },
+  "viewSettings": {
+    "button": "View",
+    "grid": {
+      "name": "Grid",
+      "note": "The squares on the ground."
+    },
+    "axes": {
+      "name": "Axes",
+      "note": "The red line shows the X direction, the green one Y."
+    },
+    "directions": {
+      "name": "Face directions",
+      "note": "On the selected object, a short line shows the front of every face. Come closer to see those of small faces."
+    },
+    "statistics": {
+      "name": "Numbers of the scene",
+      "note": "How many objects, points, edges, faces and triangles there are, in the corner.",
+      "selected": "Selected",
+      "scene": "Scene",
+      "objects": "Objects",
+      "points": "Points",
+      "edges": "Edges",
+      "faces": "Faces",
+      "triangles": "Triangles"
+    }
+  },
+  "softSettings": {
+    "name": "Soft Selection Settings",
+    "description": "Choose how the surroundings come along: how pointed the hill is, and whether separate parts come too.",
+    "connected": "What is not joined to the selection stays where it is, however near: pull one finger and the next one does not come."
+  },
+  "snapTo": {
+    "label": "Snap to",
+    "grid": "Grid",
+    "corner": "Corner",
+    "edge": "Edge",
+    "face": "Face"
+  },
+  "panel": {
+    "label": "Panels",
+    "scene": {
+      "name": "Scene List",
+      "blender": "Outliner",
+      "empty": "There are no objects in the scene.",
+      "search": "Filter by name",
+      "nothingFound": "No object fits this filter.",
+      "filter": {
+        "label": "Which ones to show",
+        "all": "All",
+        "visible": "Visible",
+        "hidden": "Hidden",
+        "selected": "Selected"
+      }
+    },
+    "properties": {
+      "name": "Properties",
+      "blender": "Properties",
+      "empty": "Select an object to see its name, place and size."
+    },
+    "lastOperation": {
+      "name": "Adjust last action",
+      "blender": "Adjust Last Operation",
+      "empty": "After you use a tool, you will fine-tune its result here.",
+      "nothing": "The last action has no number to adjust."
+    },
+    "history": {
+      "name": "History",
+      "blender": "Undo History",
+      "start": "Start"
+    }
+  },
+  "object": {
+    "size": "Real size",
+    "width": "Width",
+    "depth": "Depth",
+    "height": "Height",
+    "details": "Model detail",
+    "points": "Points",
+    "faces": "Faces",
+    "triangles": "Triangles",
+    "unnamed": "Unnamed object",
+    "image": "Picture",
+    "group": "Group",
+    "name": "Name",
+    "groupName": "Name of the group",
+    "position": "Position",
+    "rotation": "Rotation",
+    "hide": "{{name}}: hide",
+    "show": "{{name}}: show",
+    "selectedCount_one": "{{count}} object selected",
+    "selectedCount_other": "{{count}} objects selected",
+    "sizeTogether": "Room they take together",
+    "selectOne": "Select a single object to change its details.",
+    "hiddenCount_one": "{{count}} object hidden",
+    "hiddenCount_other": "{{count}} objects hidden",
+    "openGroup": "{{name}}: show what is inside",
+    "closeGroup": "{{name}}: close",
+    "follows": "Attached to",
+    "followsNothing": "Nothing",
+    "followsMixed": "Different objects",
+    "attachedTo": "Attached to: {{name}}",
+    "edges": "Edges",
+    "surface": "Surface",
+    "origin": "Center point",
+    "transform": "Transform",
+    "sharedShape": "Shared shape",
+    "sharedWith_one": "Shares its shape with {{count}} other object. Editing one changes both.",
+    "sharedWith_other": "Shares its shape with {{count}} other objects. Editing one changes all of them.",
+    "sharedSelected_one": "{{count}} of the selected objects shares its shape with others.",
+    "sharedSelected_other": "{{count}} of the selected objects share their shape with others.",
+    "together": "Together"
+  },
+  "field": {
+    "less": "{{name}}: less",
+    "more": "{{name}}: more",
+    "size": "Edge",
+    "radius": "Radius",
+    "height": "Height",
+    "tubeRadius": "Ring thickness (radius)",
+    "segments": "Segments",
+    "rings": "Rows",
+    "tubeSegments": "Ring segments",
+    "subdivisions": "Detail",
+    "offset": "Shift",
+    "angle": "Angle",
+    "factor": "Times",
+    "scale": "Size",
+    "distance": "Distance",
+    "frame": "Frame",
+    "raise": "Raise",
+    "width": "Width",
+    "steps": "Steps",
+    "cuts": "Cuts",
+    "twist": "Twist",
+    "near": "Farthest apart",
+    "reach": "Reach",
+    "brushSize": "Brush size",
+    "falloff": "Fades out",
+    "connected": "Only connected parts",
+    "mostEdges": "Most edges (0: all)",
+    "opacity": "Opacity",
+    "bend": "Most bend",
+    "smoothUpTo": "Smooth up to",
+    "leastBend": "Least bend",
+    "tolerance": "May differ by",
+    "oneIn": "Keep one in",
+    "passOver": "Skip first",
+    "which": "Look for",
+    "alikeBy": "Alike in",
+    "strength": "Strength",
+    "repeats": "Repeats",
+    "rim": "Open edges too",
+    "roundness": "Roundness",
+    "seed": "Variation",
+    "another": "Try another variation",
+    "triangles": "Split",
+    "slant": "Most slant",
+    "grid": "As a grid",
+    "slide": "Slide",
+    "rise": "Rise per turn",
+    "center": "Center",
+    "axis": "Axis",
+    "along": "Leans along",
+    "up": "Grows along",
+    "fixedAt": "Stays in place at",
+    "way": "Faces",
+    "each": "Each face by itself",
+    "mergeAt": "Where",
+    "part": "What stays",
+    "close": "Close the cut",
+    "sides": "Which two sides",
+    "keptSide": "Side that stays"
+  },
+  "shape": {
+    "cube": "Cube",
+    "sphere": "Sphere",
+    "icosphere": "Triangle Sphere",
+    "cylinder": "Cylinder",
+    "cone": "Cone",
+    "plane": "Plane",
+    "torus": "Ring"
+  },
+  "tutorial": {
+    "open": "Open lesson",
+    "label": "Lesson",
+    "step": "Step {{step}} of {{count}}",
+    "next": "Continue",
+    "doIt": "Do it for me",
+    "hint": "Hint",
+    "restart": "Restart step",
+    "skip": "Skip",
+    "leave": "Leave the lesson",
+    "stuck": "The object that this step needs is no longer in the scene. Restart step brings it back.",
+    "cannotRestart": "That did not work: the scene cannot go back to how it began. If you like, it is built anew.",
+    "noExample": "The example cannot be added now: an object that it needs may have been deleted. What you made is still there; if you like, the scene is built from the start.",
+    "rebuild": "Build the scene anew",
+    "finished": "Lesson finished",
+    "finishedText": "Well done, you have finished \"{{title}}\".",
+    "following": "Next: {{title}}",
+    "challenge": "Exercise",
+    "goal": "Goal",
+    "missing": "Not there yet",
+    "challengeFinished": "Exercise finished",
+    "challengeFinishedText": "Well done, you have finished the exercise \"{{title}}\".",
+    "all": "All lessons",
+    "listText": "You learn by doing, in a scene of your own. Every lesson takes a few minutes.",
+    "minutes_one": "About {{count}} minute",
+    "minutes_other": "About {{count}} minutes",
+    "done": "Finished",
+    "start": "Start",
+    "resume": "Go on from step {{step}}",
+    "again": "Do it again",
+    "fromStart": "Start over"
+  },
+  "roundMenu": {
+    "stroke": "Once you know where something is: hold the right button, pull that way, let go."
+  },
+  "recorder": {
+    "on": "Recording",
+    "off": "Recording finished",
+    "empty": "Now make the model that the lesson ends with. Everything you do becomes a step here; what you undo disappears.",
+    "prepared": "This scene is not a new document. If the lesson should begin like this, save it now as start.polyfinch; if not, press [Ctrl] + [N] for a new document.",
+    "tooMany": "{{count}} steps are too many: a lesson has at most {{most}}. Merge or delete some in the draft.",
+    "problems_one": "{{count}} place in the draft needs a correction by hand; the lesson check (npm run check) says which one.",
+    "problems_other": "{{count}} places in the draft need a correction by hand; the lesson check (npm run check) says which ones.",
+    "save": "Save Draft",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "Could not copy",
+    "stop": "Finish Recording",
+    "again": "Record Again",
+    "close": "Close the recording and discard the draft",
+    "fileKind": "Lesson draft"
+  },
+  "hint": {
+    "label": "What you can use right now",
+    "tool": {
+      "select": "[Left button] or drag from an empty spot",
+      "move": "drag the object or an arrow",
+      "rotate": "drag a ring",
+      "resize": "drag one of the cubes",
+      "lassoSelect": "draw a line around things, [Shift] adds",
+      "brushSelect": "brush over things, [Shift] adds",
+      "measure": "drag from one point to another",
+      "extrude": "take a face and pull it out",
+      "inset": "take a face and drag towards its middle",
+      "bevel": "take an edge or a face and pull",
+      "cutLoop": "point at the model, see the line, click",
+      "knife": "click where the cut begins, best on an edge",
+      "slide": "take an edge or a point and slide it",
+      "weld": "take a point, let go on another one",
+      "rip": "take an edge or a point and pull",
+      "bisect": "draw a line right across the model"
+    },
+    "knife": {
+      "next": "[Left button] next point",
+      "cut": "[Enter] or double-click: cut",
+      "close": "Click the first point: close and cut",
+      "closes": "[Left button] closes the line and cuts",
+      "back": "[Esc] takes back the last point",
+      "held": "The view stands still until you cut"
+    },
+    "drag": {
+      "cancel": "[Esc] cancel",
+      "fine": "[Shift] slow and fine",
+      "snap": "[Ctrl] in steps",
+      "free": "[Ctrl] without snapping",
+      "straight": "[Ctrl] exactly level, upright or in steps of 15°",
+      "dock": "[Ctrl] snap",
+      "axis": "[X] [Y] [Z] lock to one direction",
+      "reach": "[Wheel] reach",
+      "number": "Type a number: exact value",
+      "length": "Type a length, such as 30 cm",
+      "cuts": "Type a number: how many cuts",
+      "percent": "Type a number: percent"
+    },
+    "mouse": {
+      "orbit": "Drag with the [Middle button], or [Alt] + [Left button]",
+      "pan": "Drag with [Shift] + [Middle button]",
+      "zoom": "[Wheel]",
+      "zoomWithBrush": "[Ctrl] + [Wheel]"
+    },
+    "touchpad": {
+      "orbit": "Drag with [Two fingers]",
+      "pan": "Drag with [Shift] + [Two fingers]",
+      "zoom": "Pinch with [Two fingers]"
+    },
+    "editTool": {
+      "select": "[Left button] or drag a box, [Shift] adds",
+      "move": "drag a part or an arrow",
+      "bisect": "cuts the selection; click outside for all"
+    },
+    "onlySelectedFaces": "only the selected faces"
+  },
+  "error": {
+    "gpu": {
+      "title": "The 3D view could not open on this computer",
+      "body": "Polyfinch uses the graphics card to draw your model. Your graphics card or its driver does not offer the feature it needs (WebGL 2) right now.",
+      "step1": "Open Windows Update and install waiting updates and the graphics card driver.",
+      "step2": "Restart the computer and open Polyfinch again.",
+      "step3": "If you are connected remotely (Remote Desktop), open the app at the computer itself."
+    },
+    "start": {
+      "title": "Polyfinch could not start",
+      "step1": "Press the button below to try again.",
+      "step2": "If that does not help, close Polyfinch and open it again.",
+      "step3": "If it still fails, install the app again; its files may be missing or damaged."
+    },
+    "crash": {
+      "title": "Something unexpected happened",
+      "step1": "Press the button below to open the app afresh.",
+      "step2": "If the same action causes it again, copy the technical details and keep them; they help when you report the problem."
+    },
+    "unexpected": {
+      "title": "Something went wrong while drawing the screen",
+      "body": "This window of the app cannot continue. This is not your fault.",
+      "step1": "Press the button below to open the app afresh.",
+      "step2": "If the same action causes it again, copy the technical details and keep them; they help when you report the problem."
+    },
+    "whatToDo": "What you can do",
+    "retry": "Start again",
+    "details": "Technical details",
+    "core": {
+      "loadFailed": "The part that calculates models did not open. Nothing on your computer was harmed; try the steps below in order.",
+      "crashed": "The part that calculates models stopped and cannot continue in this window. This is not your fault; start the app again."
+    },
+    "mesh": {
+      "invalid": "This action would have produced a broken model, so it was not done. Change the values and try again."
+    },
+    "shape": {
+      "sizeOutOfRange": "This size cannot be used. Enter a value between {{min, length}} and {{max, length}}.",
+      "segmentsOutOfRange": "{{segments}} segments cannot be used. Enter a number between {{min}} and {{max}}."
+    },
+    "document": {
+      "objectNotFound": "This object is no longer in the scene (number {{id}}). Choose another one in the Scene List.",
+      "corrupt": "Information about a model in the scene is missing (number {{id}}). Start the app again.",
+      "groupNotFound": "This group no longer exists (number {{id}}). Choose another one in the Scene List."
+    },
+    "object": {
+      "outOfRange": "The object would have moved too far away or become too large or too small, so it was not changed. Try a value closer to the current one.",
+      "nameTooLong": "This name is too long. Use at most {{max}} letters.",
+      "followsItself": "An object cannot follow itself or something that follows it. Choose another object.",
+      "notAttached": "The selected objects are not attached to anything."
+    },
+    "selection": {
+      "empty": "No object is selected. Select an object first, then try again.",
+      "tooFew": "Select at least {{needed}} objects for this. Add to the selection by clicking with Shift.",
+      "notOne": "Select a single object to edit, then try again."
+    },
+    "session": {
+      "busy": "You are dragging something right now. Finish that first or press Esc to cancel it.",
+      "notAdjustable": "The last action can no longer be adjusted, because something else was done after it.",
+      "nothingToRepeat": "There is no action to do again here. Move or rotate something first."
+    },
+    "command": {
+      "invalid": "The app did not recognise this action and did not carry it out. Your model is unchanged."
+    },
+    "file": {
+      "notPolyfinch": "This is not a Polyfinch file. Choose a file whose name ends in .polyfinch.",
+      "tooNew": "This file was saved with a newer version of Polyfinch. Update the app, then open the file again.",
+      "tooLarge": "This scene is too large for one file. Delete objects you do not need or use shapes with fewer segments.",
+      "unknownContent": "This file contains a kind of object that the app does not know, so it was not opened. Update the app and try again.",
+      "damaged": "This file is damaged or incomplete, so it was not opened. If there is a backup next to it that ends in .bak, open that one."
+    },
+    "journal": {
+      "unreadable": "The record of your last unsaved actions could not be read. Open the file you saved last and continue from there.",
+      "tooNew": "Your last unsaved actions were made with a newer version of the app. Update the app, then try again.",
+      "wrongDocument": "Your last unsaved actions do not belong to this file, or the file was changed since. It was left alone; open it as it is."
+    },
+    "disk": {
+      "notFound": "The file was not found. It may have been moved, renamed or deleted.",
+      "folderMissing": "The folder of this file no longer exists. Choose another place with Save As.",
+      "unreachable": "The drive with this file cannot be reached. Make sure it is connected and try again.",
+      "noPermission": "You are not allowed to read or write here. Choose another place, such as your Documents folder.",
+      "inUse": "Another app is using this file. Close it there and try again.",
+      "diskFull": "The disk is full. Make some room or use Save As to choose another disk.",
+      "pathTooLong": "The path of this file is too long. Choose a shorter name or a folder closer to the top.",
+      "tooLarge": "This file is too large to open.",
+      "notAFile": "This is not a file. Choose the file inside the folder instead.",
+      "notAllowed": "This file cannot be reached right now. Choose it again with Open in the File menu.",
+      "dialogOpen": "A window for choosing a file is already open. Finish that one first.",
+      "failed": "The file could not be processed. Try again, or choose another place with Save As."
+    },
+    "import": {
+      "fileTooLarge": "This file is too large. It can have at most {{max}} MB. Simplify the model in the program that made it and try again.",
+      "wrongFormat": "The content of this file does not match its extension. The file may have been renamed; choose the original one.",
+      "unsupportedVersion": "This file uses version {{version}} of its format, which Polyfinch cannot read. Export the model again as glTF 2.0.",
+      "incomplete": "The end of this file is missing. Download or copy the file again, then try once more.",
+      "badLine": "This file is damaged: line {{line}} could not be read. Export it again from the program that made the model.",
+      "damaged": "This file is damaged; the information in it does not fit together. Export it again from the program that made the model.",
+      "compressed": "The model in this file is compressed and Polyfinch cannot unpack it. Export it again with compression (Draco, meshopt) turned off.",
+      "externalFile": "The model itself is in another file. Export it as a single file (.glb) and choose that one.",
+      "empty": "There is no model to show in this file. Choose another file.",
+      "tooDetailed": "This model has too much detail. At most {{max}} triangles can be imported. Simplify it in the program that made it and try again.",
+      "tooManyObjects": "This file has too many objects. At most {{max}} can be imported. Join some of them in the program that made the model and try again.",
+      "sizeOutOfRange": "The size of this model cannot be used: it must be between {{min, length}} and {{max, length}}. Choose another unit and try again."
+    },
+    "format": {
+      "unknown": "Polyfinch cannot do this with that kind of file. Try glTF, OBJ or STL for a model, PNG or JPEG for a picture."
+    },
+    "export": {
+      "empty": "There is nothing to export. Add an object to the scene or show the hidden ones.",
+      "tooLarge": "The file would be too large for this format. Choose fewer objects and try again."
+    },
+    "group": {
+      "already": "These objects are a group already.",
+      "none": "The selected objects are not in a group."
+    },
+    "edit": {
+      "notEditing": "You are not editing an object right now. Select one and go to Edit mode.",
+      "hiddenObject": "A hidden object cannot be edited. Show it first.",
+      "noSuchElement": "This part no longer exists. Select again and retry.",
+      "nothingSelected": "No part is selected. Select a point, an edge or a face first.",
+      "needsEdges": "Select at least one edge for this tool. While you work with points, select both ends of it.",
+      "needsFaces": "Select at least one face for this tool.",
+      "tooFewPoints": "Select at least {{needed}} points for this. Add to the selection by clicking with Shift.",
+      "nothingChanges": "That would change nothing here; it is already as you want it.",
+      "alreadyRound": "The selected points are already equally far from the middle. To make it round, first add points with Subdivide.",
+      "nothingLeft": "Nothing would be left of the object. To remove it, go to Object mode and delete it there.",
+      "noRim": "The selected faces are closed all around, so there is no edge for a frame. Select fewer faces.",
+      "cannotDissolve": "One face cannot take the place of what you selected. Select something else or use Delete.",
+      "cannotFill": "No face fits between these. Select the edges around a hole, or at least three points.",
+      "needsEvenLine": "A grid needs an even number of edges around the hole, at least four.",
+      "cannotBridge": "For a bridge, select two separate faces or two separate lines of edges, with room for new faces between them.",
+      "noHoles": "There is no hole to close.",
+      "angleOutOfRange": "The bend must be between 0 and 90 degrees.",
+      "bendOutOfRange": "The angle must be between 0 and 180 degrees.",
+      "needsSmooth": "The faces beside these edges look flat, so the edges stand out anyway. Press Smooth Look first.",
+      "cutsOutOfRange": "The number of cuts must be between 1 and {{max}}.",
+      "tooManyFaces": "That would make too many faces. Select fewer faces or use fewer cuts.",
+      "notDivided": "The selected faces are not divided evenly; there is no line to take out. Select faces that Subdivide has cut, or rows of faces with four sides.",
+      "noLoop": "There is no line that runs on. Select an edge, or two faces side by side, and try again.",
+      "noQuads": "Loop Cut runs through faces with four sides; there is none here.",
+      "slideOutOfRange": "A line can slide as far as the next one: 100%.",
+      "cannotSlide": "To slide, select a line of edges without branches: a single edge or a loop. A single point slides, too.",
+      "cannotSpin": "Around this axis, your selection would only turn within itself. Select a line or a face beside the axis.",
+      "acrossAxis": "The line lies on both sides of the axis; after a full turn both sides would lie on top of each other. Delete one side, then try again.",
+      "turnOutOfRange": "Without a rise it can go around once (360°). For more, set the rise first; then up to {{max}} turns are possible.",
+      "sameAxis": "The two directions cannot be the same. Change one of them and try again.",
+      "leanOutOfRange": "The angle must be between -{{max}} and {{max}} degrees.",
+      "notSymmetric": "The two sides of this object are not alike. Use Make Symmetric first to make both sides alike, then turn on Mirror.",
+      "negativeFactor": "The factor cannot be less than zero.",
+      "cannotBevel": "There is nothing to round here. Select an edge where two faces meet; open edges cannot be rounded.",
+      "segmentsOutOfRange": "The number of steps must be between 1 and {{max}}.",
+      "noDirection": "This needs a direction.",
+      "cutMissed": "The line did not meet anything to cut. Draw it right across the model; if faces are selected, only those are cut.",
+      "knifeUnclear": "The way of the knife is not clear here. Click one more point in between.",
+      "knifeCrosses": "The line crosses itself inside a face. Lead it another way.",
+      "knifeReturns": "The line comes back to the point on the edge where it began. End it somewhere else on the edge, or draw all of it inside the face.",
+      "knifeRingOnMirror": "With Mirror on, no window fits into a face that lies on both sides. First cut this face right down the middle, or turn Mirror off.",
+      "knifeCutsNothing": "This line cuts no face. Draw it from one edge to another, or click the first point to close it.",
+      "valueOutOfRange": "This number must be between {{min}} and {{max}}.",
+      "nothingFound": "This object has no such part.",
+      "needsTwo": "Select exactly two parts for this; click the second one with Shift.",
+      "notConnected": "The two selected parts are not connected.",
+      "cannotSplit": "What you selected cannot be split here: there is no face around it to come apart from.",
+      "cannotRip": "The surface cannot be torn open here. Select an edge between two faces, or a point with at least two faces around it.",
+      "notWithMirror": "This cannot be done while Mirror is on: the two sides would no longer match. Turn the mirror off and try again."
+    },
+    "image": {
+      "notAnImage": "This file could not be opened. Choose a PNG or JPEG picture.",
+      "wrongSize": "The picture has another size than expected: {{width}} × {{height}} pixels.",
+      "tooLarge": "This picture is too large. It may have at most {{megabytes}} MB and {{side}} pixels on a side.",
+      "unreadable": "This picture could not be read; its file may be damaged. A crossed-out card stands in its place: delete it and add the picture again.",
+      "opacityOutOfRange": "The opacity must be between 0% and 100%.",
+      "none": "Select a reference picture for this.",
+      "noGeometry": "A reference picture has no points, edges or faces, so this cannot be done with it."
+    }
+  },
+  "dialog": {
+    "close": "Close"
+  },
+  "commandSearch": {
+    "lessonKey": "[Shift] + [Enter] opens the lesson that teaches this tool: {{title}}",
+    "placeholder": "What would you like to do?",
+    "nothing": "There is no such tool or lesson. Try a shorter or a different word."
+  },
+  "settings": {
+    "updates": {
+      "label": "New versions",
+      "description": "Downloaded in the background and installed when you close the program. Your open work is not touched.",
+      "on": "Come by themselves",
+      "off": "I will look"
+    },
+    "description": "Every change takes effect at once and is saved by itself.",
+    "theme": "Colours",
+    "unit": {
+      "label": "Unit of length",
+      "choose": "Automatic",
+      "auto": "Large things are shown in metres, small ones in centimetres or millimetres.",
+      "fixed": "All lengths are shown in this unit. You can still type another one: 30 cm."
+    }
+  },
+  "shortcuts": {
+    "howTo": "Click a key to change it, then press the new one on the keyboard.",
+    "press": "Press a key…",
+    "change": "{{name}}, now {{keys}}. Change",
+    "taken": "That key is taken: {{name}}. Try another one.",
+    "notPossible": "That key cannot be used. Try a letter, a digit or an F key.",
+    "reset": "Reset all"
+  },
+  "about": {
+    "title": "About Polyfinch",
+    "version": "Version {{version}}",
+    "what": "A 3D modelling program for beginners. It teaches by doing: build your own model on the first evening, then send it to a game engine or a 3D printer.",
+    "private": "It works without the internet and without an account, and collects no data about you. It goes online only to look for a newer version.",
+    "licences": "Open source licences"
+  },
+  "update": {
+    "ready": "Version {{version}} is ready. It will be installed when you close the program.",
+    "upToDate": "You have the newest version.",
+    "searching": "Looking for a newer version…",
+    "offline": "The server could not be reached. Check your internet connection and try again.",
+    "failed": "The newer version could not be fetched. Try again in a while.",
+    "notInstalled": "This copy was not installed with the setup file, so it cannot update itself.",
+    "search": "Look for a new version",
+    "restart": "Install and restart"
+  },
+  "licences": {
+    "title": "Open source licences",
+    "description": "Polyfinch is built on this open source software. Click one to read its licence.",
+    "search": "Filter by name or licence",
+    "nothingFound": "No software matches this filter.",
+    "kind": {
+      "font": "Font",
+      "interface": "Interface and 3D view",
+      "program": "Core and desktop program"
+    },
+    "source": "Source code: {{address}}",
+    "standard": "This software comes without a licence file of its own; below is the general text of the licence it names.",
+    "failed": "The list of licences could not be opened. Close the window and try again.",
+    "back": "Back"
+  },
+  "report": {
+    "title": "Problem report",
+    "description": "The text below goes into the file. It is not sent anywhere; you decide who gets it.",
+    "leftOut": "Your model, the names of your files and folders and your name on this computer are left out. Have a look: if you see anything that you do not want to share, do not save it.",
+    "collecting": "Collecting the details…",
+    "contents": "Contents of the report",
+    "save": "Save to a file…",
+    "saved": "Saved: {{name}}",
+    "fileKind": "Text file",
+    "fileName": "polyfinch-problem-report-{{date}}",
+    "unknown": "unknown",
+    "none": "none",
+    "part": {
+      "program": "Program",
+      "computer": "Computer",
+      "settings": "Settings",
+      "commands": "Recent commands (oldest first)",
+      "log": "Last lines of the log"
+    },
+    "field": {
+      "time": "Made at",
+      "version": "Version",
+      "runsAs": "Runs as",
+      "desktop": "desktop program",
+      "browser": "browser",
+      "problem": "Problem",
+      "system": "System",
+      "webView": "Web view",
+      "processors": "Processor cores",
+      "memory": "Memory (GB, roughly)",
+      "screen": "Screen",
+      "graphics": "Graphics card"
+    }
+  },
+  "align": {
+    "title": "Align",
+    "distribute": "Equal gaps",
+    "distributeDescription": "The two outermost ones stay in place. Needs at least three objects.",
+    "x": {
+      "name": "Across",
+      "min": "Align left",
+      "center": "Centre across",
+      "max": "Align right"
+    },
+    "y": {
+      "name": "In depth",
+      "min": "Align to the front",
+      "center": "Centre in depth",
+      "max": "Align to the back"
+    },
+    "z": {
+      "name": "In height",
+      "min": "Align to the bottom",
+      "center": "Centre in height",
+      "max": "Align to the top"
+    }
+  },
+  "project": {
+    "untitled": "Untitled",
+    "unsaved": "not saved",
+    "fileKind": "Polyfinch model",
+    "backupKind": "Backup file",
+    "recent": {
+      "name": "Recent Files",
+      "missing": "No longer in this place"
+    },
+    "ask": {
+      "title": "\"{{name}}\" is not saved",
+      "text": "Your last changes are not in the file. Without saving they are lost.",
+      "save": "Save",
+      "discard": "Go on without saving",
+      "cancel": "Cancel"
+    }
+  },
+  "recovery": {
+    "title": "Your unsaved work is still here",
+    "description": "The app closed unexpectedly last time. You can go on where you stopped.",
+    "later": "If you do not decide now, you will be asked again next time.",
+    "recover": "Bring back",
+    "remove": "Delete",
+    "reallyRemove": "Delete for good"
+  },
+  "warning": {
+    "import": {
+      "brokenFaces": "Broken faces that were left out: {{count}}. You may see small holes in the model.",
+      "splitFaces": "Complicated faces that were split into triangles: {{count}}. They look the same as before.",
+      "looseParts": "Lines and points without a face that were left out: {{count}}.",
+      "curves": "Curved surfaces that were left out: {{count}}. Turn them into a mesh in the program that made the model and export it again.",
+      "emptyObjects": "Objects with nothing to see that were left out: {{count}}.",
+      "materials": "Colours and materials that were left out: {{count}}. The model has one plain colour.",
+      "textures": "Pictures on the surface that were left out: {{count}}.",
+      "skins": "Skeletons that were left out: {{count}}. The model may stand differently.",
+      "animations": "Animations that were left out: {{count}}.",
+      "shapeKeys": "Changes of shape (such as facial expressions) that were left out: {{count}}. The model came in its first shape.",
+      "unknownExtensions": "Extra features in the file that Polyfinch does not know: {{count}}. If something is missing, save the model as STL or OBJ and try that."
+    }
+  },
+  "transfer": {
+    "size": "Your model is {{width, length}} wide, {{depth, length}} deep and {{height, length}} high.",
+    "unit": {
+      "millimetre": "mm",
+      "centimetre": "cm",
+      "metre": "m",
+      "inch": "inch"
+    }
+  },
+  "picture": {
+    "fileKind": "PNG or JPEG picture",
+    "look": "Look of the picture",
+    "proportions": "Type one and the other follows; the picture keeps its proportions.",
+    "depth": {
+      "label": "Where is it drawn?",
+      "behind": "Behind",
+      "scene": "In the scene",
+      "front": "In front"
+    },
+    "mirrored": "As in a mirror (swaps left and right)",
+    "locked": "Locked",
+    "lockedNote": "Clicks in the 3D view go through a locked picture, and a click on its group leaves it out. You can select it in the Scene List.",
+    "isLocked": "Locked picture"
+  },
+  "import": {
+    "fileKind": "3D models",
+    "title": "\"{{name}}\" was added",
+    "keep": "OK",
+    "undo": "Take it back",
+    "drop": "Drop it to add it to the scene",
+    "unit": {
+      "label": "Unit in the file",
+      "note": "Files of this kind do not say their unit. If the size looks wrong, choose another one."
+    },
+    "up": {
+      "label": "Is the model lying on its side?",
+      "keep": "No",
+      "turn": "Yes, stand it up"
+    }
+  },
+  "export": {
+    "description": "Your model does not change; a separate file is written.",
+    "formats": "Kind of file",
+    "write": "Write the file",
+    "format": {
+      "gltf": {
+        "name": "glTF (.glb)",
+        "use": "For game engines, web pages and Blender. The best choice in general."
+      },
+      "obj": {
+        "name": "OBJ (.obj)",
+        "use": "For older 3D programs or ones that do not know glTF."
+      },
+      "stl": {
+        "name": "STL (.stl)",
+        "use": "For 3D printers. Names and separate objects are not kept."
+      }
+    },
+    "scope": {
+      "label": "What should be written?",
+      "all": "Everything visible",
+      "selected": "Only selected ({{count}})"
+    },
+    "unit": {
+      "label": "Unit in the file",
+      "note": "Programs for 3D printers expect mm. The real size of your model does not change."
+    },
+    "up": "Axis that points up",
+    "withoutPictures": "Reference pictures are not written to the file.",
+    "onlyPictures": "There is only a reference picture here, and it is not written to the file. Add or select an object to write."
+  },
+  "choice": {
+    "around": {
+      "pivot": "A fixed point",
+      "middle": "Middle",
+      "origins": "Own center points"
+    },
+    "axes": {
+      "world": "World",
+      "own": "Own axes",
+      "one": "Those of the first"
+    },
+    "position": {
+      "no": "Keep",
+      "yes": "Apply"
+    },
+    "rotation": {
+      "no": "Keep",
+      "yes": "Apply"
+    },
+    "scale": {
+      "no": "Keep",
+      "yes": "Apply"
+    },
+    "way": {
+      "together": "Together",
+      "evenThickness": "Evenly thick",
+      "each": "One by one"
+    },
+    "each": {
+      "no": "No",
+      "yes": "Yes"
+    },
+    "grid": {
+      "no": "No",
+      "yes": "Yes"
+    },
+    "connected": {
+      "no": "No",
+      "yes": "Yes"
+    },
+    "which": {
+      "openEdges": "Open edges",
+      "crowdedEdges": "Too many faces",
+      "interiorFaces": "Inner faces",
+      "loose": "Loose parts",
+      "manySided": "Many-sided faces",
+      "triangles": "Triangles",
+      "sharpEdges": "Sharp edges"
+    },
+    "by": {
+      "size": "Size",
+      "direction": "Direction",
+      "count": "Number of edges"
+    },
+    "rim": {
+      "no": "No",
+      "yes": "Yes"
+    },
+    "triangles": {
+      "corners": "Corner to corner",
+      "center": "From the middle"
+    },
+    "falloff": {
+      "smooth": "Smooth",
+      "round": "Round",
+      "linear": "Straight",
+      "sharp": "Sharp"
+    },
+    "at": {
+      "center": "All in the middle",
+      "eachPiece": "Piece by piece"
+    },
+    "part": {
+      "front": "One side",
+      "back": "The other side",
+      "both": "Both sides"
+    },
+    "close": {
+      "no": "No",
+      "yes": "Yes"
+    },
+    "sides": {
+      "x": "Right and left",
+      "y": "Front and back",
+      "z": "Top and bottom"
+    },
+    "axis": {
+      "x": "Left–right (X)",
+      "y": "Front–back (Y)",
+      "z": "Up–down (Z)"
+    },
+    "along": {
+      "x": "Left–right (X)",
+      "y": "Front–back (Y)",
+      "z": "Up–down (Z)"
+    },
+    "up": {
+      "x": "Left–right (X)",
+      "y": "Front–back (Y)",
+      "z": "Up–down (Z)"
+    },
+    "side": {
+      "right": "Right",
+      "left": "Left",
+      "back": "Back",
+      "front": "Front",
+      "top": "Top",
+      "bottom": "Bottom"
+    }
+  },
+  "editing": {
+    "selected": {
+      "points_one": "{{count}} point selected",
+      "points_other": "{{count}} points selected",
+      "edges_one": "{{count}} edge selected",
+      "edges_other": "{{count}} edges selected",
+      "faces_one": "{{count}} face selected",
+      "faces_other": "{{count}} faces selected"
+    },
+    "none": {
+      "points": "Click a point to select it.",
+      "edges": "Click an edge to select it.",
+      "faces": "Click a face to select it."
+    },
+    "size": "Size",
+    "selecting": "Selection",
+    "cleanup": "Clean Up",
+    "form": "Shape and Triangles",
+    "openEdges_one": "{{count}} open edge.",
+    "openEdges_other": "{{count}} open edges.",
+    "openEdgesHelp": "The surface ends at the pink lines. If it is a hole, press Close Holes.",
+    "sharpEdges_one": "{{count}} sharp edge.",
+    "sharpEdges_other": "{{count}} sharp edges.",
+    "sharpEdgesHelp": "A smooth surface ends at the violet lines."
+  },
+  "welcome": {
+    "title": "Where shall we start?",
+    "description": "Learn by doing with a lesson, or go straight to a model of your own.",
+    "offer": {
+      "first": "Start here",
+      "next": "Next lesson",
+      "resume": "Unfinished lesson"
+    },
+    "goOn": "Continue",
+    "own": "Your own model",
+    "new": {
+      "name": "New model",
+      "note": "You start with a cube."
+    },
+    "open": {
+      "name": "Open a file",
+      "note": "A model that you saved."
+    },
+    "examples": {
+      "title": "Example models",
+      "table": "Table and chairs",
+      "breakfast": "Coffee and a donut",
+      "house": "Little house",
+      "rocket": "Rocket"
+    },
+    "notAtStart": "Do not show at start",
+    "later": "(You can open it from the Help menu.)",
+    "questions": "First questions",
+    "first": {
+      "title": "Welcome to Polyfinch",
+      "description": "Three short questions. If unsure, leave them as they are: you can change everything later in Settings.",
+      "language": "Language (Dil)",
+      "experience": {
+        "label": "Have you made 3D models before?",
+        "none": {
+          "name": "Never",
+          "note": "You see the basic tools."
+        },
+        "some": {
+          "name": "Yes, in another program",
+          "note": "You see all the tools."
+        }
+      },
+      "navigation": {
+        "label": "Mouse or touchpad?",
+        "mouse": "Middle button to turn, wheel to zoom.",
+        "touchpad": "Two fingers to turn, pinch to zoom."
+      },
+      "skip": "Skip the questions",
+      "go": "Continue"
+    }
+  }
+}
