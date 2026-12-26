@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
+import { inflateRawSync } from 'node:zlib';
 import type { Page } from '@playwright/test';
-import { byId, getObjects, undo } from './app';
+import { byId, execute, getObjects, undo } from './app';
 import { expect, test } from './test';
 
 const choose = async (app: Page, entry: string) => {
@@ -8,9 +9,11 @@ const choose = async (app: Page, entry: string) => {
   await byId(app, `menuItem.${entry}`).click();
 };
 
-async function exportAs(app: Page, format: string): Promise<Buffer> {
+async function exportAs(app: Page, kind: `${string}.${string}`): Promise<Buffer> {
   await choose(app, 'exportFile');
-  await byId(app, `export.format.${format}`).check({ force: true });
+  const [target, format] = kind.split('.');
+  await byId(app, `export.target.${target ?? ''}`).check({ force: true });
+  await byId(app, `export.format.${format ?? ''}`).check({ force: true });
   const download = app.waitForEvent('download');
   await byId(app, 'export.write').click();
   const file = await download;
@@ -41,6 +44,21 @@ async function drop(app: Page, name: string, content: Buffer): Promise<void> {
   await expect(byId(app, 'dropZone')).toHaveCount(0);
 }
 
+/** One text of a ZIP archive, as the core writes them: with all sizes in front of the parts. */
+function textIn(archive: Buffer, name: string): string {
+  let at = 0;
+  while (archive.readUInt32LE(at) === 0x04034b50) {
+    const begin = at + 30 + archive.readUInt16LE(at + 26);
+    const start = begin + archive.readUInt16LE(at + 28);
+    const end = start + archive.readUInt32LE(at + 18);
+    if (archive.toString('utf8', at + 30, begin) === name) {
+      return inflateRawSync(archive.subarray(start, end)).toString('utf8');
+    }
+    at = end;
+  }
+  throw new Error(`${name} is not there`);
+}
+
 const sizes = async (app: Page) =>
   (await getObjects(app)).map(({ size }) => size.map((side) => Number(side.toFixed(4))));
 
@@ -49,17 +67,109 @@ test('says the real size before it writes a file for a printer', async ({ app })
   await expect(byId(app, 'export.size')).toHaveText(
     'Modelin 1 m genişliğinde, 1 m derinliğinde ve 1 m yüksekliğinde.',
   );
-  // glTF is always in metres, so there is nothing to choose.
+  await expect(byId(app, 'export.tooLarge')).toContainText('(22 × 22 × 25 cm) sığmaz');
+  // No beginner has to think about that.
   await expect(byId(app, 'export.unit.millimetre')).toHaveCount(0);
   await app.keyboard.press('Escape');
 
-  const file = await exportAs(app, 'stl');
+  const file = await exportAs(app, 'print.stl');
   expect(file.length).toBe(84 + 12 * 50);
   await expect(byId(app, 'project.name')).toHaveText('Adsız');
 });
 
+test('asks what the file is for and knows the kind of file that suits it', async ({ app }) => {
+  await choose(app, 'exportFile');
+  const dialog = byId(app, 'dialog.export');
+  await expect(byId(app, 'export.target.print')).toBeChecked();
+  await expect(byId(app, 'export.format.3mf')).toBeChecked();
+  const before = await byId(app, 'export.target.game').locator('..').boundingBox();
+  await byId(app, 'export.target.game').check({ force: true });
+  await expect(byId(app, 'export.format.gltf')).toBeChecked();
+  await expect(dialog).toContainText('Godot');
+  await expect(byId(app, 'export.tooLarge')).toHaveCount(0);
+  await expect(byId(app, 'export.checkPrint')).toHaveCount(0);
+  // It became lower, but what was clicked is still under the pointer.
+  expect(await byId(app, 'export.target.game').locator('..').boundingBox()).toEqual(before);
+
+  await byId(app, 'export.format.obj').check({ force: true });
+  await expect(dialog).toContainText('Unity ek paket istemeden açar.');
+  const download = app.waitForEvent('download');
+  await byId(app, 'export.write').click();
+  expect((await download).suggestedFilename()).toBe('Adsız.obj');
+
+  // The next time it is for the same thing.
+  await expect(app.getByRole('status')).toHaveText('Dışa aktarıldı: Adsız.obj');
+  await choose(app, 'exportFile');
+  await expect(byId(app, 'export.target.game')).toBeChecked();
+  await expect(byId(app, 'export.format.obj')).toBeChecked();
+  await expect(byId(app, 'export.format.ply')).toHaveCount(0);
+  await byId(app, 'export.target.program').check({ force: true });
+  await expect(byId(app, 'export.format.ply')).toHaveCount(0);
+});
+
+test('a file for a printer stands on the plate, in one body or in parts', async ({ app }) => {
+  const [cube] = await getObjects(app);
+  const object = cube?.id ?? 0;
+  await execute(app, { name: 'object.setSize', params: { object, size: [0.04, 0.04, 0.04] } });
+  await choose(app, 'exportFile');
+  await expect(byId(app, 'export.tooLarge')).toHaveCount(0);
+  // One object has no parts.
+  await expect(byId(app, 'export.parts.separate')).toHaveCount(0);
+  await app.keyboard.press('Escape');
+
+  const model = (file: Buffer) => {
+    const text = textIn(file, '3D/3dmodel.model');
+    const count = (tag: string) => text.split(`<${tag} `).length - 1;
+    return { text, objects: count('object'), parts: count('component'), items: count('item') };
+  };
+  const single = model(await exportAs(app, 'print.3mf'));
+  expect(single).toMatchObject({ objects: 1, parts: 0, items: 1 });
+  expect(single.text).toContain('unit="millimeter"');
+  // In the middle of 22 × 22 cm.
+  expect(single.text).toContain('<vertex x="90" y="90" z="0"/>');
+  expect(single.text).toContain('<vertex x="130" y="130" z="40"/>');
+
+  await byId(app, 'tool.addSphere').click();
+  expect(model(await exportAs(app, 'print.3mf'))).toMatchObject({ objects: 1, parts: 0 });
+  await choose(app, 'exportFile');
+  await byId(app, 'export.parts.separate').check({ force: true });
+  await expect(byId(app, 'dialog.export')).toContainText('Renk renk basmak için.');
+  const download = app.waitForEvent('download');
+  await byId(app, 'export.write').click();
+  const parts = model(await readFile(await (await download).path()));
+  expect(parts).toMatchObject({ objects: 3, parts: 2, items: 1 });
+  expect(parts.text).toContain('name="Küre"');
+});
+
+test.describe('in advanced mode', () => {
+  test.use({ settings: { level: 'advanced' } });
+
+  test('there are more kinds of file, and the unit can be chosen', async ({ app }) => {
+    await choose(app, 'exportFile');
+    await byId(app, 'export.target.program').check({ force: true });
+    await byId(app, 'export.format.ply').check({ force: true });
+    await byId(app, 'export.unit.centimetre').check({ force: true });
+    await byId(app, 'export.up.y').check({ force: true });
+    const download = app.waitForEvent('download');
+    await byId(app, 'export.write').click();
+    const file = await readFile(await (await download).path());
+    expect(file.subarray(0, 4).toString()).toBe('ply\n');
+
+    await importFile(app, 'kutu.ply', file);
+    await expect(byId(app, 'import.size')).toContainText('100 m genişliğinde');
+    await byId(app, 'import.unit.centimetre').check({ force: true });
+    await byId(app, 'import.up.y').check({ force: true });
+    await expect(byId(app, 'import.size')).toContainText('1 m genişliğinde');
+    await byId(app, 'import.keep').click();
+    expect(await sizes(app)).toEqual([
+      [1, 1, 1],
+      [1, 1, 1],
+    ]);
+  });
+});
+
 test('brings a model back, and the unit can be corrected afterwards', async ({ app }) => {
-  const file = await exportAs(app, 'stl');
+  const file = await exportAs(app, 'print.stl');
   await importFile(app, 'kutu.stl', file);
   await expect(byId(app, 'dialog.import')).toContainText('"kutu" eklendi');
   await expect(byId(app, 'import.size')).toContainText('1 m genişliğinde');
@@ -78,14 +188,14 @@ test('brings a model back, and the unit can be corrected afterwards', async ({ a
 });
 
 test('an import can be taken back at once', async ({ app }) => {
-  await importFile(app, 'kutu.stl', await exportAs(app, 'stl'));
+  await importFile(app, 'kutu.stl', await exportAs(app, 'print.stl'));
   await byId(app, 'import.undo').click();
   await expect(byId(app, 'dialog.import')).toHaveCount(0);
   expect(await getObjects(app)).toHaveLength(1);
 });
 
 test('files are dropped anywhere on the window', async ({ app }) => {
-  const file = await exportAs(app, 'gltf');
+  const file = await exportAs(app, 'program.gltf');
   await drop(app, 'kutu.glb', file);
   // Nothing was left out and nothing is to be chosen: no window opens.
   await expect(app.getByRole('status')).toHaveText('Eklendi: kutu');
@@ -93,7 +203,7 @@ test('files are dropped anywhere on the window', async ({ app }) => {
 
   await drop(app, 'notlar.txt', Buffer.from('merhaba'));
   await expect(app.getByRole('status')).toContainText(
-    'glTF, OBJ ya da STL, çizim için SVG, resim için PNG ya da JPEG',
+    'glTF, OBJ, STL ya da PLY, çizim için SVG, resim için PNG ya da JPEG',
   );
   await drop(app, 'bozuk.glb', file.subarray(0, 100));
   await expect(app.getByRole('status')).toContainText('Dosya');
@@ -151,6 +261,7 @@ test('a drawing of one colour comes without questions', async ({ app }) => {
 test('only the selected objects are written when the user wants that', async ({ app }) => {
   await byId(app, 'tool.addSphere').click();
   await choose(app, 'exportFile');
+  await byId(app, 'export.target.program').check({ force: true });
   await byId(app, 'export.scope.selected').check({ force: true });
   await byId(app, 'export.format.obj').check({ force: true });
   const download = app.waitForEvent('download');

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { Box3, BufferGeometry, Matrix3, Mesh, Vector3, type Object3D } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -109,6 +110,13 @@ const readObj = (session: Session, options: Partial<ExportOptions> = {}) =>
 
 const readStl = (session: Session, options: Partial<ExportOptions> = {}) =>
   meshesIn(new Mesh(new STLLoader().parse(write(session, { format: 'stl', ...options }))));
+
+/** The file has no directions; here they follow from the corners. */
+function readPly(session: Session) {
+  const geometry = new PLYLoader().parse(write(session, { format: 'ply' })).toNonIndexed();
+  geometry.computeVertexNormals();
+  return meshesIn(new Mesh(geometry));
+}
 
 /** The corners of every triangle in the world, with their stored normals. */
 function trianglesOf(meshes: Mesh<BufferGeometry>[]) {
@@ -220,6 +228,7 @@ describe('three.js reads an exported', () => {
         [await readGltf(session), [width, height, depth]],
         [readObj(session), [width, height, depth]],
         [readStl(session, { unit: 'metre' }), [width, depth, height]],
+        [readPly(session), [width, depth, height]],
       ] as const) {
         expect(trianglesOf(meshes)).toHaveLength(measures.triangleCount);
         const actual = boxOf(meshes).getSize(new Vector3()).toArray();
@@ -262,8 +271,9 @@ describe('an import', () => {
 
   it('refuses what is no model and says which formats there are', () => {
     const formats = JSON.parse(fileFormats()) as FormatInfo[];
-    expect(formats.map(({ id }) => id)).toEqual(['gltf', 'obj', 'stl', 'svg']);
-    for (const { id } of formats) {
+    const readable = formats.filter(({ canImport }) => canImport);
+    expect(readable.map(({ id }) => id)).toEqual(['gltf', 'obj', 'stl', 'ply', 'svg']);
+    for (const { id } of readable) {
       const file = new Uint8Array([1, 2, 3]);
       const read = () => readFile(file, JSON.stringify({ format: id }), () => undefined);
       expect(read).toThrow(

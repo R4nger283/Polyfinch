@@ -29,10 +29,11 @@ use crate::edit::{
     TriangleWay,
 };
 use crate::errands::Calculator;
+use crate::error::CoreError;
 use crate::examples;
 use crate::frames::{Around, Axes};
 use crate::image::{Facing, ImageDepth, ImageLook};
-use crate::io::ExportOptions;
+use crate::io::{ExportOptions, formats};
 use crate::journal::Patch;
 use crate::magnet::{SnapRest, SnapTo};
 use crate::mesh::{Look, MeshData, sides};
@@ -1854,14 +1855,13 @@ fn look(document: &Document, seed: u64) {
     document.group_infos();
     Counter::default().count(document).unwrap();
     let _ = document.place_for(&chance.shape(), [chance.length(), chance.length()]);
-    for format in ["stl", "obj", "glb"] {
-        let _ = document.export(&ExportOptions {
-            format: format.into(),
-            objects: None,
-            names: BTreeMap::new(),
-            unit: None,
-            up: None,
+    for format in formats().iter().filter(|format| format.can_export) {
+        let file = document.export(&ExportOptions {
+            format: format.id.into(),
+            separate: document.object_ids().count().is_multiple_of(2),
+            ..ExportOptions::default()
         });
+        assert!(matches!(file, Ok(_) | Err(CoreError::NothingToExport)));
     }
     let _ = document.export_measures(None);
     look_at_print(document);

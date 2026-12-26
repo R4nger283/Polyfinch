@@ -10,10 +10,12 @@ mod draft;
 mod gltf;
 mod obj;
 mod parcel;
+mod ply;
 mod problem;
 mod space;
 mod stl;
 mod svg;
+mod three_mf;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,9 +26,11 @@ use crate::document::{Document, MeshId, ObjectId};
 use crate::error::CoreError;
 use crate::evaluate::Evaluated;
 use crate::mesh::{Bounds, MeshData};
+use crate::printing::PrintOptions;
 use crate::render::face_normal;
 use crate::shapes::SIZE_RANGE;
 use crate::transform::Transform;
+use crate::triangulate::triangulate;
 use draft::Draft;
 pub(crate) use draft::MAX_OBJECTS;
 pub use problem::{FilePart, ImportError, ImportWarning};
@@ -34,13 +38,20 @@ use space::{Space, placing, to_f32};
 pub use space::{Unit, UpAxis};
 
 /// The order is the one in which the window offers them.
-static FORMATS: &[Format] = &[gltf::FORMAT, obj::FORMAT, stl::FORMAT, svg::FORMAT];
+static FORMATS: &[Format] = &[
+    gltf::FORMAT,
+    obj::FORMAT,
+    three_mf::FORMAT,
+    stl::FORMAT,
+    ply::FORMAT,
+    svg::FORMAT,
+];
 
 /// Reading more than this needs too much of the memory that WASM can have.
 const MAX_FILE_MEGABYTES: u32 = 512;
 
 type Read = fn(&[u8], &mut Draft) -> Result<(), ImportError>;
-type Write = fn(&[Piece], &Space) -> Result<Vec<u8>, CoreError>;
+type Write = fn(&[Piece], &Space, &ExportOptions) -> Result<Vec<u8>, CoreError>;
 
 struct Format {
     /// Lessons, settings and tools store it: never change one.
@@ -71,13 +82,17 @@ impl Format {
     }
 }
 
-/// A choice that a format leaves to the user, because its files do not say it.
+/// A choice that a format leaves to the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub enum FormatOption {
+    /// The files do not say it.
     Unit,
+    /// The files do not say it.
     Up,
+    /// Everything as one body, or every object as a part of its own.
+    Separate,
 }
 
 /// What the window and other programs need to know to offer a format.
@@ -85,7 +100,7 @@ pub enum FormatOption {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct FormatInfo {
-    /// `gltf`, `obj`, `stl`…
+    /// `gltf`, `obj`, `3mf`…
     pub id: &'static str,
     /// Lower case, without a dot. New files get the first one.
     pub extensions: Vec<&'static str>,
@@ -95,7 +110,7 @@ pub struct FormatInfo {
     pub unit: Unit,
     /// Used when the user chooses no axis.
     pub up: UpAxis,
-    /// Which of the two can be chosen; the others are ignored.
+    /// What can be chosen; the rest is ignored.
     pub options: Vec<FormatOption>,
 }
 
@@ -204,7 +219,7 @@ fn refuse_specks(draft: &Draft) -> Result<(), ImportError> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, optional_fields))]
 pub struct ExportOptions {
@@ -221,6 +236,23 @@ pub struct ExportOptions {
     pub unit: Option<Unit>,
     /// What points up in the file. Without it: the axis in [`FormatInfo`].
     pub up: Option<UpAxis>,
+    /// Width, depth and height of what the printer has room for, in metres. Formats for printers
+    /// put the model in the middle. Without it: what most printers at home can do.
+    pub plate: Option<[f32; 3]>,
+    /// Every object becomes a part of its own, as for printing in several colours.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
+    pub separate: bool,
+}
+
+impl ExportOptions {
+    fn plate(&self) -> Result<[f32; 3], CoreError> {
+        let usual = PrintOptions::default();
+        let plate = self.plate.unwrap_or(usual.plate);
+        PrintOptions { plate, ..usual }
+            .checked()
+            .map(|options| options.plate)
+    }
 }
 
 /// The real measures of what an export would contain, along the axes of the scene.
@@ -259,6 +291,15 @@ fn for_each_face(mesh: &MeshData, mut visit: impl FnMut(&[u32], &[[f32; 3]], [f3
     }
 }
 
+/// The faces cut the way the viewer cuts them, as numbers of points.
+fn for_each_triangle(mesh: &MeshData, mut visit: impl FnMut([u32; 3])) {
+    for_each_face(mesh, |face, positions, normal| {
+        triangulate(positions, normal.map(f64::from), |triangle| {
+            visit(triangle.map(|corner| face[corner as usize]));
+        });
+    });
+}
+
 impl Document {
     /// The content of a new file. The document does not change.
     pub fn export(&self, options: &ExportOptions) -> Result<Vec<u8>, CoreError> {
@@ -267,7 +308,7 @@ impl Document {
             .write
             .ok_or_else(|| CoreError::UnknownFormat(options.format.clone()))?;
         let pieces = self.pieces(options.objects.as_deref(), &options.names)?;
-        write(&pieces, &format.space(options.unit, options.up))
+        write(&pieces, &format.space(options.unit, options.up), options)
     }
 
     /// Exact, also for turned objects. `None` means everything visible, as in [`ExportOptions`].
@@ -367,10 +408,7 @@ mod tests {
     pub(super) fn export_options(format: &str) -> ExportOptions {
         ExportOptions {
             format: format.into(),
-            objects: None,
-            names: BTreeMap::new(),
-            unit: None,
-            up: None,
+            ..ExportOptions::default()
         }
     }
 
@@ -399,7 +437,7 @@ mod tests {
     fn a_large_file_tells_how_far_it_is() {
         let mut document = Document::default();
         document.replace_with_test_grid(200).unwrap();
-        for format in ["gltf", "obj", "stl"] {
+        for format in exchanged() {
             let file = document.export(&export_options(format)).unwrap();
             let heard = std::cell::RefCell::new(Vec::new());
             let progress = |part| heard.borrow_mut().push(part);
@@ -428,10 +466,10 @@ mod tests {
         MeshData::new(points, vec![0, 5, 8], faces).unwrap()
     }
 
-    /// The formats that can also be written.
-    fn written() -> impl Iterator<Item = &'static str> {
-        let formats = FORMATS.iter().filter(|format| format.write.is_some());
-        formats.map(|format| format.id)
+    /// The formats that can be written and read again.
+    fn exchanged() -> impl Iterator<Item = &'static str> {
+        let both = |format: &&Format| format.write.is_some() && format.read.is_some();
+        FORMATS.iter().filter(both).map(|format| format.id)
     }
 
     fn turned() -> Transform {
@@ -493,7 +531,7 @@ mod tests {
         for id in document.object_ids() {
             let place = placing(&document.object(id).unwrap().transform);
             for_each_face(document.mesh_of(id).unwrap(), |_, positions, normal| {
-                crate::triangulate::triangulate(positions, normal.map(f64::from), |triangle| {
+                triangulate(positions, normal.map(f64::from), |triangle| {
                     let [a, b, c] = triangle.map(|corner| place(positions[corner as usize]));
                     total += a.dot(b.cross(c)) / 6.0;
                 });
@@ -527,7 +565,7 @@ mod tests {
 
     #[test]
     fn every_shape_comes_back_from_every_format() {
-        for format in written() {
+        for format in exchanged() {
             for shape in shapes() {
                 let hint = format!("{format} {shape:?}");
                 let mut document = Document::default();
@@ -543,7 +581,8 @@ mod tests {
 
                 let info = &back.object_infos().unwrap()[0];
                 let name = info.name.custom.as_deref();
-                assert_eq!(name, Some(if format == "stl" { "file" } else { "Kutu" }));
+                let has_names = !["stl", "ply"].contains(&format);
+                assert_eq!(name, Some(if has_names { "Kutu" } else { "file" }));
                 if format == "obj" {
                     assert_eq!(info.face_count as usize, face_count, "{hint}");
                 }
@@ -561,7 +600,7 @@ mod tests {
         for transform in [Transform::default(), turned()] {
             let mut document = Document::default();
             document.add_mesh_object("flag", flag(), transform);
-            for format in written() {
+            for format in exchanged() {
                 for unit in [None, Some(Unit::Centimetre), Some(Unit::Inch)] {
                     for up in [None, Some(UpAxis::Y), Some(UpAxis::Z)] {
                         let bytes = document.export(&ExportOptions {
@@ -623,7 +662,7 @@ mod tests {
 
         let width = |objects: Option<&[ObjectId]>| {
             let measures = document.export_measures(objects).unwrap();
-            for format in ["gltf", "obj", "stl"] {
+            for format in exchanged() {
                 let bytes = document.export(&ExportOptions {
                     objects: objects.map(<[_]>::to_vec),
                     ..export_options(format)
@@ -683,12 +722,16 @@ mod tests {
     fn formats_are_listed_and_unknown_ones_refused() {
         let list = formats();
         let ids: Vec<_> = list.iter().map(|info| info.id).collect();
-        assert_eq!(ids, ["gltf", "obj", "stl", "svg"]);
+        assert_eq!(ids, ["gltf", "obj", "3mf", "stl", "ply", "svg"]);
         assert_eq!(list[0].extensions, ["glb", "gltf"]);
-        assert!(list.iter().all(|info| info.can_import));
+        let without = |can: fn(&FormatInfo) -> bool| {
+            let infos = list.iter().filter(|info| !can(info));
+            infos.map(|info| info.id).collect::<Vec<_>>()
+        };
+        assert_eq!(without(|info| info.can_import), ["3mf"]);
         // Drawings are flat, models are not.
-        assert_eq!(list.iter().position(|info| !info.can_export), Some(3));
-        assert_eq!((list[2].unit, list[2].up), (Unit::Millimetre, UpAxis::Z));
+        assert_eq!(without(|info| info.can_export), ["svg"]);
+        assert_eq!((list[3].unit, list[3].up), (Unit::Millimetre, UpAxis::Z));
         assert!(list[0].options.is_empty());
 
         let unknown = CoreError::UnknownFormat("blend".into());
@@ -710,6 +753,13 @@ mod tests {
         );
         let options: ExportOptions = serde_json::from_str(r#"{"format":"stl"}"#).unwrap();
         assert_eq!(options, export_options("stl"));
+        let options: ExportOptions =
+            serde_json::from_str(r#"{"format":"3mf","plate":[0.2,0.3,0.4],"separate":true}"#)
+                .unwrap();
+        assert_eq!(
+            (options.plate, options.separate),
+            (Some([0.2, 0.3, 0.4]), true)
+        );
         let options: ImportOptions = serde_json::from_str(r#"{"format":"stl"}"#).unwrap();
         assert_eq!((options.name.as_str(), options.unit), ("", None));
     }

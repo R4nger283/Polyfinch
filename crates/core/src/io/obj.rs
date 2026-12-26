@@ -15,7 +15,7 @@ use super::draft::{Draft, MAX_OBJECTS, MeshBuilder, NO_NORMAL};
 use super::problem::{FilePart, ImportError, Loss};
 use super::space::{Space, Unit, UpAxis, placing, to_f32};
 use super::stl::parse_number;
-use super::{Format, FormatOption, Piece};
+use super::{ExportOptions, Format, FormatOption, Piece};
 use crate::error::CoreError;
 use crate::mesh::MeshData;
 use crate::render::{curved_normals, face_normal, surfaces};
@@ -30,7 +30,7 @@ pub(super) const FORMAT: Format = Format {
     write: Some(write),
 };
 
-fn write(pieces: &[Piece], space: &Space) -> Result<Vec<u8>, CoreError> {
+fn write(pieces: &[Piece], space: &Space, _: &ExportOptions) -> Result<Vec<u8>, CoreError> {
     let mut text = String::from("# Made with Polyfinch\n");
     // Writing into a `String` cannot fail.
     write_text(&mut text, pieces, space).map_err(|_| CoreError::ExportTooLarge)?;

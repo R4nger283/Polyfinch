@@ -13,6 +13,14 @@ import {
 export type Theme = 'dark' | 'light';
 export type Level = 'basic' | 'advanced';
 
+/** What a file is written for, and the format; the best one for each purpose comes first. */
+export const exportKinds = [
+  ...(['print.3mf', 'print.stl'] as const),
+  ...(['game.gltf', 'game.obj'] as const),
+  ...(['program.gltf', 'program.obj', 'program.ply', 'program.stl'] as const),
+] as const;
+export type ExportKind = (typeof exportKinds)[number];
+
 export interface Settings {
   language: Language;
   theme: Theme;
@@ -49,6 +57,8 @@ export interface Settings {
   printPlate: readonly [number, number, number];
   /** Thinner walls than this are pointed out before printing, in metres. */
   printThinnest: number;
+  /** The last one that was written. */
+  exportKind: ExportKind;
   /** Only what differs from the registry. */
   shortcuts: ShortcutChoices;
   /** Tips that the user does not want to see again. */
@@ -86,6 +96,7 @@ const allowed: { [K in ChoiceKey]: readonly Settings[K][] } = {
   resizeAround: ['base', 'middle', 'origins'],
   resizeAxes: ['world', 'own'],
   lengthUnit: ['auto', 'mm', 'cm', 'm'],
+  exportKind: exportKinds,
   introduced: [true, false],
   showWelcome: [true, false],
   automaticUpdates: [true, false],
@@ -102,7 +113,7 @@ export function defaultSettings(systemLanguage: Language): Settings {
     ...{ showGrid: true, showAxes: true, showDirections: false, showStatistics: false },
     ...{ brushSize: BRUSH_SIZES.usual, lengthUnit: 'auto', shortcuts: {} },
     // What most printers at home can do.
-    ...{ printPlate: [0.22, 0.22, 0.25], printThinnest: 0.001 },
+    ...{ printPlate: [0.22, 0.22, 0.25], printThinnest: 0.001, exportKind: 'print.3mf' },
     ...{ quietTips: [], introduced: false, showWelcome: true },
     automaticUpdates: true,
   };
@@ -163,6 +174,7 @@ export function parseSettings(contents: string | null, systemLanguage: Language)
     if (isPlate) settings.printPlate = [width, depth, height] as [number, number, number];
   }
   if (isWithin(printThinnest, THINNEST_WALLS)) settings.printThinnest = printThinnest;
+  read('exportKind');
   read('introduced');
   read('showWelcome');
   read('automaticUpdates');
@@ -209,14 +221,14 @@ export function serializeSettings(settings: Settings): string {
   const { showGrid, showAxes, showDirections, showStatistics } = settings;
   const { brushSize, lengthUnit, shortcuts, quietTips, introduced, showWelcome } = settings;
   const { moveAxes, rotateAround, rotateAxes, resizeAround, resizeAxes } = settings;
-  const { automaticUpdates, printPlate, printThinnest } = settings;
+  const { automaticUpdates, printPlate, printThinnest, exportKind } = settings;
   const known = {
     ...{ language, theme, level, navigation, snapping, snapTo, soft, softRadius },
     ...{ moveAxes, rotateAround, rotateAxes, resizeAround, resizeAxes },
     ...{ softFalloff, softConnected },
     ...{ showGrid, showAxes, showDirections, showStatistics },
     ...{ brushSize, lengthUnit, shortcuts, quietTips, introduced, showWelcome },
-    ...{ automaticUpdates, printPlate, printThinnest },
+    ...{ automaticUpdates, printPlate, printThinnest, exportKind },
   };
   return JSON.stringify({ version: 1, ...known }, null, 2);
 }

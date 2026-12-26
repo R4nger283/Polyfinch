@@ -110,7 +110,8 @@ test('a table and a chair are built, undone, saved, opened and exported', async 
   await expect(byId(app, 'export.size')).toHaveText(
     'Modelin 1,825 m genişliğinde, 70 cm derinliğinde ve 90 cm yüksekliğinde.',
   );
-  await byId(app, 'export.format.gltf').check({ force: true });
+  await byId(app, 'export.target.program').check({ force: true });
+  await expect(byId(app, 'export.format.gltf')).toBeChecked();
   const exported = app.waitForEvent('download');
   await byId(app, 'export.write').click();
   // Kept for a look with another program.

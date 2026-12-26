@@ -85,7 +85,9 @@ pub use mesh::{Bounds, EdgeLook, Look, MeshData, MeshError};
 pub use modifiers::{Beside, End, Modifier, ModifierProblem, StackedModifier, WallSide};
 pub use outline::{Outline, OutlineBody};
 pub use picking::{Ray, RayHit};
-pub use printing::{PrintCheck, PrintFinding, PrintFlaw, PrintOptions, PrintPlace, PrintReport};
+pub use printing::{
+    PrintCheck, PrintFinding, PrintFlaw, PrintOptions, PrintPlace, PrintReport, fits_plate,
+};
 pub use relations::{Group, GroupInfo};
 pub use render::RenderBuffers;
 pub use screen::{ScreenArea, ScreenView};

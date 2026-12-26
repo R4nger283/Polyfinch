@@ -219,6 +219,8 @@ export async function createSession(log?: (message: string) => void): Promise<Co
     images: askAgain<readonly ImageInfo[]>(() => core.images()),
     imageBytes: (id) => callCore(() => core.imageBytes(id)) as Uint8Array<ArrayBuffer>,
     exportMeasures: (objects) => ask(() => core.exportMeasures(JSON.stringify(objects))),
+    fitsPlate: (size, plate) =>
+      callCore(() => Session.fitsPlate(JSON.stringify(size), JSON.stringify(plate))),
     withRenderBuffers(meshId, read) {
       callCore(() => core.prepareRender(meshId));
       // Outside `callCore`: an error of the reader is not an error of the core.

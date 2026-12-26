@@ -48,6 +48,18 @@ impl Default for PrintOptions {
     }
 }
 
+impl PrintOptions {
+    /// Refuses sizes that no model can have.
+    pub(crate) fn checked(self) -> Result<Self, CoreError> {
+        let (min, max) = (*SIZE_RANGE.start(), *SIZE_RANGE.end());
+        let mut lengths = self.plate.into_iter().chain([self.thinnest]);
+        match lengths.all(|length| (min..=max).contains(&length)) {
+            true => Ok(self),
+            false => Err(CoreError::ValueOutOfRange { min, max }),
+        }
+    }
+}
+
 /// What stands in the way of a good print, in the order in which it is best put right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -136,12 +148,7 @@ impl Document {
         options: &PrintOptions,
         tell: &dyn Fn(f32),
     ) -> Result<PrintCheck, CoreError> {
-        for value in options.plate.into_iter().chain([options.thinnest]) {
-            let (min, max) = (*SIZE_RANGE.start(), *SIZE_RANGE.end());
-            if !(min..=max).contains(&value) {
-                return Err(CoreError::ValueOutOfRange { min, max });
-            }
-        }
+        let options = options.checked()?;
         // How the time is divided between the steps.
         let from_to = |from: f32, to: f32| move |part: f32| tell(from + (to - from) * part);
         let scene = self.printed(&from_to(0.0, 0.3))?;
@@ -215,6 +222,12 @@ impl Document {
         }
         Scene::of(parts).ok_or(CoreError::NothingToExport)
     }
+}
+
+/// Whether something as large as `size` has room in the printer, turned on its plate if need be.
+/// Both along X, Y and Z, in metres.
+pub fn fits_plate(size: [f32; 3], plate: [f32; 3]) -> bool {
+    factor_to_fit(size.map(f64::from).into(), plate) >= 1.0
 }
 
 /// By how much everything has to be resized to fill the plate, which may also be turned.

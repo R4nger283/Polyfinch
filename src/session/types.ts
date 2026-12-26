@@ -333,6 +333,11 @@ export interface CoreSession {
   imageBytes(id: ImageId): Uint8Array<ArrayBuffer>;
   /** The real size of what would be exported; null means everything visible. */
   exportMeasures(objects: readonly ObjectId[] | null): ExportMeasures;
+  /** Whether that has room in a printer; both are width, depth and height in metres. */
+  fitsPlate(
+    size: readonly [number, number, number],
+    plate: readonly [number, number, number],
+  ): boolean;
 
   /** Undoes `-steps` steps at once, or redoes `steps`; false when there was nothing to do. */
   walk(steps: number): boolean;

@@ -8,7 +8,7 @@ import type { UpAxis } from "./UpAxis";
  */
 export type FormatInfo = { 
 /**
- * `gltf`, `obj`, `stl`…
+ * `gltf`, `obj`, `3mf`…
  */
 id: string, 
 /**
@@ -24,6 +24,6 @@ unit: Unit,
  */
 up: UpAxis, 
 /**
- * Which of the two can be chosen; the others are ignored.
+ * What can be chosen; the rest is ignored.
  */
 options: Array<FormatOption>, };

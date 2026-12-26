@@ -270,6 +270,11 @@ fn files_go_out_and_come_back() {
     assert_eq!(exported["sizeInMetres"], json!([1.0, 1.0, 1.0]));
     assert_eq!(exported["triangles"], 12);
     bench.done("export", json!({ "file": "box.glb", "objects": ["Box"] }));
+    bench.done("export", json!({ "file": "box.ply" }));
+    let plate = json!({ "file": "box.3mf", "separate": true, "plate": [2.0, 2.0, 2.0] });
+    assert_eq!(bench.done("export", plate)["triangles"], 12);
+    let plate = json!({ "file": "none.3mf", "plate": [0.0, 2.0, 2.0] });
+    assert_eq!(bench.refused("export", plate).code, "edit.valueOutOfRange");
     assert_eq!(
         bench.refused("export", json!({ "file": "box.fbx" })).code,
         "file.wrongFormat"
@@ -279,6 +284,12 @@ fn files_go_out_and_come_back() {
     let answer = bench.done("import", json!({ "file": "box.stl" }));
     assert_eq!(answer["added"][0]["size"], json!([1.0, 1.0, 1.0]));
     assert_eq!(bench.names(), ["box"]);
+    bench.done("undo", json!({}));
+    // It says what can be read instead.
+    let refused = bench.refused("import", json!({ "file": "box.3mf" }));
+    assert_eq!(refused.code, "file.wrongFormat");
+    let answer = bench.done("import", json!({ "file": "box.ply" }));
+    assert_eq!(answer["added"][0]["size"], json!([1.0, 1.0, 1.0]));
     bench.done("undo", json!({}));
     let opened = bench.done("open", json!({ "file": "a.polyfinch" }));
     assert_eq!(
@@ -298,7 +309,7 @@ fn files_go_out_and_come_back() {
         .map(|it| &it["file"])
         .cloned()
         .collect();
-    assert_eq!(files, ["a.polyfinch", "box.glb", "box.stl"]);
+    assert_eq!(files, ["a.polyfinch", "box.glb", "box.ply", "box.stl"]);
 }
 
 /// A scene from the window with a plan on the wall, five times as large as the model.

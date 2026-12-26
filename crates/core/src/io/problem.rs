@@ -42,6 +42,7 @@ pub enum ImportError {
 /// Counted from 0, in the order of the file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FilePart {
+    Point,
     Face,
     Buffer,
     BufferView,
@@ -126,6 +127,7 @@ impl FilePart {
     /// They share one text; the code tells developers where to look.
     fn code(self) -> &'static str {
         match self {
+            Self::Point => "import.damagedPoint",
             Self::Face => "import.damagedFace",
             Self::Buffer => "import.damagedBuffer",
             Self::BufferView => "import.damagedBufferView",

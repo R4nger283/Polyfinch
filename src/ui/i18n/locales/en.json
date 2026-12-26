@@ -219,7 +219,7 @@
     },
     "importFile": {
       "name": "Import",
-      "description": "Adds a model (glTF, OBJ, STL) or a drawing (SVG) made in another program to the scene.",
+      "description": "Adds a model (glTF, OBJ, STL, PLY) or a drawing (SVG) made in another program to the scene.",
       "blender": "Import"
     },
     "printCheck": {
@@ -1604,7 +1604,7 @@
       "sizeOutOfRange": "The size of this model cannot be used: it must be between {{min, length}} and {{max, length}}. Choose another unit and try again."
     },
     "format": {
-      "unknown": "Polyfinch cannot do this with that kind of file. Try glTF, OBJ or STL for a model, SVG for a drawing, PNG or JPEG for a picture."
+      "unknown": "Polyfinch cannot do this with that kind of file. Try glTF, OBJ, STL or PLY for a model, SVG for a drawing, PNG or JPEG for a picture."
     },
     "export": {
       "empty": "There is nothing to export. Add an object to the scene or show the hidden ones.",
@@ -1896,20 +1896,35 @@
   },
   "export": {
     "description": "Your model does not change; a separate file is written.",
-    "formats": "Kind of file",
     "write": "Write the file",
+    "target": {
+      "label": "What is it for?",
+      "print": "3D printing",
+      "game": "Game engine",
+      "program": "Other 3D program"
+    },
     "format": {
-      "gltf": {
-        "name": "glTF (.glb)",
-        "use": "For game engines, web pages and Blender. The best choice in general."
+      "label": "Kind of file",
+      "3mf": "3MF",
+      "gltf": "glTF",
+      "obj": "OBJ",
+      "ply": "PLY",
+      "stl": "STL"
+    },
+    "use": {
+      "print": {
+        "3mf": "The easiest: the file knows the size, and the model opens in the middle of the plate.",
+        "stl": "For older printing programs. If the program asks for the unit, choose mm."
       },
-      "obj": {
-        "name": "OBJ (.obj)",
-        "use": "For older 3D programs or ones that do not know glTF."
+      "game": {
+        "gltf": "For Godot and Unreal. Unity needs an extra package for it.",
+        "obj": "Unity opens it without an extra package."
       },
-      "stl": {
-        "name": "STL (.stl)",
-        "use": "For 3D printers. Names and separate objects are not kept."
+      "program": {
+        "gltf": "Best for most programs and web pages. Names and places are kept.",
+        "obj": "Choose this to go on modelling there: faces are not cut into triangles.",
+        "ply": "For programs that scan and measure. Names and separate objects are not kept.",
+        "stl": "If the program opens nothing else. Names and separate objects are not kept."
       }
     },
     "scope": {
@@ -1917,11 +1932,21 @@
       "all": "Everything visible",
       "selected": "Only selected ({{count}})"
     },
+    "parts": {
+      "label": "Objects",
+      "one": "One body",
+      "separate": "Separate parts",
+      "note": {
+        "one": "Everything is printed together, in one colour.",
+        "separate": "For printing in several colours. If the printing program asks whether it is one object with several parts, say Yes."
+      }
+    },
     "unit": {
       "label": "Unit in the file",
-      "note": "Programs for 3D printers expect mm. The real size of your model does not change."
+      "note": "The real size of your model does not change, only the numbers in the file."
     },
     "up": "Axis that points up",
+    "tooLarge": "Too large for the plate of the printer ({{plate}}).",
     "withoutPictures": "Reference pictures are not written to the file.",
     "onlyPictures": "There is only a reference picture here, and it is not written to the file. Add or select an object to write."
   },

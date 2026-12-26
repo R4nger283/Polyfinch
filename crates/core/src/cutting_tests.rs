@@ -554,9 +554,7 @@ fn only_the_model_counts() {
     let options = |objects: Option<Vec<ObjectId>>| ExportOptions {
         format: "stl".into(),
         objects,
-        names: BTreeMap::new(),
-        unit: None,
-        up: None,
+        ..ExportOptions::default()
     };
     let document = session.document();
     let alone = document.export(&options(Some(vec![block]))).unwrap();

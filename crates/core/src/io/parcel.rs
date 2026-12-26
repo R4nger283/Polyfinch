@@ -61,10 +61,7 @@ mod tests {
     fn imported() -> Imported {
         let options = ExportOptions {
             format: "gltf".into(),
-            objects: None,
-            names: [].into(),
-            unit: None,
-            up: None,
+            ..ExportOptions::default()
         };
         let mut document = Document::with_starting_cube().unwrap();
         document.replace_with_test_grid(3).unwrap();

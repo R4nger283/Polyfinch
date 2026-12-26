@@ -198,7 +198,10 @@ fn what_only_fits_lying_the_other_way_fits() {
     };
     let is_large = |plate| {
         let check = of_boxes(&block).check_print(&options(plate), &|_| {});
-        !check.unwrap().report.findings.is_empty()
+        let is_large = !check.unwrap().report.findings.is_empty();
+        // The window that writes the file only asks for the size.
+        assert_eq!(fits_plate([0.2, 0.15, 0.01], plate), !is_large);
+        is_large
     };
     assert!(!is_large([0.2, 0.15, 0.01]));
     assert!(!is_large([0.15, 0.2, 0.01]));

@@ -24,4 +24,13 @@ unit?: Unit,
 /**
  * What points up in the file. Without it: the axis in [`FormatInfo`].
  */
-up?: UpAxis, };
+up?: UpAxis, 
+/**
+ * Width, depth and height of what the printer has room for, in metres. Formats for printers
+ * put the model in the middle. Without it: what most printers at home can do.
+ */
+plate?: [number, number, number], 
+/**
+ * Every object becomes a part of its own, as for printing in several colours.
+ */
+separate?: boolean, };

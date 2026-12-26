@@ -75,7 +75,7 @@ test('the focus goes through the panels, and the page stays where it is', async 
 
 for (const [name, key, first, last] of [
   ['settings', 'F9', 'settings.language.tr', 'settings.lengthUnit.auto'],
-  ['export', 'Control+e', 'export.format.gltf', 'export.write'],
+  ['export', 'Control+e', 'export.target.print', 'export.write'],
 ] as const) {
   test(`the focus goes through the ${name} window`, async ({ app }) => {
     await app.keyboard.press('Control+a');

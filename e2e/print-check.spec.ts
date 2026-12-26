@@ -69,7 +69,7 @@ test('what is too large is made to fit and goes to the printer', async ({ app })
   await expect(byId(app, 'print.repair.shrink')).toHaveCount(0);
 
   await byId(app, 'print.export').click();
-  await expect(byId(app, 'export.format.stl')).toBeChecked();
+  await expect(byId(app, 'export.format.3mf')).toBeChecked();
   // Whoever comes from there needs no way back.
   await expect(byId(app, 'export.checkPrint')).toHaveCount(0);
   await app.keyboard.press('Escape');
@@ -166,8 +166,9 @@ test('the printer of the user is remembered', async ({ app }) => {
 
 test('the export for printers leads to it', async ({ app }) => {
   await app.keyboard.press('Control+KeyE');
+  await byId(app, 'export.target.game').check({ force: true });
   await expect(byId(app, 'export.checkPrint')).toHaveCount(0);
-  await byId(app, 'export.format.stl').check({ force: true });
+  await byId(app, 'export.target.print').check({ force: true });
   await byId(app, 'export.checkPrint').click();
   await expect(app.getByRole('dialog')).toHaveCount(0);
   await expect(panel(app)).toBeFocused();

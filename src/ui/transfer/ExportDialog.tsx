@@ -1,63 +1,74 @@
-import { useState } from 'react';
+import { AppWindow, Gamepad2 } from 'lucide-react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { platform } from '../../platform';
 import { CoreError, type ExportOptions, type FormatInfo, type ObjectId } from '../../session';
 import { Choices } from '../components/Choices';
 import { Dialog } from '../components/Dialog';
 import { showProblem } from '../errors/showProblem';
-import { translateDynamic } from '../i18n';
+import { PrintCheckIcon } from '../icons';
+import { plateText } from '../printing/plate';
 import { objectName } from '../scene/objectName';
 import { useUi } from '../state/store';
 import { selectedIds, type ToolContext } from '../tools/registry';
 import { exportTo } from './exporting';
+import { firstKind, kindsFor, partsOf, targets, type Target } from './targets';
 import { units } from './units';
-
-/** The format for 3D printers. */
-const PRINTING = 'stl';
 
 /** Writes the scene for another program or a 3D printer, and says beforehand how large it is. */
 export function ExportDialog({ context }: { context: ToolContext }) {
   const { session } = context;
   const { t } = useTranslation();
   const project = useUi((state) => state.project);
-  const advanced = useUi((state) => state.settings.level) === 'advanced';
+  const settings = useUi((state) => state.settings);
   const openDialog = useUi((state) => state.openDialog);
-  const [formats] = useState(() => session.formats().filter(({ canExport }) => canExport));
+  const isPrinting = useUi((state) => state.isCheckingPrint);
+  const { level, printPlate } = settings;
+  const [formats] = useState(() => session.formats());
   const [selected] = useState(() => selectedIds(session));
   const [scope, setScope] = useState<'all' | 'selected'>('all');
-  // Whoever looks whether the model can be printed is about to print it.
-  const isPrinting = useUi((state) => state.isCheckingPrint);
-  const [chosen, setChosen] = useState(
-    () => formats.find(({ id }) => isPrinting && id === PRINTING) ?? formats[0],
-  );
-  /** Kept per format: what suits a printer does not suit another program. */
-  const [settings, setSettings] = useState<Partial<Record<string, Partial<FormatInfo>>>>({});
-  if (!chosen) return null;
+  const [parts, setParts] = useState<'one' | 'separate'>('one');
+  const [kind, setKind] = useState(() => firstKind(settings.exportKind, level, isPrinting));
+  /** Kept per format: what suits one program does not suit another one. */
+  const [changes, setChanges] = useState<Partial<Record<string, Partial<FormatInfo>>>>({});
 
-  const { unit, up } = { ...chosen, ...settings[chosen.id] };
+  const [target, id] = partsOf(kind);
+  const format = formats.find((candidate) => candidate.id === id);
+  if (!format) return null;
+  const { unit, up } = { ...format, ...changes[id] };
   const change = (next: Partial<FormatInfo>) => {
-    setSettings({ ...settings, [chosen.id]: { ...settings[chosen.id], ...next } });
+    setChanges({ ...changes, [id]: { ...changes[id], ...next } });
   };
+  const allows = (option: FormatInfo['options'][number]) => format.options.includes(option);
   const objects = scope === 'selected' ? selected : undefined;
   const size = measure(context, objects);
+  const canBeApart = allows('separate') && size !== null && size.objectCount > 1;
+  const isTooLarge =
+    target === 'print' &&
+    size !== null &&
+    !session.fitsPlate([size.width, size.depth, size.height], printPlate);
   const hasPictures = session
     .objects()
     .some(({ id, image, visible }) => image && (objects ? objects.includes(id) : visible));
 
-  async function write({ id: format, extensions }: FormatInfo) {
-    const label = t(`export.format.${format as 'gltf'}.name`);
+  async function write({ extensions: [extension = id] }: FormatInfo) {
     const names = Object.fromEntries(
       session.objects().map(({ id, name }) => [id, objectName(t, name)]),
     );
-    const options: ExportOptions = { format, names, unit, up, ...(objects && { objects }) };
+    const separate = canBeApart && parts === 'separate';
+    const plate: ExportOptions['plate'] = [...printPlate];
+    const options = { format: id, names, unit, up, plate, separate, ...(objects && { objects }) };
     try {
       const file = await platform.chooseSavePlace({
-        filters: [{ label, extensions: extensions.slice(0, 1) }],
+        filters: [
+          { label: `${t(`export.format.${id}`)} (.${extension})`, extensions: [extension] },
+        ],
         suggestedName: project.name,
         ...(project.file && { near: project.file }),
       });
       if (!file) return; // Back to the choices.
       openDialog(null);
+      useUi.getState().changeSettings({ exportKind: kind });
       await exportTo(file, session, options);
     } catch (error) {
       openDialog(null);
@@ -68,6 +79,7 @@ export function ExportDialog({ context }: { context: ToolContext }) {
   return (
     <Dialog
       tutorialId="dialog.export"
+      steady
       title={t('tool.exportFile.name')}
       description={t('export.description')}
       onClose={() => {
@@ -78,36 +90,34 @@ export function ExportDialog({ context }: { context: ToolContext }) {
           type="button"
           disabled={!size}
           data-tutorial-id="export.write"
-          onClick={() => void write(chosen)}
+          onClick={() => void write(format)}
           className="button button-main"
         >
           {t('export.write')}
         </button>
       }
     >
-      <div role="radiogroup" aria-label={t('export.formats')} className="flex flex-col gap-2">
-        {formats.map((format) => (
-          <label key={format.id} className="choice-card" data-chosen={format === chosen}>
-            <input
-              type="radio"
-              name="export.format"
-              checked={format === chosen}
-              data-tutorial-id={`export.format.${format.id}`}
-              onChange={() => {
-                setChosen(format);
-              }}
-              className="sr-only"
-            />
-            <span className="font-semibold">
-              {translateDynamic(t, `export.format.${format.id}.name`, 'export.formats')}
-            </span>
-            <span className="text-small text-soft">
-              {translateDynamic(t, `export.format.${format.id}.use`, 'export.formats')}
-            </span>
-          </label>
-        ))}
-      </div>
+      <Targets
+        target={target}
+        onChange={(next) => {
+          setKind(kindsFor(next, level)[0] ?? kind);
+        }}
+      />
       <div className="mt-2 flex flex-col divide-y divide-line">
+        <Choices
+          tutorialId="export.format"
+          label={t('export.format.label')}
+          note={t(`export.use.${kind}`)}
+          value={id}
+          choices={kindsFor(target, level).map((candidate) => {
+            const [, value] = partsOf(candidate);
+            return { value, text: t(`export.format.${value}`) };
+          })}
+          onChange={(value) => {
+            const next = kindsFor(target, level).find((it) => partsOf(it)[1] === value);
+            if (next) setKind(next);
+          }}
+        />
         {selected.length > 0 && (
           <Choices
             tutorialId="export.scope"
@@ -120,7 +130,20 @@ export function ExportDialog({ context }: { context: ToolContext }) {
             onChange={setScope}
           />
         )}
-        {chosen.options.includes('unit') && (
+        {canBeApart && (
+          <Choices
+            tutorialId="export.parts"
+            label={t('export.parts.label')}
+            note={t(`export.parts.note.${parts}`)}
+            value={parts}
+            choices={(['one', 'separate'] as const).map((value) => ({
+              value,
+              text: t(`export.parts.${value}`),
+            }))}
+            onChange={setParts}
+          />
+        )}
+        {level === 'advanced' && allows('unit') && (
           <Choices
             tutorialId="export.unit"
             label={t('export.unit.label')}
@@ -132,7 +155,7 @@ export function ExportDialog({ context }: { context: ToolContext }) {
             }}
           />
         )}
-        {advanced && chosen.options.includes('up') && (
+        {level === 'advanced' && allows('up') && (
           <Choices
             tutorialId="export.up"
             label={t('export.up')}
@@ -144,12 +167,19 @@ export function ExportDialog({ context }: { context: ToolContext }) {
           />
         )}
       </div>
-      <p data-tutorial-id="export.size" className="mt-3 rounded-lg bg-bench px-3 py-2">
-        {size
-          ? t('transfer.size', { ...size })
-          : t(hasPictures ? 'export.onlyPictures' : 'error.export.empty')}
-      </p>
-      {size && chosen.id === PRINTING && !isPrinting && (
+      <div className="mt-3 rounded-lg bg-bench px-3 py-2">
+        <p data-tutorial-id="export.size">
+          {size
+            ? t('transfer.size', { ...size })
+            : t(hasPictures ? 'export.onlyPictures' : 'error.export.empty')}
+        </p>
+        {isTooLarge && (
+          <p role="status" data-tutorial-id="export.tooLarge" className="mt-1 text-mark">
+            {t('export.tooLarge', { plate: plateText(settings) })}
+          </p>
+        )}
+      </div>
+      {size && target === 'print' && !isPrinting && (
         <button
           type="button"
           data-tutorial-id="export.checkPrint"
@@ -168,6 +198,51 @@ export function ExportDialog({ context }: { context: ToolContext }) {
         </p>
       )}
     </Dialog>
+  );
+}
+
+const targetIcons = { print: PrintCheckIcon, game: Gamepad2, program: AppWindow };
+
+interface TargetsProps {
+  target: Target;
+  onChange(target: Target): void;
+}
+
+/** Everybody knows what the file is for, but not what kind of file that takes. */
+function Targets(props: TargetsProps) {
+  const { t } = useTranslation();
+  const question = useId();
+  return (
+    <div role="radiogroup" aria-labelledby={question}>
+      <p id={question} className="mb-1.5 font-medium">
+        {t('export.target.label')}
+      </p>
+      <div className="grid grid-cols-3 gap-2">
+        {targets.map((target) => {
+          const Icon = targetIcons[target];
+          return (
+            <label
+              key={target}
+              className="choice-card items-center gap-1 text-center"
+              data-chosen={target === props.target}
+            >
+              <input
+                type="radio"
+                name="export.target"
+                checked={target === props.target}
+                data-tutorial-id={`export.target.${target}`}
+                onChange={() => {
+                  props.onChange(target);
+                }}
+                className="sr-only"
+              />
+              <Icon size={24} aria-hidden className="text-soft" />
+              <span className="font-medium">{t(`export.target.${target}`)}</span>
+            </label>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 

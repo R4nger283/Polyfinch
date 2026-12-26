@@ -133,6 +133,7 @@ test('the user can go on while a large file is being written', async ({ app }) =
   const letGo = await holdWorker(app);
   await app.evaluate(() => (window as AppWindow).__polyfinch.session.loadTestGrid?.(200));
   await choose(app, 'exportFile');
+  await byId(app, 'export.target.program').check({ force: true });
   await byId(app, 'export.format.obj').check({ force: true });
   await byId(app, 'export.write').click();
   const note = byId(app, 'job.note');

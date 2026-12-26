@@ -11,9 +11,8 @@ use glam::DVec3;
 use super::draft::{Draft, MAX_OBJECTS, MeshBuilder};
 use super::problem::{FilePart, ImportError};
 use super::space::{Space, Unit, UpAxis, placing, to_f32, to_f64};
-use super::{Format, FormatOption, Piece, for_each_face};
+use super::{ExportOptions, Format, FormatOption, Piece, for_each_triangle};
 use crate::error::CoreError;
-use crate::triangulate::triangulate;
 
 pub(super) const FORMAT: Format = Format {
     id: "stl",
@@ -30,7 +29,7 @@ const TRIANGLE_SIZE: usize = 50;
 /// Must not begin with "solid", which marks the text form.
 const HEADER: &[u8] = b"Binary STL made with Polyfinch";
 
-fn write(pieces: &[Piece], space: &Space) -> Result<Vec<u8>, CoreError> {
+fn write(pieces: &[Piece], space: &Space, _: &ExportOptions) -> Result<Vec<u8>, CoreError> {
     let count: usize = pieces.iter().map(|piece| piece.mesh.triangle_count()).sum();
     let stored_count = u32::try_from(count).map_err(|_| CoreError::ExportTooLarge)?;
     let size = TRIANGLE_SIZE.checked_mul(count);
@@ -45,18 +44,14 @@ fn write(pieces: &[Piece], space: &Space) -> Result<Vec<u8>, CoreError> {
         let points: Vec<_> = points
             .map(|&point| to_f32(space.point_to_file(place(point))))
             .collect();
-        for_each_face(piece.mesh, |face, positions, face_normal| {
-            // Cut the way the viewer cuts it, in the space of the object.
-            triangulate(positions, face_normal.map(f64::from), |triangle| {
-                let place = |corner: u32| points.get(*face.get(corner as usize)? as usize).copied();
-                let corners = triangle.map(|corner| place(corner).unwrap_or_default());
-                for vector in [normal(corners), corners[0], corners[1], corners[2]] {
-                    for value in vector {
-                        bytes.extend_from_slice(&value.to_le_bytes());
-                    }
+        for_each_triangle(piece.mesh, |triangle| {
+            let corners = triangle.map(|point| points[point as usize]);
+            for vector in [normal(corners), corners[0], corners[1], corners[2]] {
+                for value in vector {
+                    bytes.extend_from_slice(&value.to_le_bytes());
                 }
-                bytes.extend_from_slice(&[0; 2]);
-            });
+            }
+            bytes.extend_from_slice(&[0; 2]);
         });
     }
     Ok(bytes)

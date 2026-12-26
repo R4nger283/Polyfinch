@@ -162,8 +162,8 @@ pub struct OpenInput {
     pub discard_changes: bool,
 }
 
-/// Adds what is in a file of the folder to the scene: a model from glTF, OBJ or STL, or an SVG
-/// drawing, of which each colour becomes a flat solid body.
+/// Adds what is in a file of the folder to the scene: a model from glTF, OBJ, STL or PLY, or an
+/// SVG drawing, of which each colour becomes a flat solid body.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImportInput {
@@ -186,19 +186,28 @@ pub struct SaveInput {
     pub replace: bool,
 }
 
-/// Writes the model for other programs: `.glb` or `.gltf` (Blender, games, the web), `.obj`, or
-/// `.stl` (3D printing; use check first).
-#[derive(Debug, Deserialize, JsonSchema)]
+/// Writes the model for other programs: `.glb` or `.gltf` (Blender, games, the web), `.obj`,
+/// `.3mf` (3D printing; use check first), `.stl` (printing with older programs) or `.ply`
+/// (scanning and measuring).
+#[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExportInput {
     /// Only the name, without a folder. Its ending decides the format.
     pub file: String,
     /// Names of objects or groups. Without it: everything visible.
     pub objects: Option<Vec<Which>>,
-    /// What 1 means in the file. Without it: millimetres for STL, metres for the others.
+    /// What 1 means in the file. Without it: millimetres for STL, metres for the others. glTF and
+    /// 3MF have a fixed unit.
     pub unit: Option<Unit>,
     /// What points up in the file. Without it: the usual axis of the format.
     pub up: Option<UpAxis>,
+    /// For 3MF: every object stays a part of its own, for printing in several colours. Otherwise
+    /// all of them become one body.
+    #[serde(default)]
+    pub separate: bool,
+    /// For 3MF: width, depth and height of what the printer has room for, in metres. The model is
+    /// put in the middle. Without it: 0.22, 0.22, 0.25.
+    pub plate: Option<[f32; 3]>,
     /// Replace a file that was not made here.
     #[serde(default)]
     pub replace: bool,
@@ -603,6 +612,8 @@ impl Workshop {
             names,
             unit: input.unit,
             up: input.up,
+            plate: input.plate,
+            separate: input.separate,
         })?;
         self.folder.write(&input.file, &bytes, input.replace)?;
         let size = [measures.width, measures.depth, measures.height].map(tidy);

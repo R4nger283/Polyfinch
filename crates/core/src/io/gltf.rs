@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use super::draft::{Draft, MAX_OBJECTS, MeshBuilder, bake};
 use super::problem::{FilePart, ImportError, Loss};
 use super::space::{Rest, Space, Unit, UpAxis, split, to_f32, to_f64};
-use super::{Format, Piece, base64, for_each_face};
+use super::{ExportOptions, Format, Piece, base64, for_each_face};
 use crate::error::CoreError;
 use crate::mesh::MeshData;
 use crate::render::curved_normals;
@@ -49,7 +49,7 @@ const PLAIN_MATERIAL: &str = "Polyfinch plain";
 
 // ---------------------------------------------------------------------------------- writing
 
-fn write(pieces: &[Piece], space: &Space) -> Result<Vec<u8>, CoreError> {
+fn write(pieces: &[Piece], space: &Space, _: &ExportOptions) -> Result<Vec<u8>, CoreError> {
     let mut data = BinaryData::default();
     let mut meshes: Vec<Value> = Vec::new();
     let mut mesh_numbers = BTreeMap::new();

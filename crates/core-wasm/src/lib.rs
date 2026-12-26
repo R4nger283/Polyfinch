@@ -8,7 +8,8 @@ use polyfinch_core::io::{self, ExportOptions, ImportWarning, Imported};
 use polyfinch_core::{
     Change, Clip, Command, CoreError, Counter, Document, Drawing, Drawn, EditBuffers, EditUpdate,
     FaceDirections, HistoryInfo, Image, ImageId, KnifePlace, Listed, MeshId, NewImage, ObjectId,
-    Packing, PrintCheck, PrintOptions, RenderBuffers, RenderPart, SoftArea, repack, thumbnail,
+    Packing, PrintCheck, PrintOptions, RenderBuffers, RenderPart, SoftArea, fits_plate, repack,
+    thumbnail,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -825,6 +826,13 @@ impl Session {
         let objects: Option<Vec<ObjectId>> = from_json(objects)?;
         let measures = self.session.document().export_measures(objects.as_deref());
         to_json(&measures.map_err(throw)?)
+    }
+
+    /// Whether something that is so large has room in a printer, turned on its plate if need be.
+    /// Both are JSON of three lengths in metres, along X, Y and Z.
+    #[wasm_bindgen(js_name = fitsPlate)]
+    pub fn fits_plate(size: &str, plate: &str) -> Result<bool, JsValue> {
+        Ok(fits_plate(from_json(size)?, from_json(plate)?))
     }
 
     /// Computes the buffers of one mesh and keeps them for the getters below.

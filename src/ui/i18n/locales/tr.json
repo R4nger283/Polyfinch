@@ -219,7 +219,7 @@
     },
     "importFile": {
       "name": "İçe Aktar",
-      "description": "Başka bir programda yapılmış modeli (glTF, OBJ, STL) ya da çizimi (SVG) sahneye ekler.",
+      "description": "Başka bir programda yapılmış modeli (glTF, OBJ, STL, PLY) ya da çizimi (SVG) sahneye ekler.",
       "blender": "Import"
     },
     "printCheck": {
@@ -1604,7 +1604,7 @@
       "sizeOutOfRange": "Bu modelin ölçüsü kullanılamıyor: {{min, length}} ile {{max, length}} arasında olmalı. Başka bir birim seçip yeniden dene."
     },
     "format": {
-      "unknown": "Polyfinch bu dosya türüyle bunu yapamıyor. Model için glTF, OBJ ya da STL, çizim için SVG, resim için PNG ya da JPEG dene."
+      "unknown": "Polyfinch bu dosya türüyle bunu yapamıyor. Model için glTF, OBJ, STL ya da PLY, çizim için SVG, resim için PNG ya da JPEG dene."
     },
     "export": {
       "empty": "Dışa aktarılacak bir şey yok. Sahneye bir nesne ekle ya da gizli olanları göster.",
@@ -1896,20 +1896,35 @@
   },
   "export": {
     "description": "Modelin değişmez; ayrı bir dosya yazılır.",
-    "formats": "Dosya türü",
     "write": "Dosyayı yaz",
+    "target": {
+      "label": "Ne için?",
+      "print": "3D baskı",
+      "game": "Oyun motoru",
+      "program": "Başka 3D program"
+    },
     "format": {
-      "gltf": {
-        "name": "glTF (.glb)",
-        "use": "Oyun motorları, web sayfaları ve Blender için. En iyi genel seçim."
+      "label": "Dosya türü",
+      "3mf": "3MF",
+      "gltf": "glTF",
+      "obj": "OBJ",
+      "ply": "PLY",
+      "stl": "STL"
+    },
+    "use": {
+      "print": {
+        "3mf": "En kolayı: ölçüsü dosyada yazar, model tablanın ortasında açılır.",
+        "stl": "Eski yazıcı programları için. Program ölçü birimini sorarsa mm seç."
       },
-      "obj": {
-        "name": "OBJ (.obj)",
-        "use": "Eski ya da glTF tanımayan 3D programları için."
+      "game": {
+        "gltf": "Godot ve Unreal için. Unity'ye ek paket kurmak gerekir.",
+        "obj": "Unity ek paket istemeden açar."
       },
-      "stl": {
-        "name": "STL (.stl)",
-        "use": "3D yazıcı için. Adlar ve ayrı nesneler korunmaz."
+      "program": {
+        "gltf": "Çoğu program ve web sayfası için en iyisi. Adlar ve yerler korunur.",
+        "obj": "Modellemeye orada devam edeceksen bunu seç: yüzler üçgenlere bölünmez.",
+        "ply": "Tarama ve ölçüm programları için. Adlar ve ayrı nesneler korunmaz.",
+        "stl": "Program ötekileri açmıyorsa. Adlar ve ayrı nesneler korunmaz."
       }
     },
     "scope": {
@@ -1917,11 +1932,21 @@
       "all": "Görünen her şey",
       "selected": "Yalnız seçili ({{count}})"
     },
+    "parts": {
+      "label": "Nesneler",
+      "one": "Tek gövde",
+      "separate": "Ayrı parçalar",
+      "note": {
+        "one": "Hepsi birlikte, tek renk basılır.",
+        "separate": "Renk renk basmak için. Program tek nesne mi diye sorarsa Evet de."
+      }
+    },
     "unit": {
       "label": "Dosyadaki birim",
-      "note": "3D yazıcı programları mm bekler. Modelin gerçek ölçüsü değişmez."
+      "note": "Modelin gerçek ölçüsü değişmez, yalnız dosyadaki sayılar değişir."
     },
     "up": "Yukarı bakan eksen",
+    "tooLarge": "Bu ölçüyle yazıcının tablasına ({{plate}}) sığmaz.",
     "withoutPictures": "Referans resimler dosyaya yazılmaz.",
     "onlyPictures": "Burada yalnızca referans resim var, o da dosyaya yazılmaz. Yazılacak bir nesne ekle ya da seç."
   },

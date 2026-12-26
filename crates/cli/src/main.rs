@@ -32,7 +32,7 @@ Polyfinch without a window, for scripts and AI programs.
         --dry-run         only tell what would happen
         --check           look whether it can be printed in 3D
         --save FILE       save as .polyfinch
-        --export FILE     write .glb, .gltf, .obj or .stl; can be given several times
+        --export FILE     write .glb, .gltf, .obj, .3mf, .stl or .ply; can be given several times
         --picture VIEW    write VIEW.png; several times or \"all\". Views: perspective,
                           perspectiveBack, front, back, left, right, top, bottom
         --replace         files that exist already may be replaced
@@ -211,10 +211,8 @@ fn run(options: &Options, steps: &str) -> Result<(), Failure> {
         for file in &options.exports {
             note(workshop.export(ExportInput {
                 file: file.clone(),
-                objects: None,
-                unit: None,
-                up: None,
                 replace,
+                ..ExportInput::default()
             })?);
         }
         if !options.views.is_empty() {

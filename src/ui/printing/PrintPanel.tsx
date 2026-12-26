@@ -17,6 +17,7 @@ import { PLATE_SIDES, THINNEST_WALLS } from '../state/settings';
 import { useUi } from '../state/store';
 import { tools, type ToolContext } from '../tools/registry';
 import { attempt, runTool } from '../tools/runTool';
+import { plateText } from './plate';
 import { showNext, usePrintCheck, watchPrint } from './printCheck';
 import { repairName, roughly, rowsOf, verdictOf, type PrintRow, type RowState } from './rows';
 
@@ -281,10 +282,9 @@ function Printer() {
   const changeSettings = useUi((it) => it.changeSettings);
   const [isOpen, setOpen] = useState(false);
   const fields = useId();
-  const unit = pickLengthUnit(Math.max(...printPlate), lengthUnit);
-  const quantity = lengthIn(unit, language);
+  const quantity = lengthIn(pickLengthUnit(Math.max(...printPlate), lengthUnit), language);
   const wall = lengthIn(lengthUnit === 'auto' ? 'mm' : lengthUnit, language);
-  const plate = `${printPlate.map((side) => quantity.format(side)).join(' × ')} ${unit}`;
+  const plate = plateText({ printPlate, lengthUnit, language });
   return (
     <div className="border-t border-line pt-1 text-small">
       <div className="flex items-center justify-between gap-2">

@@ -490,6 +490,9 @@
     @apply fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100%-3rem)] w-[calc(100%-3rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-line bg-panel shadow-lg outline-none;
   }
 
+  .dialog-steady {
+    @apply top-[10%] max-h-[calc(90%-1.5rem)] translate-y-0;
+  }
   .dialog-aside {
     @apply top-auto bottom-16 left-42 max-w-88 translate-x-0 translate-y-0;
   }
