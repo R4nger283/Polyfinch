@@ -13,6 +13,7 @@ import { detectLanguage } from './i18n/language';
 import { openProject } from './project/openProject';
 import { createSettingsWriter, parseSettings, type Settings } from './state/settings';
 import { useUi } from './state/store';
+import { watchScrews } from './tools/partTools';
 import { keepUpToDate } from './updates/updates';
 
 /** Reads the settings before drawing anything, so the first picture already has the right look. */
@@ -38,6 +39,7 @@ export async function startInterface(root: HTMLElement, openGuide: OpenGuide): P
 
   const work = session.then((opened) => {
     rememberCommands(opened);
+    watchScrews(opened);
     const project = openProject(opened);
     const guide = openGuide({ session: opened, project, progress, saveProgress, onProblem });
     return { session: opened, project, guide };

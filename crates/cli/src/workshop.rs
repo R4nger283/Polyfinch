@@ -25,8 +25,8 @@ use crate::texts::{Language, Texts};
 const MOST_STEPS: usize = 1000;
 /// Together with `HistoryLimits::bytes`; a run is many steps.
 const HISTORY: usize = 20_000;
-/// Bytes. An AI assistant reads about 25,000 tokens of one answer; this is about 17,000.
-const MOST_OF_CATALOG: usize = 50_000;
+/// Bytes. An AI assistant reads about 25,000 tokens of one answer; this is about 20,000.
+const MOST_OF_CATALOG: usize = 60_000;
 const PICTURE_WIDTH: u32 = 512;
 /// Pixels of both sides of the picture inside a saved file, as in `src/viewport/viewport.ts`.
 const THUMBNAIL: u32 = 256;

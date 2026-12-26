@@ -352,6 +352,26 @@
       "description": "Adds a sphere made of equal triangles (Ico Sphere).",
       "blender": "Ico Sphere"
     },
+    "addStar": {
+      "name": "Star",
+      "description": "Adds a star. You choose afterwards how many tips it has and how sharp they are.",
+      "blender": "Star"
+    },
+    "addGear": {
+      "name": "Gear",
+      "description": "Adds a gear. Two gears with the same tooth size turn each other.",
+      "blender": "Gear"
+    },
+    "addScrew": {
+      "name": "Screw",
+      "description": "Adds a screw with a six-sided head. The Nut tool adds the nut that fits it.",
+      "blender": "Bolt"
+    },
+    "addNut": {
+      "name": "Nut",
+      "description": "Adds a nut that fits the screw you added last.",
+      "blender": "Nut"
+    },
     "addText": {
       "name": "Text",
       "description": "Adds words in thick letters to the scene. You type them in the Properties panel.",
@@ -359,7 +379,7 @@
     },
     "moreShapes": {
       "name": "More Shapes",
-      "description": "Shows the shapes that you have kept, and those that are needed less often.",
+      "description": "Star, gear, screw, nut and the shapes that you have kept.",
       "blender": "Add Mesh, Asset Browser"
     },
     "keepShape": {
@@ -1272,6 +1292,15 @@
     "rings": "Rows",
     "tubeSegments": "Ring segments",
     "subdivisions": "Detail",
+    "innerRadius": "Inner radius",
+    "tips": "Number of tips",
+    "toothSize": "Tooth size (module)",
+    "teeth": "Number of teeth",
+    "holeRadius": "Radius of the hole",
+    "screwLength": "Length (without the head)",
+    "screwRadius": "Radius of the screw",
+    "pitch": "Thread spacing",
+    "screwGap": "Gap to the screw",
     "offset": "Shift",
     "angle": "Angle",
     "factor": "Times",
@@ -1348,6 +1377,10 @@
     "cone": "Cone",
     "plane": "Plane",
     "torus": "Ring",
+    "star": "Star",
+    "gear": "Gear",
+    "screw": "Screw",
+    "nut": "Nut",
     "text": "Text",
     "drawn": "Drawing"
   },
@@ -1518,7 +1551,7 @@
     },
     "shape": {
       "sizeOutOfRange": "This size cannot be used. Enter a value between {{min, length}} and {{max, length}}.",
-      "segmentsOutOfRange": "{{segments}} segments cannot be used. Enter a number between {{min}} and {{max}}."
+      "segmentsOutOfRange": "{{segments}} cannot be used. Enter a number between {{min}} and {{max}}."
     },
     "text": {
       "empty": "A text cannot be empty. Type at least one letter.",

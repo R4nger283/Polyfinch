@@ -391,6 +391,10 @@ mod tests {
             r#"{"kind":"cylinder","radius":0.5,"height":2,"segments":9}"#,
             r#"{"kind":"cone","radius":0.5,"height":1.1,"segments":7}"#,
             r#"{"kind":"torus","radius":1,"tubeRadius":0.2,"segments":6,"tubeSegments":5}"#,
+            r#"{"kind":"star","radius":0.5,"innerRadius":0.2,"height":0.2,"points":5}"#,
+            r#"{"kind":"gear","toothSize":0.06,"teeth":8,"height":0.2,"holeRadius":0.1}"#,
+            r#"{"kind":"screw","radius":0.2,"length":0.3,"pitch":0.1}"#,
+            r#"{"kind":"nut","screwRadius":0.2,"height":0.3,"pitch":0.1,"gap":0.006}"#,
         ];
         let mut all = Vec::new();
         for (index, shape) in shapes.iter().enumerate() {
@@ -487,8 +491,8 @@ mod tests {
                 .collect();
             (document.meshes().count(), blocks.len())
         };
-        assert_eq!(blocks(&document), (9, 6));
-        assert_eq!(blocks(&back), (9, 6));
+        assert_eq!(blocks(&document), (13, 10));
+        assert_eq!(blocks(&back), (13, 10));
     }
 
     #[test]

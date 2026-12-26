@@ -37,6 +37,7 @@ The next bigger version is 0.2. These things already work on my computer:
 - Cutting holes and joining shapes
 - Drawing your own shape and giving it a thickness, or spinning it into a vase
 - Saving what you made as a shape of your own, so you can add it again with one click
+- Stars, gears that fit into each other, and screws with their nuts
 - 3D text
 - Turning an SVG drawing, like a logo, into a 3D shape
 - A check that shows what would go wrong if you 3D printed your model, and fixes most of it with one click
@@ -44,7 +45,7 @@ The next bigger version is 0.2. These things already work on my computer:
 - Saving 3MF for 3D printing, and PLY
 - Scenes with hundreds of objects run a lot smoother
 
-I still want to add ready-made stars and gears, and three more lessons. Linux comes after that, then colours and materials.
+I still want to add three more lessons. Linux comes after that, then colours and materials.
 
 ### What you need
 

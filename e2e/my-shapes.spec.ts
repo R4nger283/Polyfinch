@@ -172,6 +172,10 @@ test('works with the keyboard alone', async ({ app }) => {
   await app.keyboard.press('Escape');
   await app.keyboard.press('Shift+Digit0');
   await expect(byId(app, 'popover.shapes')).toBeFocused();
+  for (const id of ['addStar', 'addGear', 'addScrew', 'addNut'].map((tool) => `tool.${tool}`)) {
+    await app.keyboard.press('Tab');
+    await expect(byId(app, id)).toBeFocused();
+  }
   await app.keyboard.press('Tab');
   await expect(byId(app, 'myShapes.keep')).toBeFocused();
   await app.keyboard.press('Tab');

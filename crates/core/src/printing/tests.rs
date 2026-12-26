@@ -190,6 +190,45 @@ fn shapes_as_they_are_added_only_have_to_become_smaller() {
 }
 
 #[test]
+fn ready_made_machine_parts_can_be_printed_as_they_are() {
+    let parts = [
+        Shape::Star {
+            radius: 25.0 * MM,
+            inner_radius: 10.0 * MM,
+            height: 10.0 * MM,
+            points: 5,
+        },
+        Shape::Gear {
+            tooth_size: 3.0 * MM,
+            teeth: 16,
+            height: 10.0 * MM,
+            hole_radius: 5.0 * MM,
+        },
+        Shape::Gear {
+            tooth_size: 2.0 * MM,
+            teeth: 7,
+            height: 10.0 * MM,
+            hole_radius: 0.0,
+        },
+        Shape::Screw {
+            radius: 10.0 * MM,
+            length: 37.5 * MM,
+            pitch: 5.0 * MM,
+        },
+        Shape::Nut {
+            screw_radius: 10.0 * MM,
+            height: 15.0 * MM,
+            pitch: 5.0 * MM,
+            gap: 0.3 * MM,
+        },
+    ];
+    for part in parts {
+        let document = scene(vec![part.mesh().unwrap()]);
+        assert_eq!(flaws(&document), [], "{part:?}");
+    }
+}
+
+#[test]
 fn what_only_fits_lying_the_other_way_fits() {
     let block = [([0.0; 3], [200.0, 150.0, 10.0])];
     let options = |plate| PrintOptions {

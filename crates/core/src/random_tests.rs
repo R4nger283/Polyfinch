@@ -352,7 +352,7 @@ impl Chance {
         let size = self.positive() * self.size;
         let other = self.positive() * self.size;
         let mut few = |least: u32| self.count(5).saturating_add(least);
-        match few(0) % 7 {
+        match few(0) % 11 {
             0 => Shape::Cube { size },
             1 => Shape::Plane {
                 size,
@@ -376,6 +376,29 @@ impl Chance {
                 radius: size,
                 height: other,
                 segments: few(3),
+            },
+            6 => Shape::Star {
+                radius: size,
+                inner_radius: other * 0.5,
+                height: other,
+                points: few(3),
+            },
+            7 => Shape::Gear {
+                tooth_size: size * 0.1,
+                teeth: few(6),
+                height: other,
+                hole_radius: if few(0) % 2 == 0 { 0.0 } else { size * 0.1 },
+            },
+            8 => Shape::Screw {
+                radius: size,
+                length: other * 3.0,
+                pitch: size.min(other) * 0.9,
+            },
+            9 => Shape::Nut {
+                screw_radius: size,
+                height: size,
+                pitch: size * 0.4,
+                gap: other * 0.01,
             },
             _ => Shape::Torus {
                 radius: size,

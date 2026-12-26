@@ -28,7 +28,7 @@ test('every basic shape has a button, and new ones stand side by side', async ({
   // What a beginner does not need is not among the others either.
   await byId(app, 'tool.moreShapes').click();
   await expect(byId(app, 'popover.shapes')).toContainText('Şekillerim');
-  await expect(byId(app, 'menuItem.addIcosphere')).toHaveCount(0);
+  await expect(byId(app, 'tool.addIcosphere')).toHaveCount(0);
 });
 
 test('undo and redo work with buttons and keys, and say when there is nothing left', async ({
@@ -99,7 +99,7 @@ test.describe('in advanced mode', () => {
 
   test('there is a triangle sphere as well', async ({ app }) => {
     await byId(app, 'tool.moreShapes').click();
-    await byId(app, 'menuItem.addIcosphere').click();
+    await byId(app, 'tool.addIcosphere').click();
     await settle(app);
     expect(await names(app)).toEqual(['shape.cube 1', 'shape.icosphere 1']);
     await expect(byId(app, 'panel.scene')).toContainText('Triangle Sphere');

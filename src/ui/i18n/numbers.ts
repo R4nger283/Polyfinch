@@ -89,7 +89,7 @@ export interface Quantity {
 function quantity(
   unit: string,
   language: Language,
-  { perUnit = 1, step = 1, digits = 2 },
+  { perUnit = 1, step = 1, digits = 2, canBeZero = true },
   readUnits: (text: string) => [number: string, factor: number] = (text) => [text, 1 / perUnit],
 ): Quantity {
   // Twelve digits: 0.1 + 0.2 becomes 0.3 again, and no real difference gets lost.
@@ -103,19 +103,25 @@ function quantity(
       return value === null ? null : clean(value * factor);
     },
     nudge(value, direction) {
-      const exact = (value * perUnit) / step;
+      let used = step;
+      if (!canBeZero) {
+        // One whole step would double it or take it away: 0.3 becomes 0.4, and 1 becomes 0.9.
+        const isTooLarge = () => value * perUnit < used * (direction > 0 ? 0.999 : 1.001);
+        while (used > 2 * 10 ** -digits && isTooLarge()) used /= 10;
+      }
+      const exact = (value * perUnit) / used;
       // The core stores 32-bit floats: 30 cm may arrive as 30.000001 and must count as 30.
       const steps = Math.abs(exact - Math.round(exact)) < 1e-3 ? Math.round(exact) : exact;
       const next = direction > 0 ? Math.floor(steps) + 1 : Math.ceil(steps) - 1;
-      return clean((next * step) / perUnit);
+      return clean((next * used) / perUnit);
     },
   };
 }
 
 /** Metres in the core, `unit` on the screen. "30 cm" can be typed whatever the unit is. */
-export function lengthIn(unit: LengthUnit, language: Language): Quantity {
+export function lengthIn(unit: LengthUnit, language: Language, canBeZero = true): Quantity {
   const size = { mm: { step: 1, digits: 3 }, cm: { step: 1 }, m: { step: 0.1, digits: 3 } }[unit];
-  return quantity(unit, language, { ...size, perUnit: unitsPerMetre[unit] }, (text) => {
+  return quantity(unit, language, { ...size, perUnit: unitsPerMetre[unit], canBeZero }, (text) => {
     const typed = /^(.*?)\s*(mm|cm|m)$/i.exec(text);
     const used = (typed?.[2]?.toLowerCase() ?? unit) as LengthUnit;
     return [typed?.[1] ?? text, 1 / unitsPerMetre[used]];

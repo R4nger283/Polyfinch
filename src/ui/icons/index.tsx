@@ -61,6 +61,25 @@ export const TorusIcon = icon(
     <path d="M8 11.5c.8 1.3 2.3 2 4 2s3.2-.7 4-2M9 12.7c.7-.8 1.7-1.2 3-1.2s2.3.4 3 1.2" />
   </>,
 );
+export const GearIcon = icon(
+  'GearIcon',
+  <>
+    <path d="M10.4 5.6l.2-2.8h2.8l.2 2.8 1.8.8 2.1-1.9 2 2-1.9 2.1.8 1.8 2.8.2v2.8l-2.8.2-.8 1.8 1.9 2.1-2 2-2.1-1.9-1.8.8-.2 2.8h-2.8l-.2-2.8-1.8-.8-2.1 1.9-2-2 1.9-2.1-.8-1.8-2.8-.2v-2.8l2.8-.2.8-1.8-1.9-2.1 2-2 2.1 1.9z" />
+    <circle cx="12" cy="12" r="2.5" />
+  </>,
+);
+/** Standing on its head, as it is added. */
+export const ScrewIcon = icon(
+  'ScrewIcon',
+  <path d="M4.5 16.5h15V21h-15zM9.5 16.5V21M14.5 16.5V21M8.5 16.5V5L10 3h4l1.5 2v11.5M8.5 8.5l7-2.5M8.5 12l7-2.5M8.5 15.5l7-2.5" />,
+);
+export const NutIcon = icon(
+  'NutIcon',
+  <>
+    <path d="M3 9.5L7.5 5h9L21 9.5 16.5 14h-9zM3 9.5v5L7.5 19h9l4.5-4.5v-5M7.5 14v5M16.5 14v5" />
+    <ellipse cx="12" cy="9.5" rx="4" ry="2.3" />
+  </>,
+);
 /** What a 3D printer prints on, with something small on it. */
 export const PlateIcon = icon(
   'PlateIcon',

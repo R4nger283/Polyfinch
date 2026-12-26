@@ -1,11 +1,22 @@
 import type { Shape } from '../../session';
 import { newShapeScale, type Viewport } from '../../viewport';
 import { useUi } from '../state/store';
+import type { ToolContext } from './registry';
 
 /** Numbers of a shape that are not lengths. */
 export const countedFields: ReadonlySet<string> = new Set([
-  ...['segments', 'rings', 'tubeSegments', 'subdivisions'],
+  ...['segments', 'rings', 'tubeSegments', 'subdivisions', 'points', 'teeth'],
 ]);
+
+/** Where the user is looking, or beside whatever already stands there. */
+export function addNew({ session, viewport }: ToolContext, shape: Shape): void {
+  const { popover, openPopover } = useUi.getState();
+  if (popover === 'shapes') openPopover(null); // It lies over the place.
+  const [x, y] = viewport.getCamera().target;
+  const position = session.placeFor(shape, [x, y]);
+  session.execute({ name: 'object.add', params: { shape, position } });
+  viewport.bringIntoView();
+}
 
 /** The same shape with all lengths times `scale`. */
 export function resized(shape: Shape, scale: number): Shape {

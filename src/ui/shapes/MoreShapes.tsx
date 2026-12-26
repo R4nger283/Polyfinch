@@ -5,8 +5,7 @@ import { Hint } from '../components/Hint';
 import { PopoverWindow, useClosedWithButton } from '../components/Popover';
 import { useUi } from '../state/store';
 import { tools, visibleTools, type ToolContext, type ToolDefinition } from '../tools/registry';
-import { runTool } from '../tools/runTool';
-import { ToolSentence } from '../tools/ToolChoices';
+import { ToolButton } from '../tools/ToolButton';
 import { taughtAs, toolText } from '../tools/toolText';
 import { useShortcutText } from '../tools/useShortcutText';
 import { MyShapes } from './MyShapes';
@@ -59,24 +58,17 @@ export function MoreShapes({ tool, context }: MoreShapesProps) {
           className="beside-toolbar"
         >
           <PopoverWindow id="shapes" title={name}>
-            {choices.length > 0 && (
-              <div className="mt-1.5 -mx-1.5">
-                {choices.map((choice) => (
-                  <button
-                    key={choice.id}
-                    type="button"
-                    data-tutorial-id={`menuItem.${choice.id}`}
-                    onClick={() => {
-                      openPopover(null);
-                      if (context) runTool(choice, context);
-                    }}
-                    className="menu-item w-full py-1.5 text-left whitespace-normal"
-                  >
-                    <ToolSentence tool={choice} />
-                  </button>
-                ))}
-              </div>
-            )}
+            <div className="-mx-1 mt-2 grid grid-cols-[repeat(auto-fit,minmax(4rem,1fr))] gap-1">
+              {choices.map((choice) => (
+                <ToolButton
+                  key={choice.id}
+                  tool={choice}
+                  context={context}
+                  className="tool-tile"
+                  side="bottom"
+                />
+              ))}
+            </div>
             {context && <MyShapes context={context} />}
           </PopoverWindow>
         </div>

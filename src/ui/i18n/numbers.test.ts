@@ -108,6 +108,20 @@ describe('quantities', () => {
     expect(factor('tr').nudge(1, -1)).toBe(0.9);
   });
 
+  it('comes closer to 0 in ever smaller steps if there is nothing at 0', () => {
+    const [mm, wide] = [lengthIn('mm', 'tr', false), lengthIn('cm', 'tr', false)];
+    expect(mm.nudge(Math.fround(0.0003), 1)).toBeCloseTo(0.0004, 9);
+    expect(mm.nudge(0.0009, 1)).toBe(0.001);
+    expect(mm.nudge(0.001, 1)).toBe(0.002);
+    expect(mm.nudge(Math.fround(0.001), -1)).toBeCloseTo(0.0009, 9);
+    expect(mm.nudge(0.0001, -1)).toBe(0.00009);
+    expect(wide.nudge(0.02, -1)).toBe(0.01);
+    expect(wide.nudge(0.01, -1)).toBe(0.009);
+    // No smaller than what the field can show.
+    expect(wide.nudge(0.0001, -1)).toBe(0);
+    expect(cm.nudge(0.01, -1)).toBe(0);
+  });
+
   it('reads signs that are shown, and only whole numbers as a count', () => {
     expect(degrees('tr').parse('45°')).toBe(45);
     expect(factor('tr').parse('× 1,5')).toBe(1.5);

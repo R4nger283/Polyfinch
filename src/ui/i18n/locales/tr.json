@@ -352,6 +352,26 @@
       "description": "Eşit üçgenlerden oluşan bir küre ekler (Ico Sphere).",
       "blender": "Ico Sphere"
     },
+    "addStar": {
+      "name": "Yıldız",
+      "description": "Bir yıldız ekler. Kaç ucu olacağını ve uçlarının ne kadar sivri olacağını sonra ayarlarsın.",
+      "blender": "Star"
+    },
+    "addGear": {
+      "name": "Dişli",
+      "description": "Bir dişli ekler. Diş büyüklüğü aynı olan iki dişli birbirini döndürür.",
+      "blender": "Gear"
+    },
+    "addScrew": {
+      "name": "Vida",
+      "description": "Altı köşe başlı bir vida ekler. Somun aracı da ona uyan somunu ekler.",
+      "blender": "Bolt"
+    },
+    "addNut": {
+      "name": "Somun",
+      "description": "Son eklediğin vidaya uyan bir somun ekler.",
+      "blender": "Nut"
+    },
     "addText": {
       "name": "Yazı",
       "description": "Sahneye kalın harflerle bir yazı ekler. Ne yazacağını Özellikler panelinde yazarsın.",
@@ -359,7 +379,7 @@
     },
     "moreShapes": {
       "name": "Diğer Şekiller",
-      "description": "Kendi sakladığın şekilleri ve daha seyrek gerekenleri gösterir.",
+      "description": "Yıldız, dişli, vida, somun ve kendi sakladığın şekiller.",
       "blender": "Add Mesh, Asset Browser"
     },
     "keepShape": {
@@ -1272,6 +1292,15 @@
     "rings": "Sıra sayısı",
     "tubeSegments": "Halka bölümü",
     "subdivisions": "Ayrıntı",
+    "innerRadius": "İç yarıçap",
+    "tips": "Uç sayısı",
+    "toothSize": "Diş büyüklüğü (modül)",
+    "teeth": "Diş sayısı",
+    "holeRadius": "Delik yarıçapı",
+    "screwLength": "Boy (başı hariç)",
+    "screwRadius": "Vidanın yarıçapı",
+    "pitch": "Diş aralığı",
+    "screwGap": "Vidayla arası",
     "offset": "Kayma",
     "angle": "Açı",
     "factor": "Kat",
@@ -1348,6 +1377,10 @@
     "cone": "Koni",
     "plane": "Düzlem",
     "torus": "Halka",
+    "star": "Yıldız",
+    "gear": "Dişli",
+    "screw": "Vida",
+    "nut": "Somun",
     "text": "Yazı",
     "drawn": "Çizim"
   },
@@ -1518,7 +1551,7 @@
     },
     "shape": {
       "sizeOutOfRange": "Bu ölçü kullanılamıyor. {{min, length}} ile {{max, length}} arasında bir değer gir.",
-      "segmentsOutOfRange": "{{segments}} bölüm kullanılamıyor. {{min}} ile {{max}} arasında bir sayı gir."
+      "segmentsOutOfRange": "{{segments}} kullanılamıyor. {{min}} ile {{max}} arasında bir sayı gir."
     },
     "text": {
       "empty": "Yazı boş olamaz. En az bir harf yaz.",

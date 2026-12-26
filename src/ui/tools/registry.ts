@@ -58,7 +58,8 @@ import { formTools } from './formTools';
 import { finderTools } from './finderTools';
 import { groupSelected, holeTool } from './holeTool';
 import { watchLinks } from './links';
-import { resized, scaleForNew } from './newShapes';
+import { addNew, resized, scaleForNew } from './newShapes';
+import { partTools } from './partTools';
 import {
   changeSomething,
   idsWhere,
@@ -188,13 +189,8 @@ function shapeTool(
     level,
     group,
     mode: 'object',
-    run({ session, viewport }) {
-      const shape = resized(usual, scaleForNew(viewport));
-      // Where the user is looking, or beside whatever already stands there.
-      const [x, y] = viewport.getCamera().target;
-      const position = session.placeFor(shape, [x, y]);
-      session.execute({ name: 'object.add', params: { shape, position } });
-      viewport.bringIntoView();
+    run(context) {
+      addNew(context, resized(usual, scaleForNew(context.viewport)));
     },
   };
 }
@@ -600,6 +596,7 @@ export const tools: readonly ToolDefinition[] = [
     segments: 48,
     tubeSegments: 16,
   }),
+  ...partTools,
   shapeTool(
     'Icosphere',
     7,

@@ -52,7 +52,18 @@ const shapeLabels: Partial<Record<string, TextKey>> = {
   rings: 'field.rings',
   tubeSegments: 'field.tubeSegments',
   subdivisions: 'field.subdivisions',
+  innerRadius: 'field.innerRadius',
+  points: 'field.tips',
+  toothSize: 'field.toothSize',
+  teeth: 'field.teeth',
+  holeRadius: 'field.holeRadius',
+  length: 'field.screwLength',
+  screwRadius: 'field.screwRadius',
+  pitch: 'field.pitch',
+  gap: 'field.screwGap',
 };
+/** So much smaller than the shape itself that they are read in a unit of their own. */
+const detailFields: ReadonlySet<string> = new Set(['toothSize', 'pitch', 'gap']);
 
 /** What the core takes for `mesh.joinTriangles` when nothing is said: 40 degrees. */
 const USUAL_FLAW = (40 * Math.PI) / 180;
@@ -84,10 +95,11 @@ export function adjustableValues(
         return rebuild(next);
       },
     }));
-  const metresLike = (values: readonly number[]) => {
+  const metresLike = (values: readonly number[], canBeZero = true) => {
     const largest = Math.max(...values.map(Math.abs));
     const isOpen = largest === 0 && lengthUnit === 'auto';
-    return lengthIn(isOpen ? unitAtZero : pickLengthUnit(largest, lengthUnit), language);
+    const unit = isOpen ? unitAtZero : pickLengthUnit(largest, lengthUnit);
+    return lengthIn(unit, language, canBeZero);
   };
 
   const softReach = (command: Command): AdjustableValue[] => {
@@ -115,7 +127,10 @@ export function adjustableValues(
         const withMeasure = (next: number) => ({ ...params.shape, [id]: next });
         return {
           ...{ id, label, value },
-          quantity: countedFields.has(id) ? count(language) : metresLike(lengths),
+          quantity: countedFields.has(id)
+            ? count(language)
+            : // Without a hole its radius is 0; nothing else can be.
+              metresLike(detailFields.has(id) ? [value] : lengths, id === 'holeRadius'),
           with: (next: number) => ({
             ...command,
             params: { ...params, shape: withMeasure(next) },
@@ -130,7 +145,7 @@ export function adjustableValues(
         return [
           {
             ...{ id: 'thickness', label: 'field.thickness', value: height },
-            quantity: metresLike([height]),
+            quantity: metresLike([height], false),
             with: (next) => withBody(command, { ...body, height: next }),
           },
         ];
@@ -148,7 +163,7 @@ export function adjustableValues(
         ...values,
         {
           ...{ id: 'wall', label: 'field.wallThickness', value: wall },
-          quantity: metresLike([wall]),
+          quantity: metresLike([wall], false),
           with: (next) => withBody(command, { ...body, wall: next }),
         },
       ];

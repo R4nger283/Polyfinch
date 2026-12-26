@@ -55,4 +55,52 @@ segments: number,
 /**
  * Around the tube, 3 to 512.
  */
-tubeSegments: number, };
+tubeSegments: number, } | { "kind": "star", 
+/**
+ * From the centre to a tip.
+ */
+radius: number, 
+/**
+ * From the centre to a corner between two tips, at most `radius`.
+ */
+innerRadius: number, height: number, 
+/**
+ * Number of tips, 3 to 64.
+ */
+points: number, } | { "kind": "gear", 
+/**
+ * The module. From the centre to a tip it is `toothSize` * (`teeth` / 2 + 1).
+ */
+toothSize: number, 
+/**
+ * 6 to 200.
+ */
+teeth: number, height: number, 
+/**
+ * Of the hole for an axle; 0 for none.
+ */
+holeRadius: number, } | { "kind": "screw", 
+/**
+ * Of the thread, from the outside. The head is 1.6 times as wide.
+ */
+radius: number, 
+/**
+ * Of the thread. The head below it is 1.25 * `radius` high.
+ */
+length: number, 
+/**
+ * How far one turn moves it, at most `radius` and half of `length`.
+ */
+pitch: number, } | { "kind": "nut", 
+/**
+ * Of the screw that goes in. The nut itself is 1.6 times as wide.
+ */
+screwRadius: number, height: number, 
+/**
+ * The same as that of the screw, at most half of `height`.
+ */
+pitch: number, 
+/**
+ * Room between both threads, at most 0.15 * `pitch`. Most 3D printers need 0.0003.
+ */
+gap: number, };

@@ -11,6 +11,9 @@ use thiserror::Error;
 use crate::error::CoreError;
 use crate::mesh::MeshData;
 
+mod gear;
+mod thread;
+
 /// Allowed edge length in metres: a thousandth of a millimetre to a thousand kilometres.
 pub const SIZE_RANGE: RangeInclusive<f32> = 1e-6..=1e6;
 
@@ -31,6 +34,8 @@ pub const MAX_ROUND_SEGMENTS: u32 = 512;
 
 /// 20 480 triangles.
 pub const MAX_SUBDIVISIONS: u32 = 6;
+
+pub const MAX_STAR_POINTS: u32 = 64;
 
 /// A ready-made shape. Lengths are in metres, from 0.000001 to 1 000 000.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -91,6 +96,48 @@ pub enum Shape {
         /// Around the tube, 3 to 512.
         tube_segments: u32,
     },
+    /// Lies on the ground; one of its tips looks along +y.
+    Star {
+        /// From the centre to a tip.
+        radius: f32,
+        /// From the centre to a corner between two tips, at most `radius`.
+        inner_radius: f32,
+        height: f32,
+        /// Number of tips, 3 to 64.
+        points: u32,
+    },
+    /// A gear lying on the ground. Two with the same `toothSize` turn each other when their
+    /// centres are `toothSize` * (teeth of both together) / 2 apart. Beside each other along x
+    /// they fit as they are if the one at the larger x has an even number of teeth.
+    Gear {
+        /// The module. From the centre to a tip it is `toothSize` * (`teeth` / 2 + 1).
+        tooth_size: f32,
+        /// 6 to 200.
+        teeth: u32,
+        height: f32,
+        /// Of the hole for an axle; 0 for none.
+        hole_radius: f32,
+    },
+    /// A screw standing on its six-sided head. It fits a `nut` with the same `pitch` whose
+    /// `screwRadius` is this `radius`.
+    Screw {
+        /// Of the thread, from the outside. The head is 1.6 times as wide.
+        radius: f32,
+        /// Of the thread. The head below it is 1.25 * `radius` high.
+        length: f32,
+        /// How far one turn moves it, at most `radius` and half of `length`.
+        pitch: f32,
+    },
+    /// A six-sided nut lying on the ground.
+    Nut {
+        /// Of the screw that goes in. The nut itself is 1.6 times as wide.
+        screw_radius: f32,
+        height: f32,
+        /// The same as that of the screw, at most half of `height`.
+        pitch: f32,
+        /// Room between both threads, at most 0.15 * `pitch`. Most 3D printers need 0.0003.
+        gap: f32,
+    },
 }
 
 impl Shape {
@@ -103,6 +150,10 @@ impl Shape {
             Self::Cylinder { .. } => "shape.cylinder",
             Self::Cone { .. } => "shape.cone",
             Self::Torus { .. } => "shape.torus",
+            Self::Star { .. } => "shape.star",
+            Self::Gear { .. } => "shape.gear",
+            Self::Screw { .. } => "shape.screw",
+            Self::Nut { .. } => "shape.nut",
         }
     }
 
@@ -141,6 +192,29 @@ impl Shape {
                 segments,
                 tube_segments,
             } => torus(radius, tube_radius, segments, tube_segments),
+            Self::Star {
+                radius,
+                inner_radius,
+                height,
+                points,
+            } => star(radius, inner_radius, height, points),
+            Self::Gear {
+                tooth_size,
+                teeth,
+                height,
+                hole_radius,
+            } => gear::gear(tooth_size, teeth, height, hole_radius),
+            Self::Screw {
+                radius,
+                length,
+                pitch,
+            } => thread::screw(radius, length, pitch),
+            Self::Nut {
+                screw_radius,
+                height,
+                pitch,
+                gap,
+            } => thread::nut(screw_radius, height, pitch, gap),
         }
     }
 }
@@ -160,14 +234,19 @@ pub(crate) fn check_segments(
 }
 
 pub(crate) fn check_size(size: f32) -> Result<(), ShapeError> {
+    check_length(size, SIZE_RANGE)
+}
+
+/// For a length that another one limits.
+fn check_length(size: f32, allowed: RangeInclusive<f32>) -> Result<(), ShapeError> {
     // Also refuses NaN: no range contains it.
-    if SIZE_RANGE.contains(&size) {
+    if allowed.contains(&size) {
         return Ok(());
     }
     Err(ShapeError::SizeOutOfRange {
         size,
-        min: *SIZE_RANGE.start(),
-        max: *SIZE_RANGE.end(),
+        min: *allowed.start(),
+        max: *allowed.end(),
     })
 }
 
@@ -336,14 +415,7 @@ fn torus(
 ) -> Result<MeshData, CoreError> {
     check_size(radius)?;
     // A thicker tube would pass through itself in the middle.
-    if !(*SIZE_RANGE.start()..=radius).contains(&tube_radius) {
-        return Err(ShapeError::SizeOutOfRange {
-            size: tube_radius,
-            min: *SIZE_RANGE.start(),
-            max: radius,
-        }
-        .into());
-    }
+    check_length(tube_radius, *SIZE_RANGE.start()..=radius)?;
     check_segments(segments, 3..=MAX_ROUND_SEGMENTS)?;
     check_segments(tube_segments, 3..=MAX_ROUND_SEGMENTS)?;
     let place = |step: u32, tube_step: u32| {
@@ -372,6 +444,33 @@ fn torus(
     Ok(MeshData::new(points, faces.starts, faces.corners)?)
 }
 
+fn star(radius: f32, inner_radius: f32, height: f32, tips: u32) -> Result<MeshData, CoreError> {
+    check_size(radius)?;
+    check_length(inner_radius, *SIZE_RANGE.start()..=radius)?;
+    check_size(height)?;
+    check_segments(tips, 3..=MAX_STAR_POINTS)?;
+    let corners = 2 * tips;
+    let place = |height: f32| {
+        (0..corners).map(move |corner| {
+            let angle = TAU * (corner as f32 / corners as f32 + 0.25);
+            let distance = if corner % 2 == 0 {
+                radius
+            } else {
+                inner_radius
+            };
+            [distance * angle.cos(), distance * angle.sin(), height]
+        })
+    };
+    let points = place(0.0).chain(place(height)).collect();
+    let mut faces = FaceList::default();
+    faces.add_both(0..corners, corners);
+    for from in 0..corners {
+        let to = (from + 1) % corners;
+        faces.add([from, to, to + corners, from + corners]);
+    }
+    Ok(MeshData::new(points, faces.starts, faces.corners)?)
+}
+
 struct FaceList {
     starts: Vec<u32>,
     corners: Vec<u32>,
@@ -390,6 +489,14 @@ impl FaceList {
     fn add(&mut self, corners: impl IntoIterator<Item = u32>) {
         self.corners.extend(corners);
         self.starts.push(self.corners.len() as u32);
+    }
+
+    /// A face that looks down and the same one looking up; its points come `above` places later.
+    fn add_both(&mut self, corners: impl Iterator<Item = u32> + Clone, above: u32) {
+        let mut below: Vec<_> = corners.clone().collect();
+        below.reverse();
+        self.add(below);
+        self.add(corners.map(|corner| corner + above));
     }
 }
 
@@ -496,6 +603,28 @@ mod tests {
                 TAU * radius * PI * 0.04,
                 0.4,
             ),
+            (
+                Shape::Star {
+                    radius,
+                    inner_radius: 0.2,
+                    height,
+                    points: 5,
+                },
+                // Ten triangles from the centre to two corners.
+                5.0 * radius * 0.2 * (PI / 5.0).sin() * height,
+                2.0,
+            ),
+            (
+                Shape::Gear {
+                    tooth_size: 0.05,
+                    teeth: 20,
+                    height,
+                    hole_radius: 0.0,
+                },
+                // About half of the ring of teeth is empty, and it reaches further in than out.
+                0.974 * round * height,
+                2.0,
+            ),
         ];
         for (shape, expected_volume, expected_height) in solids {
             let mesh = shape.mesh().unwrap();
@@ -507,6 +636,66 @@ mod tests {
             let share = volume(&mesh) / expected_volume;
             assert!((0.98..=1.0001).contains(&share), "{shape:?}: {share}");
         }
+    }
+
+    #[test]
+    fn machine_parts_are_closed_whatever_their_measures_are() {
+        let gear = |tooth_size, teeth, hole_radius| Shape::Gear {
+            tooth_size,
+            teeth,
+            height: 1.0,
+            hole_radius,
+        };
+        let screw = |radius, length, pitch| Shape::Screw {
+            radius,
+            length,
+            pitch,
+        };
+        let nut = |screw_radius, height, pitch, gap| Shape::Nut {
+            screw_radius,
+            height,
+            pitch,
+            gap,
+        };
+        let star = |inner_radius, points| Shape::Star {
+            radius: 1.0,
+            inner_radius,
+            height: 1.0,
+            points,
+        };
+        for shape in [
+            star(1e-6, 3),
+            star(1.0, MAX_STAR_POINTS),
+            // The largest hole that is allowed, and the smallest.
+            gear(1.0, 6, 1.57),
+            gear(1.0, 6, 1e-6),
+            gear(0.06, 16, 0.1),
+            gear(1e-6, 7, 0.0),
+            gear(5000.0, 200, 400_000.0),
+            screw(0.2, 0.75, 0.1),
+            // One turn, the steepest one and as many as there can be.
+            screw(1.0, 2.0, 1.0),
+            screw(1e-6, 1e-5, 1e-6),
+            screw(1.0, 100.0, 0.5),
+            screw(1e6, 1e6, 3e5),
+            nut(0.2, 0.3, 0.1, 0.006),
+            nut(0.2, 0.3, 0.1, 0.0),
+            nut(0.2, 0.2, 0.1, 0.015),
+            nut(1.0, 100.0, 0.5, 0.0),
+        ] {
+            let mesh = shape.mesh().unwrap();
+            assert_closed(&mesh);
+            assert!(volume(&mesh) > 0.0, "{shape:?}");
+            assert_eq!(mesh.bounds().unwrap().min[2], 0.0, "{shape:?}");
+            assert_eq!(mesh.point_count(), all_different(&mesh), "{shape:?}");
+        }
+    }
+
+    fn all_different(mesh: &MeshData) -> usize {
+        let points = mesh.points().iter();
+        let points: std::collections::BTreeSet<_> =
+            points.map(|point| point.map(f32::to_bits)).collect();
+        points.len()
     }
 
     #[test]
@@ -563,6 +752,18 @@ mod tests {
             segments: 8,
             tube_segments: 8,
         };
+        let star = |inner_radius, points| Shape::Star {
+            radius: 1.0,
+            inner_radius,
+            height: 1.0,
+            points,
+        };
+        let gear = |teeth, hole_radius| Shape::Gear {
+            tooth_size: 1.0,
+            teeth,
+            height: 1.0,
+            hole_radius,
+        };
         for shape in [
             sphere(0.0, 8, 8),
             sphere(1.0, 2, 8),
@@ -576,6 +777,15 @@ mod tests {
             cylinder(-1.0),
             torus(1.5),
             torus(f32::NAN),
+            star(1.1, 5),
+            star(0.0, 5),
+            star(0.5, 2),
+            star(0.5, 65),
+            gear(5, 0.0),
+            gear(201, 0.0),
+            gear(16, -0.1),
+            gear(16, 6.2),
+            gear(16, f32::NAN),
         ] {
             assert!(
                 matches!(shape.mesh(), Err(CoreError::Shape(_))),
