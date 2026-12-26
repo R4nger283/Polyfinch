@@ -19,14 +19,6 @@ export function uploadOnce(copy: TypedArray, itemSize: number): BufferAttribute 
   return attribute;
 }
 
-/** After the last `overwrite` for now. False if the graphics card does not have it all yet. */
-export function dropStandIn(attribute: BufferAttribute): boolean {
-  if (!standIns.has(attribute.array)) return true;
-  if (attribute.updateRanges.length > 0) return false;
-  attribute.array = new Float32Array();
-  return true;
-}
-
 /** Overwrites the numbers from `at` on in an attribute of `uploadOnce`. */
 export function overwrite(
   attribute: BufferAttribute,

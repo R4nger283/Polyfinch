@@ -9,7 +9,7 @@ use crate::mesh::MeshData;
 
 /// Many short lists in two arrays.
 #[derive(Debug, Default)]
-struct Lists {
+pub(crate) struct Lists {
     starts: Vec<u32>,
     items: Vec<u32>,
 }
@@ -37,6 +37,80 @@ impl Lists {
     fn get(&self, list: u32) -> &[u32] {
         let list = list as usize;
         &self.items[self.starts[list] as usize..self.starts[list + 1] as usize]
+    }
+}
+
+/// The corners at every point, for whoever looks at one point after the other and at nothing
+/// farther away. A [`Topology`] of a large mesh needs six times the memory.
+#[derive(Debug)]
+pub(crate) enum Corners {
+    /// Somebody has the whole table anyway.
+    Known(Arc<Links>),
+    Own(Lists),
+}
+
+impl Corners {
+    pub fn of(mesh: &MeshData) -> Self {
+        let own = || Lists::new(mesh.point_count(), mesh.corners().iter().copied().zip(0..));
+        mesh.links().map_or_else(|| Self::Own(own()), Self::Known)
+    }
+
+    /// One for each face around the point, in rising order.
+    pub fn at(&self, point: u32) -> &[u32] {
+        match self {
+            Self::Known(links) => links.corners_of_point.get(point),
+            Self::Own(lists) => lists.get(point),
+        }
+    }
+
+    /// How many corners there are at all points before each one, and finally at all of them.
+    pub fn starts(&self) -> &[u32] {
+        match self {
+            Self::Known(links) => &links.corners_of_point.starts,
+            Self::Own(lists) => &lists.starts,
+        }
+    }
+
+    /// The face that a corner of `mesh` belongs to.
+    pub fn face(&self, mesh: &MeshData, corner: u32) -> u32 {
+        if let Self::Known(links) = self {
+            return links.face_of_corner[corner as usize];
+        }
+        // In most meshes all faces have the same number of corners, and this finds it at once.
+        let starts = mesh.face_starts();
+        let guess = u64::from(corner) * mesh.face_count() as u64 / mesh.corner_count() as u64;
+        let is_there = |face: usize| starts[face] <= corner && corner < starts[face + 1];
+        if is_there(guess as usize) {
+            return guess as u32;
+        }
+        starts.partition_point(|&start| start <= corner) as u32 - 1
+    }
+
+    /// The same as [`Topology::edge_count`].
+    pub fn edge_count(&self, mesh: &MeshData) -> usize {
+        if let Self::Known(links) = self {
+            return links.edges.len();
+        }
+        // Each edge is counted at its lower point.
+        let mut count = mesh.loose_edges().len();
+        let mut others = Vec::new();
+        for point in 0..mesh.point_count() as u32 {
+            others.clear();
+            for &corner in self.at(point) {
+                let face = self.face(mesh, corner) as usize;
+                let around = mesh.face_starts()[face]..mesh.face_starts()[face + 1];
+                let is_last = corner + 1 == around.end;
+                let next = if is_last { around.start } else { corner + 1 };
+                let is_first = corner == around.start;
+                let previous = if is_first { around.end } else { corner } - 1;
+                let ends = [next, previous].map(|corner| mesh.corners()[corner as usize]);
+                others.extend(ends.into_iter().filter(|&other| other > point));
+            }
+            others.sort_unstable();
+            others.dedup();
+            count += others.len();
+        }
+        count
     }
 }
 
@@ -298,6 +372,38 @@ mod tests {
         // An edge of a face is no loose one, whoever says so.
         assert_eq!(mesh.loose_edges(), [[4, 5], [5, 6]]);
         assert!(topology.edges_at(7).is_empty() && topology.corners_at(7).is_empty());
+    }
+
+    #[test]
+    fn corners_alone_know_as_much_about_a_point_and_how_many_edges_there_are() {
+        let fan = MeshData::new(
+            vec![[0.0; 3]; 9],
+            vec![0, 3, 7, 10, 15],
+            vec![0, 1, 2, 1, 0, 3, 4, 0, 1, 5, 6, 2, 1, 0, 7],
+        );
+        let fan = fan.unwrap().with_loose_edges(vec![[7, 8], [2, 8]]);
+        let (radius, segments, rings) = (1.0, 12, 7);
+        let ball = crate::shapes::Shape::Sphere {
+            radius,
+            segments,
+            rings,
+        };
+        for mesh in [fan.unwrap(), cube(1.0).unwrap(), ball.mesh().unwrap()] {
+            let alone = Corners::of(&mesh);
+            assert!(matches!(alone, Corners::Own(_)));
+            let topology = Topology::of(&mesh);
+            let known = Corners::of(&mesh);
+            assert!(matches!(known, Corners::Known(_)));
+            for corners in [alone, known] {
+                for point in 0..mesh.point_count() as u32 {
+                    assert_eq!(corners.at(point), topology.corners_at(point));
+                }
+                for corner in 0..mesh.corner_count() as u32 {
+                    assert_eq!(corners.face(&mesh, corner), topology.face(corner));
+                }
+                assert_eq!(corners.edge_count(&mesh), topology.edge_count());
+            }
+        }
     }
 
     #[test]

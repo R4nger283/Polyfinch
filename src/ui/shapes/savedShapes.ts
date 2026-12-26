@@ -46,6 +46,18 @@ function change(id: string, next: Partial<SavedShape>) {
   useSavedShapes.setState({ shapes });
 }
 
+let lastTurn: Promise<unknown> = Promise.resolve();
+
+/**
+ * One after the other, together with what it changes here. A look into the folder while a shape gets
+ * another name would find it twice.
+ */
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const turn = lastTurn.then(work);
+  lastTurn = turn.catch(() => undefined);
+  return turn;
+}
+
 export const inOrder = (shapes: readonly SavedShape[], language: string): SavedShape[] => {
   const { compare } = new Intl.Collator(language, { numeric: true });
   return [...shapes].sort((a, b) => compare(a.name, b.name));
@@ -56,11 +68,13 @@ export const inOrder = (shapes: readonly SavedShape[], language: string): SavedS
  * are not known yet, one after another, until `signal` says that nobody is looking any more.
  */
 export async function readShapes(session: CoreSession, signal: AbortSignal): Promise<void> {
-  const files = await platform.savedShapes.list();
-  // What could not be read may have been replaced by now.
-  const old = new Map(known().flatMap((it) => (it.isUnreadable ? [] : [[it.file.id, it]])));
-  const shapes = files.map((file) => old.get(file.id) ?? { file, name: documentName(file.name) });
-  useSavedShapes.setState({ shapes });
+  await inTurn(async () => {
+    const files = await platform.savedShapes.list();
+    // What could not be read may have been replaced by now.
+    const old = new Map(known().flatMap((it) => (it.isUnreadable ? [] : [[it.file.id, it]])));
+    const shapes = files.map((file) => old.get(file.id) ?? { file, name: documentName(file.name) });
+    useSavedShapes.setState({ shapes });
+  });
   while (!signal.aborted) {
     // Looked for each time: one of them may get another name in the meantime.
     const next = known().find(({ picture }) => picture === undefined);
@@ -95,15 +109,18 @@ export function keepSelected(context: ToolContext): void {
     const picture = await viewport.portrait(objects).catch(() => null);
     const bytes = session.savedShape(objects, picture ?? undefined);
     const packed = await compressed({ session, platform, working: withJob }, name, bytes);
-    const file = await platform.savedShapes.add(name, packed);
-    const shape: SavedShape = {
-      ...{ file, name: documentName(file.name), isUnreadable: false },
-      picture: picture && addressOf(picture),
-    };
-    // Before the first look into the folder nobody knows what else is in it.
-    const others = known().filter(({ file: { id } }) => id !== file.id);
-    useSavedShapes.setState({ shapes: [...others, shape] });
-    openShapes(file.id);
+    const shape = await inTurn(async (): Promise<SavedShape> => {
+      const file = await platform.savedShapes.add(name, packed);
+      const added = {
+        ...{ file, name: documentName(file.name), isUnreadable: false },
+        picture: picture && addressOf(picture),
+      };
+      // Before the first look into the folder nobody knows what else is in it.
+      const others = known().filter(({ file: { id } }) => id !== file.id);
+      useSavedShapes.setState({ shapes: [...others, added] });
+      return added;
+    });
+    openShapes(shape.file.id);
     useUi.getState().notify({ kind: 'shapeKept', name: shape.name });
   };
   keep().catch(showProblem);
@@ -151,8 +168,10 @@ export async function renameShape({ file }: SavedShape, text: string): Promise<v
   const name = text.trim();
   if (!name) return;
   try {
-    const renamed = await platform.savedShapes.rename(file, name);
-    change(file.id, { file: renamed, name: documentName(renamed.name) });
+    await inTurn(async () => {
+      const renamed = await platform.savedShapes.rename(file, name);
+      change(file.id, { file: renamed, name: documentName(renamed.name) });
+    });
   } catch (error) {
     showProblem(error);
   }
@@ -160,8 +179,10 @@ export async function renameShape({ file }: SavedShape, text: string): Promise<v
 
 export async function removeShape({ file }: SavedShape): Promise<void> {
   try {
-    await platform.savedShapes.remove(file);
-    useSavedShapes.setState({ shapes: known().filter((shape) => shape.file.id !== file.id) });
+    await inTurn(async () => {
+      await platform.savedShapes.remove(file);
+      useSavedShapes.setState({ shapes: known().filter((shape) => shape.file.id !== file.id) });
+    });
   } catch (error) {
     showProblem(error);
   }

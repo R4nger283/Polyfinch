@@ -1141,13 +1141,31 @@ pub(crate) struct Made {
 
 impl Made {
     pub fn of(source: &Arc<MeshData>, stack: &Stack) -> Self {
+        Self::within(source, stack, None)
+    }
+
+    /// A step that would most likely make more corners than `room` does nothing.
+    pub fn within(source: &Arc<MeshData>, stack: &Stack, room: Option<u64>) -> Self {
         let mut mesh = Arc::clone(source);
         let mut steps = Vec::with_capacity(stack.steps.len());
         let around = stack.around.as_ref();
         let mut partners = around.into_iter().flat_map(|around| &around.partners);
+        let [of_partners, of_holes] = stack.corners_around();
+        let mut of_partners = of_partners.into_iter();
         for &modifier in &stack.steps {
+            let mut partner = None;
+            let mut corners = mesh.corner_count() as u64;
+            if let Modifier::Combine { .. } = modifier {
+                partner = partners.next();
+                corners += of_partners.next().unwrap_or(0);
+            }
+            let is_too_much = room.is_some_and(|room| {
+                let (_, growth) = modifier.outlook(Some(&mesh));
+                corners.saturating_mul(growth) > room
+            });
             let result = match (modifier, around) {
-                (Modifier::Combine { how, .. }, Some(around)) => match partners.next() {
+                _ if is_too_much => Err(ModifierProblem::Failed),
+                (Modifier::Combine { how, .. }, Some(around)) => match partner {
                     Some(partner) => around.combine(&mesh, partner, how),
                     None => Err(ModifierProblem::NoPartner),
                 },
@@ -1163,7 +1181,11 @@ impl Made {
         }
         let mut uncut = None;
         if let Some(around) = around.filter(|around| !around.holes.is_empty()) {
-            let (new, problem) = around.cut_holes(&mesh);
+            let corners = of_holes.iter().sum::<u64>() + mesh.corner_count() as u64;
+            let (new, problem) = match room.is_some_and(|room| corners > room) {
+                true => (None, Some(ModifierProblem::Failed)),
+                false => around.cut_holes(&mesh),
+            };
             uncut = problem;
             if let Some(new) = new {
                 mesh = Arc::new(new);
@@ -1197,10 +1219,18 @@ impl Made {
     }
 }
 
-/// About how many microseconds a stack takes on the computer this was written on. Only a guess:
-/// it decides whether somebody waits for the result or gets it later.
-pub(crate) fn time_for(source: &MeshData, stack: &Stack) -> u64 {
+/// What to expect of a stack. Only a guess.
+pub(crate) struct Outlook {
+    /// About how many microseconds it takes on the computer this was written on. That decides
+    /// whether somebody waits for the result or gets it later.
+    pub time: u64,
+    /// The most that there are at once on the way to the result.
+    pub corners: u64,
+}
+
+pub(crate) fn outlook(source: &MeshData, stack: &Stack) -> Outlook {
     let mut corners = source.corner_count() as u64;
+    let mut most = corners;
     let mut time = 0_u64;
     let [partners, holes] = stack.corners_around();
     let mut partners = partners.into_iter();
@@ -1212,12 +1242,17 @@ pub(crate) fn time_for(source: &MeshData, stack: &Stack) -> u64 {
         let (nanoseconds, growth) = modifier.outlook((step == 0).then_some(source));
         time = time.saturating_add(corners.saturating_mul(nanoseconds) / 1000);
         corners = corners.saturating_mul(growth).min(MAX_CORNERS as u64);
+        most = most.max(corners);
     }
     if !holes.is_empty() {
         let corners = holes.into_iter().fold(corners, u64::saturating_add);
         time = time.saturating_add(corners.saturating_mul(COMBINING) / 1000);
+        most = most.max(corners);
     }
-    time
+    Outlook {
+        time,
+        corners: most,
+    }
 }
 
 fn check_size(parts: [usize; 3], corners: usize) -> Result<(), CoreError> {

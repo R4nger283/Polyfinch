@@ -6,7 +6,7 @@ use std::sync::{Arc, Weak};
 use serde::{Deserialize, Serialize};
 
 use crate::document::{Document, MeshId, Object, ObjectId};
-use crate::edit::Topology;
+use crate::edit::Corners;
 use crate::error::CoreError;
 use crate::mesh::MeshData;
 
@@ -91,7 +91,7 @@ impl Counter {
         let counted = self.edges.get(&shown.id).or_else(|| known.get(&shown.id));
         let edges = match counted.filter(is_same) {
             Some(&(_, edges)) => edges,
-            None => Topology::of(shown.mesh).edge_count() as u64,
+            None => Corners::of(shown.mesh).edge_count(shown.mesh) as u64,
         };
         let mesh = Arc::downgrade(shown.mesh);
         self.edges.insert(shown.id, (mesh, edges));

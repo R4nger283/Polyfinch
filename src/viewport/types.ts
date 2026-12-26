@@ -220,7 +220,12 @@ export interface ViewportOptions {
   onHint?(hint: 'knifeMissed' | 'sketchMissed' | 'sketchEdgeOn' | 'viewHeld'): void;
   /** The knife or the pencil is out of the hand: after Esc, or because the shape is drawn. */
   onToolLeft?(): void;
+  /** Why there is no picture, and null when there is one again. */
+  onLoss?(loss: Loss | null): void;
 }
+
+/** The graphics card is gone, or it has no memory for the model. */
+export type Loss = 'gone' | 'tooLarge';
 
 export interface Viewport {
   /** Drag deltas in CSS pixels; used by the on-screen navigation buttons. */

@@ -20,14 +20,21 @@ export interface Job {
 export type Answer =
   | { kind: 'ready' }
   | { kind: 'progress'; part: number }
-  | { kind: 'done'; result: Uint8Array }
+  /** `memory` is how many bytes the core has taken so far; it never gives any back. */
+  | { kind: 'done'; result: Uint8Array; memory: number }
   /** The core has a reason, such as a damaged file. */
-  | { kind: 'refused'; report: ErrorReport }
-  /** The core of the worker cannot be trusted any more. */
+  | { kind: 'refused'; report: ErrorReport; memory: number }
+  /**
+   * The core of the worker cannot be trusted any more, or the window has no memory for what it
+   * has made.
+   */
   | { kind: 'crashed'; detail: string };
 
 /** Remembers the geometry of the last question; its worker is the one for the next, if possible. */
 let calculator: Calculator | undefined;
+
+/** What the window needs to show the answer to the last question. */
+export const bytesToShow = () => calculator?.bytesToShow() ?? 0;
 
 /** The same in a worker and in the window. */
 export function carryOut({ name, file, options }: Job, onProgress: (part: number) => void) {

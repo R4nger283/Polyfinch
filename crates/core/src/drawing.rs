@@ -1,14 +1,19 @@
 //! What a window has to send to the graphics card. While somebody drags a face of a large mesh,
 //! that is a few numbers instead of megabytes: only the faces around the points that moved.
 
+mod shared;
+
+use std::ops::Range;
 use std::sync::Arc;
+
+use serde::Serialize;
 
 use crate::document::{Document, MeshId};
 use crate::edit::{Edit, EditBuffers, triangles_of};
 use crate::error::CoreError;
 use crate::mesh::MeshData;
-use crate::render::{RenderBuffers, curve_normals, face_normal};
-use crate::triangulate::triangulate;
+use crate::render::{Curves, append_faces};
+use shared::Shared;
 
 /// Either everything, or what is different from the last time.
 #[derive(Debug, Clone, PartialEq)]
@@ -17,16 +22,52 @@ pub enum Drawing<Whole, Part> {
     Part(Part),
 }
 
-/// What to overwrite in the [`RenderBuffers`] of a mesh in which only points have moved.
+/// How much the buffers for a mesh have to hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Room {
+    pub vertices: u32,
+    pub indices: u32,
+    /// Two for each line around a face; none if nobody wants lines.
+    pub line_ends: u32,
+}
+
+/// About how many bytes these buffers take, for somebody who has not looked at the points yet. Sharp
+/// edges on a curved surface and lines come on top.
+pub(crate) fn bytes_of_buffers(mesh: &MeshData) -> u64 {
+    let vertices = if mesh.has_smooth_faces() {
+        mesh.point_count()
+    } else {
+        mesh.corner_count()
+    };
+    // Six numbers for a vertex and three for a triangle.
+    4 * (6 * vertices as u64 + 3 * mesh.triangle_count() as u64)
+}
+
+/// What to write into the buffers of a mesh. Which vertices it has is only known in here: neighbours
+/// share theirs where that looks right.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct RenderPart {
-    /// Four numbers for each run of faces: its first vertex, how many vertices it has, its first
-    /// place among the indices, and how many indices it has.
+    /// Six numbers for each run: its first vertex and how many vertices it has, then the same of
+    /// its indices and of its line ends.
     pub runs: Vec<u32>,
-    /// Of all runs, one after the other. So are the others.
+    /// Three numbers for each vertex of all runs, one after the other. So are the others.
     pub positions: Vec<f32>,
     pub normals: Vec<f32>,
+    /// Three vertices for each triangle.
     pub indices: Vec<u32>,
+    /// Two vertices for each line around a face.
+    pub lines: Vec<u32>,
+}
+
+/// What comes next for a mesh that needs new buffers.
+#[derive(Debug, Clone, PartialEq)]
+pub enum More {
+    /// Nothing yet, but there is more to do.
+    Later,
+    /// Once, before the first part.
+    Room(Room),
+    Part(RenderPart),
 }
 
 /// The same for [`EditBuffers`].
@@ -53,13 +94,55 @@ const REMEMBERED: usize = 4;
 /// one, and with more of them than this, those that are farther apart.
 const MOST_RUNS: usize = 64;
 const CLOSE: usize = 16;
+/// A new mesh comes in parts of so many corners: a few milliseconds of work each, so that the
+/// window can go on in between, and never needs the memory for all of it.
+const AT_ONCE: u32 = if cfg!(test) { 50 } else { 16 * 1024 };
 
 /// What a window has got from here. The window says each time whether it still has it.
 #[derive(Debug, Default)]
 pub struct Drawn {
     /// The one drawn last comes last.
-    meshes: Vec<(MeshId, Arc<MeshData>)>,
+    meshes: Vec<DrawnMesh>,
+    making: Option<Making>,
     edited: Option<Edited>,
+}
+
+#[derive(Debug)]
+struct DrawnMesh {
+    id: MeshId,
+    mesh: Arc<MeshData>,
+    vertices: Vertices,
+}
+
+/// Which vertices a mesh has.
+#[derive(Debug, Clone)]
+enum Vertices {
+    /// One for each corner, for flat faces: at their edges the surface looks different.
+    Own,
+    Shared(Shared),
+}
+
+/// A mesh that the window has got up to somewhere.
+#[derive(Debug)]
+struct Making {
+    id: MeshId,
+    /// It goes on like this, whatever becomes of the document meanwhile.
+    mesh: Arc<MeshData>,
+    curves: Option<Curves>,
+    vertices: Vertices,
+    with_lines: bool,
+    stage: Stage,
+}
+
+/// What comes next, from which number on.
+#[derive(Debug, Clone, Copy)]
+enum Stage {
+    /// The points have to be looked at before anybody knows how many vertices there will be.
+    LookAtPoints(u32),
+    Room,
+    Points(u32),
+    SplitPoints(u32),
+    Faces(u32),
 }
 
 #[derive(Debug)]
@@ -70,32 +153,57 @@ struct Edited {
 }
 
 impl Drawn {
-    /// `is_known`: the window still has what it got for this mesh the last time.
+    /// `is_known`: the window still has what it got for this mesh the last time. If it needs new
+    /// buffers, what belongs in there comes from [`more`]: also the lines around the faces, if it
+    /// draws them. They stay the same as long as only points move.
+    ///
+    /// [`more`]: Drawn::more
     pub fn mesh(
         &mut self,
         document: &Document,
         id: MeshId,
         is_known: bool,
-    ) -> Result<Drawing<RenderBuffers, RenderPart>, CoreError> {
+        with_lines: bool,
+    ) -> Result<Drawing<(), RenderPart>, CoreError> {
         let mesh = document.evaluated_mesh(id)?.mesh;
         if document.edit().is_none() {
             self.edited = None;
         }
-        let place = self.meshes.iter().position(|(known, _)| *known == id);
-        let before = place.map(|place| self.meshes.remove(place).1);
+        let place = self.meshes.iter().position(|known| known.id == id);
+        let before = place.map(|place| self.meshes.remove(place));
         self.meshes
-            .retain(|(id, _)| document.evaluated_mesh(*id).is_ok());
-        let before = before.filter(|_| is_known);
-        let drawing = match before.and_then(|before| RenderPart::between(&before, mesh)) {
-            Some(part) => Drawing::Part(part),
-            None => Drawing::Whole(RenderBuffers::from_mesh(mesh)?),
-        };
-        // Only now: after an error the window has nothing.
+            .retain(|known| document.evaluated_mesh(known.id).is_ok());
+        if let Some(mut known) = before.filter(|_| is_known)
+            && let Some(part) = RenderPart::between(&known.mesh, mesh, &mut known.vertices)
+        {
+            self.remember(id, Arc::clone(mesh), known.vertices);
+            return Ok(Drawing::Part(part));
+        }
+        self.making = Some(Making::new(id, mesh, with_lines));
+        Ok(Drawing::Whole(()))
+    }
+
+    /// What comes next of a mesh that needs new buffers; `None` when the window has it all.
+    pub fn more(&mut self) -> Option<More> {
+        if let Some(more) = self.making.as_mut()?.more() {
+            return Some(more);
+        }
+        // Only now: before that the window has nothing of use.
+        let making = self.making.take()?;
+        self.remember(making.id, making.mesh, making.vertices);
+        None
+    }
+
+    /// Nobody needs the rest of the mesh any more.
+    pub fn give_up(&mut self) {
+        self.making = None;
+    }
+
+    fn remember(&mut self, id: MeshId, mesh: Arc<MeshData>, vertices: Vertices) {
         if self.meshes.len() == REMEMBERED {
             self.meshes.remove(0);
         }
-        self.meshes.push((id, Arc::clone(mesh)));
-        Ok(drawing)
+        self.meshes.push(DrawnMesh { id, mesh, vertices });
     }
 
     /// The same for what is drawn on the object that is being edited.
@@ -167,9 +275,17 @@ fn runs(marks: &[bool]) -> impl Iterator<Item = (u32, u32)> {
         .map(|(start, end)| (start as u32, end as u32))
 }
 
+/// Where a face begins.
+struct FacePlaces {
+    corner: u32,
+    index: u32,
+    line_end: u32,
+}
+
 impl RenderPart {
     /// `None` if more is different than where points are, or so much that everything is as good.
-    fn between(before: &MeshData, now: &MeshData) -> Option<Self> {
+    /// `vertices` are those of `before`, and afterwards those of `now`.
+    fn between(before: &MeshData, now: &MeshData, vertices: &mut Vertices) -> Option<Self> {
         if !before.has_same_parts(now) || !before.looks_like(now) {
             return None;
         }
@@ -178,61 +294,197 @@ impl RenderPart {
             |marks: &[bool], face: &[u32]| face.iter().any(|&point| marks[point as usize]);
         let mut faces: Vec<_> = now.faces().map(|face| has_one(&is_moved, face)).collect();
         // Corners of a curved surface look as all the faces around them say.
-        if now.has_smooth_faces() {
-            let mut is_near = vec![false; now.point_count()];
-            for (number, face) in now.faces().enumerate() {
-                if faces[number] && now.is_smooth(number) {
-                    face.iter()
-                        .for_each(|&point| is_near[point as usize] = true);
-                }
-            }
+        let mut is_near = vec![false; now.point_count()];
+        for (_, face) in faces.iter().zip(now.faces()).filter(|(moved, _)| **moved) {
+            face.iter()
+                .for_each(|&point| is_near[point as usize] = true);
+        }
+        let mut curves = Curves::of(now);
+        let mut part = Self::default();
+        let count = |runs: &[(u32, u32)]| runs.iter().map(|(start, end)| end - start).sum::<u32>();
+        let Vertices::Shared(shared) = vertices else {
             for (number, face) in now.faces().enumerate() {
                 faces[number] |= now.is_smooth(number) && has_one(&is_near, face);
             }
-        }
-        let runs: Vec<_> = runs(&faces).collect();
-        let count: u32 = runs.iter().map(|(start, end)| end - start).sum();
-        if count as usize > now.face_count() / 2 {
+            let runs: Vec<_> = runs(&faces).collect();
+            if count(&runs) as usize > now.face_count() / 2 {
+                return None;
+            }
+            for (first, end) in runs {
+                part.add_corners(now, curves.as_mut(), first..end, false);
+            }
+            return Some(part);
+        };
+        let curves = curves.as_mut()?;
+        let points: Vec<_> = runs(&is_near).collect();
+        if count(&points) as usize > now.point_count() / 2 {
             return None;
         }
-        Some(Self::of(now, &runs))
-    }
-
-    fn of(mesh: &MeshData, runs: &[(u32, u32)]) -> Self {
-        let mut part = Self::default();
-        let mut positions = Vec::new();
-        let starts = mesh.face_starts();
-        for &(first, end) in runs {
-            let vertices = starts[first as usize]..starts[end as usize];
-            // A face with n corners is drawn as n - 2 triangles.
-            let index = |face: u32| 3 * (starts[face as usize] - 2 * face);
-            part.runs.extend([
-                vertices.start,
-                vertices.end - vertices.start,
-                index(first),
-                index(end) - index(first),
-            ]);
-            for face in first..end {
-                let first_vertex = starts[face as usize];
-                positions.clear();
-                let corners =
-                    &mesh.corners()[first_vertex as usize..starts[face as usize + 1] as usize];
-                positions.extend(corners.iter().map(|&point| mesh.points()[point as usize]));
-                part.positions.extend(positions.as_flattened());
-                let normal = face_normal(&positions);
-                part.normals.extend(corners.iter().flat_map(|_| normal));
-                triangulate(&positions, normal.map(f64::from), |triangle| {
-                    part.indices
-                        .extend(triangle.map(|corner| first_vertex + corner));
-                });
+        let near = (0..).zip(&is_near).filter(|(_, is_near)| **is_near);
+        // The faces there have to know their new vertices.
+        for point in shared.look_again(now, curves, near.map(|(point, _)| point))? {
+            for &corner in curves.corners().at(point) {
+                faces[curves.corners().face(now, corner) as usize] = true;
             }
         }
-        if mesh.has_smooth_faces() {
-            let corners = |&(first, end): &(u32, u32)| starts[first as usize]..starts[end as usize];
-            let corners: Vec<_> = runs.iter().map(corners).collect();
-            curve_normals(mesh, &corners, part.normals.as_chunks_mut::<3>().0);
+        for (first, end) in points {
+            part.add_points(now, curves, first..end);
         }
-        part
+        for (first, end) in runs(&shared.split_marks(&is_near)) {
+            part.add_split(now, curves, shared, first..end);
+        }
+        for (first, end) in runs(&faces) {
+            part.add_faces(now, curves, shared, first..end, false);
+        }
+        Some(part)
+    }
+
+    /// Notes that what `append` writes belongs to these places on: a vertex, an index, and a line
+    /// end.
+    fn add(&mut self, places: [u32; 3], append: impl FnOnce(&mut Self)) {
+        let lengths = |part: &Self| {
+            let vertices = part.positions.len() / 3;
+            [vertices, part.indices.len(), part.lines.len()]
+        };
+        let before = lengths(self);
+        append(self);
+        for ((place, before), after) in places.into_iter().zip(before).zip(lengths(self)) {
+            self.runs.extend([place, (after - before) as u32]);
+        }
+    }
+
+    fn places_of(mesh: &MeshData, face: u32) -> FacePlaces {
+        let corner = mesh.face_starts()[face as usize];
+        FacePlaces {
+            corner,
+            // A face with n corners is drawn as n - 2 triangles.
+            index: 3 * (corner - 2 * face),
+            line_end: 2 * corner,
+        }
+    }
+
+    /// Faces with a vertex for each corner.
+    fn add_corners(
+        &mut self,
+        mesh: &MeshData,
+        curves: Option<&mut Curves>,
+        faces: Range<u32>,
+        with_lines: bool,
+    ) {
+        let first = Self::places_of(mesh, faces.start);
+        self.add([first.corner, first.index, first.line_end], |part| {
+            let to = [&mut part.positions, &mut part.normals];
+            append_faces(mesh, faces.clone(), curves, to, &mut part.indices);
+            if !with_lines {
+                return;
+            }
+            let starts = &mesh.face_starts()[faces.start as usize..=faces.end as usize];
+            for around in starts.windows(2).map(|ends| ends[0]..ends[1]) {
+                let next = around.clone().cycle().skip(1);
+                let lines = around.zip(next);
+                part.lines.extend(lines.flat_map(|(from, to)| [from, to]));
+            }
+        });
+    }
+}
+
+/// The end of the run from `first` on that has no more corners than come at once, but is not empty.
+/// `starts` says how many corners are before each one.
+fn end_of_run(starts: &[u32], first: u32) -> u32 {
+    let starts = &starts[first as usize..];
+    let count = starts[1..].partition_point(|end| end - starts[0] <= AT_ONCE);
+    first + count.max(1) as u32
+}
+
+impl Making {
+    fn new(id: MeshId, mesh: &Arc<MeshData>, with_lines: bool) -> Self {
+        let curves = Curves::of(mesh);
+        let (vertices, stage) = match curves {
+            Some(_) => (Vertices::Shared(Shared::new(mesh)), Stage::LookAtPoints(0)),
+            None => (Vertices::Own, Stage::Room),
+        };
+        let mesh = Arc::clone(mesh);
+        Self {
+            id,
+            mesh,
+            curves,
+            vertices,
+            with_lines,
+            stage,
+        }
+    }
+
+    /// `None` when all has been there.
+    fn more(&mut self) -> Option<More> {
+        let mesh = &*self.mesh;
+        let (point_count, face_count) = (mesh.point_count() as u32, mesh.face_count() as u32);
+        loop {
+            // Flat faces have only two of the stages.
+            let shared = match (&mut self.vertices, &mut self.curves) {
+                (Vertices::Shared(shared), Some(curves)) => Some((shared, curves)),
+                _ => None,
+            };
+            let mut part = RenderPart::default();
+            self.stage = match (self.stage, shared) {
+                (Stage::LookAtPoints(first), Some((shared, curves))) if first < point_count => {
+                    let end = end_of_run(curves.corners().starts(), first);
+                    shared.look_at(mesh, curves, first..end);
+                    self.stage = Stage::LookAtPoints(end);
+                    return Some(More::Later);
+                }
+                (Stage::LookAtPoints(_), shared) => {
+                    // With as many vertices, it is easier to draw them one after the other.
+                    let few = mesh.corner_count() / 4 * 3;
+                    if shared.is_none_or(|(shared, _)| shared.count() as usize > few) {
+                        self.vertices = Vertices::Own;
+                    }
+                    Stage::Room
+                }
+                (Stage::Room, shared) => {
+                    let corner_count = mesh.corner_count() as u32;
+                    let vertices = shared.map(|(shared, _)| shared.make_room());
+                    self.stage = vertices.map_or(Stage::Faces(0), |_| Stage::Points(0));
+                    return Some(More::Room(Room {
+                        vertices: vertices.unwrap_or(corner_count),
+                        indices: 3 * mesh.triangle_count() as u32,
+                        line_ends: if self.with_lines { 2 * corner_count } else { 0 },
+                    }));
+                }
+                (Stage::Points(first), Some((_, curves))) if first < point_count => {
+                    let end = (first + AT_ONCE).min(point_count);
+                    part.add_points(mesh, curves, first..end);
+                    self.stage = Stage::Points(end);
+                    return Some(More::Part(part));
+                }
+                (Stage::Points(_), _) => Stage::SplitPoints(0),
+                (Stage::SplitPoints(first), Some((shared, curves)))
+                    if first < shared.split_count() =>
+                {
+                    let end = shared.end_of_run(first, AT_ONCE);
+                    part.add_split(mesh, curves, shared, first..end);
+                    self.stage = Stage::SplitPoints(end);
+                    return Some(More::Part(part));
+                }
+                (Stage::SplitPoints(_), _) => Stage::Faces(0),
+                (Stage::Faces(first), shared) if first < face_count => {
+                    let end = end_of_run(mesh.face_starts(), first);
+                    match shared {
+                        Some((shared, curves)) => {
+                            part.add_faces(mesh, curves, shared, first..end, self.with_lines);
+                        }
+                        None => part.add_corners(
+                            mesh,
+                            self.curves.as_mut(),
+                            first..end,
+                            self.with_lines,
+                        ),
+                    }
+                    self.stage = Stage::Faces(end);
+                    return Some(More::Part(part));
+                }
+                (Stage::Faces(_), _) => return None,
+            };
+        }
     }
 }
 
@@ -245,6 +497,8 @@ pub(crate) mod tests {
     use crate::document::{ObjectId, ObjectInfo};
     use crate::edit::{ElementKind, Elements, SelectHow};
     use crate::listing::Listed;
+    use crate::render::RenderBuffers;
+    use crate::render::tests::normals_by_topology;
     use crate::session::Session;
     use crate::shapes::Shape;
 
@@ -252,12 +506,79 @@ pub(crate) mod tests {
     #[derive(Default)]
     pub(crate) struct Window {
         drawn: Drawn,
-        meshes: BTreeMap<MeshId, RenderBuffers>,
+        meshes: BTreeMap<MeshId, Buffers>,
         edit: Option<EditBuffers>,
         /// How many numbers the last look has cost.
         sent: usize,
         listed: Listed,
         infos: BTreeMap<ObjectId, ObjectInfo>,
+    }
+
+    /// Of one mesh. What nobody has written is not a number, or no vertex.
+    #[derive(Debug, Clone)]
+    struct Buffers {
+        positions: Vec<f32>,
+        normals: Vec<f32>,
+        indices: Vec<u32>,
+        lines: Vec<u32>,
+    }
+
+    impl Buffers {
+        fn new(room: Room) -> Self {
+            let numbers = || vec![f32::NAN; 3 * room.vertices as usize];
+            Self {
+                positions: numbers(),
+                normals: numbers(),
+                indices: vec![u32::MAX; room.indices as usize],
+                lines: vec![u32::MAX; room.line_ends as usize],
+            }
+        }
+
+        /// Answers how many numbers there were.
+        fn write(&mut self, part: &RenderPart) -> usize {
+            fn put<T: Copy>(to: &mut [T], at: usize, from: &[T]) {
+                // Without lines there is no such place.
+                if !from.is_empty() {
+                    to[at..at + from.len()].copy_from_slice(from);
+                }
+            }
+            let mut read = [0; 3];
+            for run in part.runs.as_chunks::<6>().0 {
+                let [vertex, vertices, index, indices, line_end, line_ends] =
+                    run.map(|it| it as usize);
+                let new = 3 * read[0]..3 * (read[0] + vertices);
+                put(
+                    &mut self.positions,
+                    3 * vertex,
+                    &part.positions[new.clone()],
+                );
+                put(&mut self.normals, 3 * vertex, &part.normals[new]);
+                let new = &part.indices[read[1]..read[1] + indices];
+                put(&mut self.indices, index, new);
+                let new = &part.lines[read[2]..read[2] + line_ends];
+                put(&mut self.lines, line_end, new);
+                for (read, count) in read.iter_mut().zip([vertices, indices, line_ends]) {
+                    *read += count;
+                }
+            }
+            assert_eq!([part.positions.len(), part.normals.len()], [3 * read[0]; 2]);
+            assert_eq!([part.indices.len(), part.lines.len()], read[1..]);
+            2 * part.positions.len() + part.indices.len() + part.lines.len()
+        }
+
+        /// The place and the normal at every corner of every triangle.
+        fn triangles(&self) -> Vec<[f32; 6]> {
+            corners_of(&self.positions, &self.normals, &self.indices)
+        }
+    }
+
+    fn corners_of(positions: &[f32], normals: &[f32], indices: &[u32]) -> Vec<[f32; 6]> {
+        let [positions, normals] = [positions, normals].map(|them| them.as_chunks::<3>().0);
+        let corner = |&index: &u32| {
+            let [[x, y, z], [a, b, c]] = [positions, normals].map(|them| them[index as usize]);
+            [x, y, z, a, b, c]
+        };
+        indices.iter().map(corner).collect()
     }
 
     impl Window {
@@ -280,7 +601,20 @@ pub(crate) mod tests {
             self.meshes.retain(|id, _| ids.contains(id));
             for id in ids {
                 self.look_at(document, id);
-                assert_eq!(self.meshes[&id], document.render_buffers(id).unwrap());
+                let wanted = document.render_buffers(id).unwrap();
+                let RenderBuffers {
+                    positions,
+                    normals,
+                    indices,
+                    ..
+                } = &wanted;
+                let seen = &self.meshes[&id];
+                assert!(seen.triangles() == corners_of(positions, normals, indices));
+                let mesh = document.evaluated_mesh(id).unwrap().mesh;
+                assert_eq!(wanted.normals, normals_by_topology(mesh).as_flattened());
+                let places = seen.positions.as_chunks::<3>().0;
+                let ends = seen.lines.iter().map(|&end| places[end as usize]);
+                assert!(ends.eq(lines_of(mesh)));
             }
             if document.edit().is_none() {
                 self.edit = None;
@@ -309,31 +643,33 @@ pub(crate) mod tests {
 
         fn look_at(&mut self, document: &Document, id: MeshId) {
             let is_known = self.meshes.contains_key(&id);
-            let part = match self.drawn.mesh(document, id, is_known).unwrap() {
-                Drawing::Whole(whole) => {
-                    self.sent += 2 * whole.positions.len() + whole.indices.len();
-                    self.meshes.insert(id, whole);
-                    return;
+            match self.drawn.mesh(document, id, is_known, true).unwrap() {
+                Drawing::Whole(()) => {
+                    let mut whole = None;
+                    while let Some(more) = self.drawn.more() {
+                        match (more, &mut whole) {
+                            (More::Later, None) => {}
+                            (More::Room(room), None) => whole = Some(Buffers::new(room)),
+                            (More::Part(part), Some(whole)) => self.sent += whole.write(&part),
+                            more => panic!("{more:?}"),
+                        }
+                    }
+                    self.meshes.insert(id, whole.unwrap());
                 }
-                Drawing::Part(part) => part,
-            };
-            self.sent += 2 * part.positions.len() + part.indices.len();
-            let known = self.meshes.get_mut(&id).unwrap();
-            let (mut vertices, mut indices) = (0, 0);
-            for run in part.runs.as_chunks::<4>().0 {
-                let [vertex, vertex_count, index, index_count] = run.map(|it| it as usize);
-                let new = 3 * vertices..3 * (vertices + vertex_count);
-                let old = 3 * vertex..3 * (vertex + vertex_count);
-                known.positions[old.clone()].copy_from_slice(&part.positions[new.clone()]);
-                known.normals[old].copy_from_slice(&part.normals[new]);
-                known.indices[index..index + index_count]
-                    .copy_from_slice(&part.indices[indices..indices + index_count]);
-                vertices += vertex_count;
-                indices += index_count;
+                Drawing::Part(part) => {
+                    self.sent += self.meshes.get_mut(&id).unwrap().write(&part);
+                }
             }
-            assert_eq!(3 * vertices, part.positions.len());
-            assert_eq!(indices, part.indices.len());
         }
+    }
+
+    /// Both ends of each line around each face, from its first point to its last, and back.
+    fn lines_of(mesh: &MeshData) -> impl Iterator<Item = [f32; 3]> {
+        let ends = mesh.faces().flat_map(|around| {
+            let next = around.iter().cycle().skip(1);
+            around.iter().zip(next).flat_map(|(&from, &to)| [from, to])
+        });
+        ends.map(|point| mesh.points()[point as usize])
     }
 
     fn ball(is_smooth: bool) -> (Session, ObjectId) {
@@ -442,18 +778,144 @@ pub(crate) mod tests {
     /// The window has lost it, or never had it.
     #[test]
     fn what_is_not_known_is_sent_as_a_whole() {
-        let (session, object) = ball(false);
-        let document = session.document();
-        let mesh = document.object(object).unwrap().mesh;
-        let mut drawn = Drawn::default();
-        for is_known in [true, false] {
-            let first = drawn.mesh(document, mesh, is_known).unwrap();
-            assert!(matches!(first, Drawing::Whole(_)));
-            let first = drawn.edit(document, is_known).unwrap();
-            assert!(matches!(first, Drawing::Whole(_)));
+        for is_smooth in [false, true] {
+            let (session, object) = ball(is_smooth);
+            let document = session.document();
+            let mesh = document.object(object).unwrap().mesh;
+            let mut drawn = Drawn::default();
+            let is_whole = |drawn: &mut Drawn, is_known| {
+                let drawing = drawn.mesh(document, mesh, is_known, false).unwrap();
+                matches!(drawing, Drawing::Whole(()))
+            };
+            for is_known in [true, false] {
+                assert!(is_whole(&mut drawn, is_known));
+                let first = drawn.edit(document, is_known).unwrap();
+                assert!(matches!(first, Drawing::Whole(_)));
+            }
+            // With only the first part of it, a window has nothing.
+            assert!(drawn.more().is_some());
+            assert!(is_whole(&mut drawn, true));
+            drawn.more();
+            drawn.give_up();
+            assert_eq!(drawn.more(), None);
+            assert!(is_whole(&mut drawn, true));
+            while let Some(more) = drawn.more() {
+                if let More::Part(part) = more {
+                    assert!(part.positions.len() <= 3 * AT_ONCE as usize);
+                    assert!(part.indices.len() <= 6 * AT_ONCE as usize && part.lines.is_empty());
+                }
+            }
+            let again = drawn.mesh(document, mesh, true, false).unwrap();
+            assert_eq!(again, Drawing::Part(RenderPart::default()));
+            assert!(drawn.mesh(document, MeshId(999), true, false).is_err());
         }
-        let again = drawn.mesh(document, mesh, true).unwrap();
-        assert_eq!(again, Drawing::Part(RenderPart::default()));
-        assert!(drawn.mesh(document, MeshId(999), true).is_err());
+    }
+
+    /// Changing it meanwhile does not mix the old shape with the new one.
+    #[test]
+    fn what_has_been_begun_stays_as_it_was() {
+        let (mut session, object) = ball(true);
+        let mesh = session.document().object(object).unwrap().mesh;
+        let before = session.document().render_buffers(mesh).unwrap();
+        let mut drawn = Drawn::default();
+        let first = drawn.mesh(session.document(), mesh, false, false).unwrap();
+        assert_eq!(first, Drawing::Whole(()));
+        assert!(drawn.more().is_some());
+        select(&mut session, (0..900).collect());
+        run(&mut session, Command::DeleteElements {});
+        let mut seen = None;
+        while let Some(more) = drawn.more() {
+            match (more, &mut seen) {
+                (More::Room(room), _) => seen = Some(Buffers::new(room)),
+                (More::Part(part), Some(seen)) => _ = seen.write(&part),
+                _ => {}
+            }
+        }
+        let wanted = corners_of(&before.positions, &before.normals, &before.indices);
+        assert_eq!(seen.unwrap().triangles(), wanted);
+        let next = drawn.mesh(session.document(), mesh, true, false).unwrap();
+        assert_eq!(next, Drawing::Whole(()));
+    }
+
+    /// The room for the only mesh.
+    fn room(document: &Document) -> Room {
+        let mesh = document.meshes().next().unwrap().0;
+        let mut drawn = Drawn::default();
+        drawn.mesh(document, mesh, false, true).unwrap();
+        let mut all = std::iter::from_fn(|| drawn.more());
+        let room = all.find_map(|more| match more {
+            More::Room(room) => Some(room),
+            _ => None,
+        });
+        room.unwrap()
+    }
+
+    #[test]
+    fn faces_of_a_curved_surface_share_their_vertices() {
+        let sizes = |session: &Session| {
+            let mesh = session.document().meshes().next().unwrap().1;
+            [mesh.point_count(), mesh.corner_count()].map(|count| count as u32)
+        };
+        let (session, _) = ball(false);
+        let [_, corners] = sizes(&session);
+        let Room {
+            vertices,
+            indices,
+            line_ends,
+        } = room(session.document());
+        assert_eq!([vertices, line_ends], [corners, 2 * corners]);
+        let expected = |session: &Session| {
+            bytes_of_buffers(session.document().meshes().next().unwrap().1) as u32
+        };
+        assert_eq!(expected(&session), 24 * vertices + 4 * indices);
+        let (mut session, _) = ball(true);
+        let [points, corners] = sizes(&session);
+        assert!(points * 3 < corners);
+        let shared = room(session.document());
+        assert_eq!([shared.indices, shared.line_ends], [indices, line_ends]);
+        assert!((points..points + points / 16 + 65).contains(&shared.vertices));
+        assert_eq!(expected(&session), 24 * points + 4 * indices);
+
+        // Flat faces and sharp edges here and there cost what they need.
+        select(&mut session, vec![700, 701, 900]);
+        run(&mut session, Command::SetFacesSmooth { smooth: false });
+        run(&mut session, Command::MarkSharp { sharp: true });
+        let split = room(session.document());
+        assert!(split.vertices > shared.vertices && split.vertices < shared.vertices + 40);
+        let mut window = Window::default();
+        window.look(session.document());
+        // With many of them, each corner has its own again.
+        select(&mut session, (0..1984).step_by(2).collect());
+        run(&mut session, Command::SetFacesSmooth { smooth: false });
+        assert_eq!(room(session.document()).vertices, corners);
+        window.look(session.document());
+    }
+
+    /// An edge that becomes sharp while somebody bends the surface.
+    #[test]
+    fn a_new_sharp_edge_is_no_reason_to_send_everything() {
+        let (mut session, _) = ball(true);
+        select(&mut session, vec![700]);
+        let mut window = Window::default();
+        window.look(session.document());
+        let everything = window.sent;
+        for height in [0.01, 0.1, 1.0, 5.0, 0.1, 0.01, 5.0] {
+            let offset = [0.0, 0.0, height];
+            let shift = Command::MoveElements { offset, soft: None };
+            session.preview(shift).unwrap();
+            window.look(session.document());
+            assert!(window.sent * 10 < everything, "{height}: {}", window.sent);
+        }
+        // Until there is no room for more of them.
+        session.cancel();
+        select(&mut session, (0..960).step_by(7).collect());
+        let offset = [0.0, 0.0, 0.5];
+        session
+            .preview(Command::MoveElements { offset, soft: None })
+            .unwrap();
+        window.look(session.document());
+        assert!(window.sent > everything);
+        session.cancel();
+        window.look(session.document());
     }
 }

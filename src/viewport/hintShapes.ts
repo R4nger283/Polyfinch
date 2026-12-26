@@ -100,8 +100,8 @@ export function focusBounds(
 }
 
 /**
- * One face of a mesh, cut out of the buffers of the whole; null if there is no such face. Like
- * `edgeIndices` this relies on the core: the corners of a face follow each other around it.
+ * One face of a mesh, cut out of the buffers of the whole; null if there is no such face. This
+ * relies on the core: the corners of a face follow each other around it.
  */
 export function faceShape(
   positions: Float32Array,

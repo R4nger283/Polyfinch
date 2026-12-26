@@ -63,7 +63,7 @@ pub use document::{
     Difference, Document, GroupId, ImageId, MeshId, ModifierInfo, Object, ObjectId, ObjectInfo,
     ObjectName,
 };
-pub use drawing::{Drawing, Drawn, EditUpdate, RenderPart};
+pub use drawing::{Drawing, Drawn, EditUpdate, More, RenderPart, Room};
 pub use edit::{
     AxisSide, BisectKeep, Combining, CutHit, Edit, EditBuffers, EditInfo, EditPart, ElementHit,
     ElementKind, Elements, ExtrudeWay, Falloff, KnifeHit, KnifePlace, MergeAt, OriginAt, PartName,
@@ -72,7 +72,7 @@ pub use edit::{
 pub use errands::Calculator;
 pub use error::{CoreError, ErrorParam, ErrorReport};
 pub use evaluate::Evaluated;
-pub use file::{FORMAT_VERSION, FileError, Packing, repack, thumbnail};
+pub use file::{FORMAT_VERSION, FileError, Packing, Parcel, Source, repack, thumbnail};
 pub use frames::{Around, Axes};
 pub use image::{
     Card, Facing, Image, ImageBytes, ImageDepth, ImageError, ImageFormat, ImageInfo, ImageLook,

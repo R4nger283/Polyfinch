@@ -7,6 +7,9 @@ pub(crate) mod parcel;
 pub(crate) mod parts;
 pub(crate) mod zip;
 
+pub use parcel::Parcel;
+pub use parts::Source;
+
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;

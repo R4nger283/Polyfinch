@@ -184,50 +184,129 @@ const IMAGE: &str = "image";
 // The next functions are the only place that knows the kinds of data. Sketches, solids and
 // curves each become one more arm (and a new format version, see `FORMAT_VERSION`).
 
-/// Kind, content and raw numbers. All numbers are little endian: x, y, z of every point (`f32`),
-/// then where each face starts and where the last one ends, the point of every corner, the two
-/// points of every loose edge, one bit for each face that is smooth, lowest bit first, and the
-/// two points of every edge that is marked as sharp and of every one marked as soft (`u32`).
+/// Kind, content and raw numbers.
 pub(crate) fn pack(mesh: &MeshData) -> (&'static str, Value, Vec<u8>) {
-    let points = mesh.points().as_flattened();
-    let (starts, corners) = (mesh.face_starts(), mesh.corners());
-    let mut bytes = Vec::with_capacity(4 * (points.len() + starts.len() + corners.len()));
-    for value in points {
-        bytes.extend_from_slice(&value.to_le_bytes());
-    }
-    let edges = mesh.loose_edges().as_flattened();
-    for value in starts.iter().chain(corners).chain(edges) {
-        bytes.extend_from_slice(&value.to_le_bytes());
-    }
-    let mut content = json!({
-        "points": mesh.point_count(),
-        "faces": mesh.face_count(),
-        "corners": mesh.corner_count(),
-    });
-    if !edges.is_empty() {
-        content["edges"] = mesh.loose_edges().len().into();
-    }
-    if mesh.has_smooth_faces() {
-        content["smooth"] = true.into();
-        for start in (0..mesh.face_count()).step_by(32) {
+    let numbers = Numbers::of(mesh);
+    let mut bytes = Vec::with_capacity(numbers.length());
+    numbers.write(&mut |piece| bytes.extend_from_slice(piece));
+    (MESH, numbers.content(), bytes)
+}
+
+/// The raw numbers of a mesh. All of them are little endian: x, y, z of every point (`f32`), then
+/// where each face starts and where the last one ends, the point of every corner, the two points
+/// of every loose edge, one bit for each face that is smooth, lowest bit first, and the two points
+/// of every edge that is marked as sharp and of every one marked as soft (`u32`).
+pub(crate) struct Numbers<'a> {
+    mesh: &'a MeshData,
+    smooth: Vec<u32>,
+    sharp: Vec<u32>,
+    soft: Vec<u32>,
+}
+
+impl<'a> Numbers<'a> {
+    pub fn of(mesh: &'a MeshData) -> Self {
+        let faces = if mesh.has_smooth_faces() {
+            mesh.face_count()
+        } else {
+            0
+        };
+        let word = |start: usize| {
             let marks = (0..32).filter(|bit| mesh.is_smooth(start + bit));
-            let word: u32 = marks.map(|bit| 1 << bit).sum();
-            bytes.extend_from_slice(&word.to_le_bytes());
+            marks.map(|bit| 1 << bit).sum()
+        };
+        let [sharp, soft] = [Look::Sharp, Look::Soft]
+            .map(|look| mesh.edges_that_look(look).flatten().collect::<Vec<_>>());
+        Self {
+            mesh,
+            smooth: (0..faces).step_by(32).map(word).collect(),
+            sharp,
+            soft,
         }
     }
-    for (name, look) in [("sharp", Look::Sharp), ("soft", Look::Soft)] {
-        let count = mesh.edges_that_look(look).count();
-        if count > 0 {
-            content[name] = count.into();
+
+    /// What [`read_mesh`] has to know about them.
+    pub fn content(&self) -> Value {
+        let mesh = self.mesh;
+        let mut content = json!({
+            "points": mesh.point_count(),
+            "faces": mesh.face_count(),
+            "corners": mesh.corner_count(),
+        });
+        if !mesh.loose_edges().is_empty() {
+            content["edges"] = mesh.loose_edges().len().into();
         }
-        for value in mesh.edges_that_look(look).flatten() {
-            bytes.extend_from_slice(&value.to_le_bytes());
+        if !self.smooth.is_empty() {
+            content["smooth"] = true.into();
+        }
+        for (name, edges) in [("sharp", &self.sharp), ("soft", &self.soft)] {
+            if !edges.is_empty() {
+                content[name] = (edges.len() / 2).into();
+            }
+        }
+        if let Some(text) = mesh.text() {
+            content["text"] = json!(**text);
+        }
+        content
+    }
+
+    fn whole(&self) -> [&[u32]; 6] {
+        [
+            self.mesh.face_starts(),
+            self.mesh.corners(),
+            self.mesh.loose_edges().as_flattened(),
+            &self.smooth,
+            &self.sharp,
+            &self.soft,
+        ]
+    }
+
+    /// In bytes.
+    pub fn length(&self) -> usize {
+        let whole: usize = self.whole().iter().map(|it| it.len()).sum();
+        4 * (3 * self.mesh.point_count() + whole)
+    }
+
+    /// Gives them to `take` piece by piece.
+    pub fn write(&self, take: &mut dyn FnMut(&[u8])) {
+        let mut piece = vec![0; self.length().min(PIECE)];
+        for values in self.mesh.points().as_flattened().chunks(PIECE / 4) {
+            let (places, _) = piece.as_chunks_mut::<4>();
+            for (place, value) in places.iter_mut().zip(values) {
+                *place = value.to_le_bytes();
+            }
+            take(&piece[..4 * values.len()]);
+        }
+        for values in self.whole().iter().flat_map(|it| it.chunks(PIECE / 4)) {
+            let (places, _) = piece.as_chunks_mut::<4>();
+            for (place, value) in places.iter_mut().zip(values) {
+                *place = value.to_le_bytes();
+            }
+            take(&piece[..4 * values.len()]);
         }
     }
-    if let Some(text) = mesh.text() {
-        content["text"] = json!(**text);
+}
+
+/// So many bytes are written or read at once.
+const PIECE: usize = 48 * 1024;
+
+/// Bytes that come piece by piece, from wherever they are.
+pub trait Source {
+    /// How many are still to come.
+    fn left(&self) -> usize;
+    /// Fills `into`, which must not be longer than that.
+    fn read(&mut self, into: &mut [u8]);
+}
+
+impl Source for &[u8] {
+    fn left(&self) -> usize {
+        self.len()
     }
-    (MESH, content, bytes)
+
+    fn read(&mut self, into: &mut [u8]) {
+        let (piece, rest) = self.split_at(into.len());
+        into.copy_from_slice(piece);
+        *self = rest;
+    }
 }
 
 /// The same for a picture. Its bytes are those of the PNG or JPEG file.
@@ -239,7 +318,10 @@ pub(crate) fn pack_image(image: &Image) -> (&'static str, Value, &[u8]) {
 /// The opposite of [`pack`] and [`pack_image`]; `bytes` is what `data.buffer` leads to.
 pub(crate) fn unpack(data: &StoredData, bytes: &[u8]) -> Result<Block, FileError> {
     match data.kind.as_str() {
-        MESH => Ok(Block::Mesh(unpack_mesh(data, bytes)?.into())),
+        MESH => {
+            let mesh = read_mesh(data.id, &data.content, bytes.len(), &mut { bytes })?;
+            Ok(Block::Mesh(mesh.into()))
+        }
         IMAGE => Ok(Block::Image(unpack_image(data, bytes)?.into())),
         unknown => Err(FileError::UnknownContent(unknown.to_owned())),
     }
@@ -255,66 +337,84 @@ fn unpack_image(data: &StoredData, bytes: &[u8]) -> Result<Image, FileError> {
     }
 }
 
-fn unpack_mesh(data: &StoredData, bytes: &[u8]) -> Result<MeshData, FileError> {
-    let damaged = |reason: &str| FileError::unreadable(&format!("mesh {}", data.id), reason);
-    let content = MeshContent::deserialize(&data.content).map_err(|e| damaged(&e.to_string()))?;
-    let (values, rest) = bytes.as_chunks::<4>();
+/// The opposite of [`Numbers`], for the mesh `id`; `length` is how many bytes there are of it.
+pub(crate) fn read_mesh(
+    id: u64,
+    content: &Value,
+    length: usize,
+    source: &mut dyn Source,
+) -> Result<MeshData, FileError> {
+    let damaged = |reason: &str| FileError::unreadable(&format!("mesh {id}"), reason);
+    let content = MeshContent::deserialize(content).map_err(|e| damaged(&e.to_string()))?;
+    let words = match content.smooth {
+        true => content.faces.div_ceil(32),
+        false => 0,
+    };
 
     // Compared with what is really there before anything is reserved for it.
-    let point_values = content.points.checked_mul(3);
+    let pairs = [content.edges, content.sharp, content.soft].map(|it| it.checked_mul(2));
+    let [edges, sharp, soft] = pairs;
     let starts = content.faces.checked_add(1);
-    let split = point_values.and_then(|length| values.split_at_checked(length));
-    let (points, indices) = split.ok_or_else(|| damaged("too few numbers"))?;
-    let split = starts.and_then(|length| indices.split_at_checked(length));
-    let (starts, rest_of_all) = split.ok_or_else(|| damaged("too few numbers"))?;
-    let split = rest_of_all.split_at_checked(content.corners);
-    let (corners, extras) = split.ok_or_else(|| damaged("too few numbers"))?;
-    let words = if content.smooth {
-        content.faces.div_ceil(32)
-    } else {
-        0
-    };
-    let mut extras = extras;
-    let mut take = |length: Option<usize>| {
-        let split = length.and_then(|length| extras.split_at_checked(length));
-        let (part, rest) = split.ok_or_else(|| damaged("too few numbers"))?;
-        extras = rest;
-        Ok::<_, FileError>(part)
-    };
-    let edges = take(content.edges.checked_mul(2))?;
-    let marks = take(Some(words))?;
-    let sharp = take(content.sharp.checked_mul(2))?;
-    let soft = take(content.soft.checked_mul(2))?;
-    if !extras.is_empty() || !rest.is_empty() {
+    let counts = [
+        content.points.checked_mul(3),
+        starts,
+        Some(content.corners),
+        edges,
+        Some(words),
+        sharp,
+        soft,
+    ];
+    let count = counts
+        .into_iter()
+        .try_fold(0_usize, |sum, count| sum.checked_add(count?));
+    if count.and_then(|count| count.checked_mul(4)) != Some(length) || length > source.left() {
         return Err(damaged("not as many numbers as announced"));
     }
 
-    let (points, _) = points.as_chunks::<3>();
-    let point = |point: &[[u8; 4]; 3]| point.map(f32::from_le_bytes);
-    let whole = |values: &[[u8; 4]]| values.iter().map(|&v| u32::from_le_bytes(v)).collect();
-    let pairs = |values: &[[u8; 4]]| {
-        let (pairs, _) = values.as_chunks::<2>();
-        let pairs = pairs.iter().map(|pair| pair.map(u32::from_le_bytes));
-        pairs.collect::<Vec<_>>()
-    };
-    let marks: Vec<u32> = whole(marks);
+    let points = read_numbers(source, content.points, |it| it.map(f32::from_le_bytes))?;
+    let mut whole = |count| read_numbers(source, count, |[it]: &[_; 1]| u32::from_le_bytes(*it));
+    let (starts, corners) = (whole(content.faces + 1)?, whole(content.corners)?);
+    let mut pairs = |count| read_numbers(source, count, |it: &[_; 2]| it.map(u32::from_le_bytes));
+    let edges = pairs(content.edges)?;
+    let marks = read_numbers(source, words, |[it]: &[_; 1]| u32::from_le_bytes(*it))?;
+    let mut pairs = |count| read_numbers(source, count, |it: &[_; 2]| it.map(u32::from_le_bytes));
+    let (sharp, soft) = (pairs(content.sharp)?, pairs(content.soft)?);
+
     let text = content.text.map(Text::checked).transpose();
     let text = text.map_err(|error| damaged(&error.to_string()))?;
     let smooth = (0..content.faces).map(|face| {
         let word = marks.get(face / 32).copied().unwrap_or(0);
         word >> (face % 32) & 1 == 1
     });
-    MeshData::new(
-        points.iter().map(point).collect(),
-        whole(starts),
-        whole(corners),
-    )
-    .and_then(|mesh| mesh.with_loose_edges(pairs(edges)))
-    .and_then(|mesh| match marks.is_empty() {
-        true => Ok(mesh),
-        false => mesh.with_smooth(smooth.collect()),
-    })
-    .and_then(|mesh| mesh.with_looks(pairs(sharp), pairs(soft)))
-    .map(|mesh| mesh.with_text(text.map(Into::into)))
-    .map_err(|error| FileError::Mesh { id: data.id, error })
+    MeshData::new(points, starts, corners)
+        .and_then(|mesh| mesh.with_loose_edges(edges))
+        .and_then(|mesh| match marks.is_empty() {
+            true => Ok(mesh),
+            false => mesh.with_smooth(smooth.collect()),
+        })
+        .and_then(|mesh| mesh.with_looks(sharp, soft))
+        .map(|mesh| mesh.with_text(text.map(Into::into)))
+        .map_err(|error| FileError::Mesh { id, error })
+}
+
+/// `count` values that are made of `N` numbers each. Says so if there is no memory for them,
+/// where everything else would end the program.
+fn read_numbers<const N: usize, T>(
+    source: &mut dyn Source,
+    count: usize,
+    value: impl Fn(&[[u8; 4]; N]) -> T,
+) -> Result<Vec<T>, FileError> {
+    let mut all = Vec::new();
+    all.try_reserve_exact(count)
+        .map_err(|_| FileError::TooLarge)?;
+    let size = 4 * N;
+    let mut piece = vec![0; size * count.min(PIECE / size)];
+    while all.len() < count {
+        let piece = &mut piece[..size * (count - all.len()).min(PIECE / size)];
+        source.read(piece);
+        let (numbers, _) = piece.as_chunks::<4>();
+        let (values, _) = numbers.as_chunks::<N>();
+        all.extend(values.iter().map(&value));
+    }
+    Ok(all)
 }

@@ -23,7 +23,7 @@ use std::sync::Arc;
 use crate::document::{Document, MeshId, ObjectId};
 use crate::error::CoreError;
 use crate::mesh::{Bounds, MeshData};
-use crate::modifiers::{Made, Modifier, ModifierProblem, Stack, StepReport, time_for};
+use crate::modifiers::{Made, Modifier, ModifierProblem, Stack, StepReport, outlook};
 
 /// The geometry of an object after everything that is calculated from its source.
 #[derive(Debug, Clone, Copy)]
@@ -80,6 +80,14 @@ impl Outcome {
 
     pub fn is_from(&self, source: &Arc<MeshData>, stack: &Stack) -> bool {
         Arc::ptr_eq(&self.source, source) && self.stack == *stack
+    }
+
+    /// Corners that there would not be without the effects.
+    fn own_corners(&self) -> u64 {
+        match Arc::ptr_eq(&self.made.mesh, &self.source) {
+            true => 0,
+            false => self.made.mesh.corner_count() as u64,
+        }
     }
 
     /// The same, still waiting, with something else to look at.
@@ -184,6 +192,23 @@ impl Results {
             {
                 *outcome = Arc::new(outcome.showing(old));
             }
+        }
+    }
+
+    /// The number of corners of the largest one that is not just the source.
+    pub fn most_corners(&self) -> u64 {
+        let corners = self.outcomes.values().map(|outcome| outcome.own_corners());
+        corners.max().unwrap_or(0)
+    }
+
+    /// Those that are larger have to be calculated anew. Until then the source is shown.
+    pub fn give_up_larger_than(&mut self, corners: u64) {
+        let too_large = |outcome: &&mut Arc<Outcome>| outcome.own_corners() > corners;
+        for outcome in self.outcomes.values_mut().filter(too_large) {
+            *outcome = Arc::new(Outcome {
+                held_up: outcome.held_up,
+                ..Outcome::waiting(&outcome.source, outcome.stack.clone())
+            });
         }
     }
 
@@ -433,7 +458,7 @@ fn takes_too_long(left: &mut Option<u64>, source: &MeshData, stack: &Stack) -> b
     let Some(left) = left else {
         return false;
     };
-    match left.checked_sub(time_for(source, stack)) {
+    match left.checked_sub(outlook(source, stack).time) {
         Some(rest) => {
             *left = rest;
             false

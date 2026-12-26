@@ -1,5 +1,6 @@
 import type { Session } from '../../crates/core-wasm/pkg/polyfinch_core.js';
 import { JobCancelled, type Jobs } from './jobs';
+import { giveBack } from './memory';
 import { callCore } from './problems';
 
 /** A frame has about this long; whatever takes longer comes later. */
@@ -82,7 +83,7 @@ export function createEffects(
     let end: () => string;
     try {
       const answer = await jobs.calculate(question, { signal: controller.signal });
-      end = () => (answer.length > 0 ? core.finishErrand(answer) : abandon());
+      end = () => (answer.length > 0 ? take(answer) : abandon());
     } catch (error) {
       const isOurs = error instanceof JobCancelled;
       if (!isOurs) log(`An effect could not be calculated: ${String(error)}`);
@@ -96,6 +97,14 @@ export function createEffects(
     } catch (error) {
       log(`The result of an effect was of no use: ${String(error)}`);
       announce(callCore(() => core.failErrand()));
+    }
+  }
+
+  function take(answer: Uint8Array): string {
+    try {
+      return core.finishErrand(answer);
+    } finally {
+      giveBack(answer.buffer);
     }
   }
 

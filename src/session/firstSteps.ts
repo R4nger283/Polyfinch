@@ -10,7 +10,9 @@ import type { Command, CoreSession, Ray, Sight } from './types';
 export function takeFirstSteps(session: CoreSession): void {
   const look = () => {
     session.objects().forEach(({ meshId }) => {
-      session.withMeshDrawing(meshId, false, { whole: () => undefined, part: () => undefined });
+      const nothing = () => undefined;
+      session.withMeshDrawing(meshId, { isKnown: false, withLines: false }, nothing);
+      while (session.withMoreOfMesh({ room: nothing, part: nothing }));
     });
     session.groups();
     session.images();

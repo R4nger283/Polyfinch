@@ -619,7 +619,7 @@ impl Document {
 
     /// In the object's own space; the viewer applies the transform.
     pub fn render_buffers(&self, id: MeshId) -> Result<RenderBuffers, CoreError> {
-        Ok(RenderBuffers::from_mesh(self.evaluated_mesh(id)?.mesh)?)
+        Ok(RenderBuffers::from_mesh(self.evaluated_mesh(id)?.mesh))
     }
 
     /// Oldest first.

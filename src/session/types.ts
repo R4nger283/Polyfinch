@@ -97,17 +97,37 @@ export interface RenderBuffers {
   triangleFaces: Uint32Array;
 }
 
-/** Views like `RenderBuffers`: what to overwrite in them after points have moved. */
+/** How much the buffers for a mesh have to hold. */
+export interface RenderRoom {
+  vertices: number;
+  indices: number;
+  /** Two for each line around a face; none if nobody has asked for lines. */
+  lineEnds: number;
+}
+
+/**
+ * Views like `RenderBuffers`: what to write into the buffers of a mesh. Which vertices it has is
+ * only known to the core: faces share theirs where that looks right.
+ */
 export interface RenderPart {
   /**
-   * Four numbers for each run of faces: its first vertex, how many vertices it has, its first
-   * place among the indices, and how many indices it has.
+   * Six numbers for each run: its first vertex and how many vertices it has, then the same of its
+   * indices and of its line ends.
    */
   runs: Uint32Array;
-  /** Of all runs, one after the other; so are the others. */
+  /** Three numbers for each vertex of all runs, one after the other; so are the others. */
   positions: Float32Array;
   normals: Float32Array;
+  /** Three vertices for each triangle. */
   indices: Uint32Array;
+  /** Two vertices for each line around a face. */
+  lines: Uint32Array;
+}
+
+/** For the buffers of a mesh: first the room, once, and then all that belongs in there. */
+export interface MeshReader {
+  room(room: RenderRoom): void;
+  part(part: RenderPart): void;
 }
 
 /** Views like `RenderBuffers`: the same for `EditBuffers`. */
@@ -214,6 +234,8 @@ export interface CoreSession {
   knifeLine(path: readonly KnifePlace[], sight: Sight): Place[];
   /** How the selected line can slide, at its point nearest to a place; null if it cannot. */
   slideRail(near: readonly [number, number, number]): SlideRail | null;
+  /** Whether the edited object, a closed body, shows its inner side. */
+  isInsideOut(): boolean;
   /** The largest width that `mesh.bevel` can reach, in metres; null if it can round nothing. */
   bevelRoom(): number | null;
   /** Where the selected point nearest to a place can slide to by itself; null if it cannot. */
@@ -272,6 +294,12 @@ export interface CoreSession {
   isCalculating(): boolean;
   /** Called when a calculation begins and when all are done; answers with a way to stop. */
   watchCalculating(listener: () => void): () => void;
+  /**
+   * For when the graphics card has no memory for what is shown: the largest results of effects are
+   * made anew with fewer faces, and the effects for which that is not enough do nothing and say why.
+   * False if that would not help.
+   */
+  showLess(): boolean;
 
   /**
    * The bytes of the user's file; `thumbnail` is a PNG. They are not compressed yet, which is for
@@ -357,14 +385,23 @@ export interface CoreSession {
   withEditBuffers<T>(read: (buffers: EditBuffers) => T): T;
   /**
    * For the 3D view only, because the core remembers what it has read. With `isKnown` it still has
-   * what it got for this mesh the last time: then it gets only a part if nothing but points has
-   * moved since. If a reader throws, the view has to ask for everything the next time.
+   * what it got for this mesh the last time: then it gets only what is different, if nothing but
+   * points has moved since. False if it needs new buffers instead: what belongs in there comes from
+   * `withMoreOfMesh`. If a reader throws, the view has to ask for everything the next time.
    */
   withMeshDrawing(
     meshId: MeshId,
-    isKnown: boolean,
-    read: DrawingReaders<RenderBuffers, RenderPart>,
-  ): void;
+    view: { isKnown: boolean; withLines: boolean },
+    read: (part: RenderPart) => void,
+  ): boolean;
+  /**
+   * The next step for the new buffers, of the mesh as it was then; some have nothing to read yet.
+   * False when there is no more: only after that the view knows the mesh. Each step takes a few
+   * milliseconds at most.
+   */
+  withMoreOfMesh(read: MeshReader): boolean;
+  /** Nobody needs the rest of that mesh any more. */
+  leaveMesh(): void;
   /** The same for what is drawn on the object that is being edited. */
   withEditDrawing(isKnown: boolean, read: DrawingReaders<EditBuffers, EditUpdate>): void;
   withSoftArea<T>(soft: Soft, read: (area: SoftArea) => T): T;

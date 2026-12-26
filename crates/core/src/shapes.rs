@@ -543,7 +543,7 @@ mod tests {
 
     /// Positive only when the faces look outwards.
     fn volume(mesh: &MeshData) -> f32 {
-        let buffers = RenderBuffers::from_mesh(mesh).unwrap();
+        let buffers = RenderBuffers::from_mesh(mesh);
         let point = |index: u32| {
             let start = index as usize * 3;
             glam::Vec3::from_slice(&buffers.positions[start..start + 3])
@@ -805,7 +805,7 @@ mod tests {
             max: [1.5, 1.5, 0.0],
         };
         assert_eq!(grid.bounds(), Some(expected));
-        let normals = RenderBuffers::from_mesh(&grid).unwrap().normals;
+        let normals = RenderBuffers::from_mesh(&grid).normals;
         assert!(normals.chunks(3).all(|normal| normal == [0.0, 0.0, 1.0]));
     }
 

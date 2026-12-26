@@ -19,6 +19,7 @@ import {
   type Recovery,
   type RenderBuffers,
   type RenderPart,
+  type RenderRoom,
   type SceneCounts,
   type SessionEvent,
   type SoftArea,
@@ -86,6 +87,7 @@ export async function createSession(log?: (message: string) => void): Promise<Co
     jobs,
     isCalculating: () => effects.isCalculating(),
     watchCalculating: (listener) => effects.watch(listener),
+    showLess: () => announce(callCore(() => core.showLess())) !== null,
     get revision() {
       return revision;
     },
@@ -124,6 +126,7 @@ export async function createSession(log?: (message: string) => void): Promise<Co
     knifeLine: (path, sight) =>
       ask(() => core.knifeLine(JSON.stringify(path), JSON.stringify(sight))),
     slideRail: (near) => ask(() => core.slideRail(JSON.stringify(near))),
+    isInsideOut: () => callCore(() => core.isInsideOut()),
     bevelRoom: () => ask(() => core.bevelRoom()),
     pointRails: (near) => ask(() => core.pointRails(JSON.stringify(near))),
     snapQuery: (ray, to, reach, sight, rest) =>
@@ -231,10 +234,26 @@ export async function createSession(log?: (message: string) => void): Promise<Co
       const places = ask<EditPlaces>(() => core.prepareEdit());
       return read(viewEditBuffers(places, memory));
     },
-    withMeshDrawing(meshId, isKnown, read) {
-      const places = ask<RenderPartPlaces | null>(() => core.prepareMeshDrawing(meshId, isKnown));
-      if (places) read.part(viewRenderPart(places, memory));
-      else read.whole(viewRenderBuffers(core, memory));
+    withMeshDrawing(meshId, { isKnown, withLines }, read) {
+      const places = ask<RenderPartPlaces | null>(() =>
+        core.prepareMeshDrawing(meshId, isKnown, withLines),
+      );
+      if (places) read(viewRenderPart(places, memory));
+      return places !== null;
+    },
+    withMoreOfMesh(read) {
+      const more = ask<MoreOfMesh | null>(() => core.prepareMoreOfMesh());
+      if (more === null) return false;
+      if (more !== 'later') {
+        if ('room' in more) read.room(more.room);
+        else read.part(viewRenderPart(more.part, memory));
+      }
+      return true;
+    },
+    leaveMesh() {
+      callCore(() => {
+        core.leaveMesh();
+      });
     },
     withEditDrawing(isKnown, read) {
       const drawing = ask<EditDrawing>(() => core.prepareEditDrawing(isKnown));
@@ -267,6 +286,7 @@ export async function createSession(log?: (message: string) => void): Promise<Co
 /** Pointer and length of every array. */
 type EditPlaces = Record<keyof EditBuffers, [number, number]>;
 type RenderPartPlaces = Record<keyof RenderPart, [number, number]>;
+type MoreOfMesh = 'later' | { room: RenderRoom } | { part: RenderPartPlaces };
 type EditDrawing = { whole: EditPlaces } | { part: Record<keyof EditUpdate, [number, number]> };
 type SoftPlaces = Record<keyof SoftArea, [number, number]>;
 type DirectionPlaces = Record<keyof FaceDirections, [number, number]>;
@@ -304,6 +324,7 @@ function viewRenderPart(places: RenderPartPlaces, { buffer }: WebAssembly.Memory
     positions: new Float32Array(buffer, ...places.positions),
     normals: new Float32Array(buffer, ...places.normals),
     indices: new Uint32Array(buffer, ...places.indices),
+    lines: new Uint32Array(buffer, ...places.lines),
   };
 }
 

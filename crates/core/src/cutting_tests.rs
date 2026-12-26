@@ -662,15 +662,15 @@ fn an_exact_size_counts_with_what_is_cut_off() {
 fn answer_all(session: &mut Session, calculator: &mut Calculator) -> usize {
     let mut count = 0;
     while let Some(question) = session.next_errand().unwrap() {
-        let answer = match calculator.answer(&question).unwrap() {
+        let answer = match calculator.answer(&question.to_vec()[..]).unwrap() {
             Some(answer) => answer,
             None => {
                 session.abandon_errand();
                 let question = session.next_errand().unwrap().unwrap();
-                calculator.answer(&question).unwrap().unwrap()
+                calculator.answer(&question.to_vec()[..]).unwrap().unwrap()
             }
         };
-        session.finish_errand(&answer).unwrap();
+        session.finish_errand(&answer.to_vec()[..]).unwrap();
         count += 1;
         assert!(count < 100, "it never ends");
     }
@@ -752,8 +752,8 @@ fn what_comes_while_something_is_tried_out_is_not_lost() {
     let question = session.next_errand().unwrap().unwrap();
     session.preview(shift(&[block], [0.0, 0.0, 9.0])).unwrap();
     let mut calculator = Calculator::default();
-    let answer = calculator.answer(&question).unwrap().unwrap();
-    session.finish_errand(&answer).unwrap();
+    let answer = calculator.answer(&question.to_vec()[..]).unwrap().unwrap();
+    session.finish_errand(&answer.to_vec()[..]).unwrap();
     session.cancel();
     answer_all(&mut session, &mut calculator);
     assert_volume(&session, block, 1.0 - 2.0 * THROUGH);
@@ -778,20 +778,18 @@ fn a_dragged_partner_is_sent_alone() {
     );
     let mut calculator = Calculator::default();
     let first = session.next_errand().unwrap().unwrap();
-    session
-        .finish_errand(&calculator.answer(&first).unwrap().unwrap())
-        .unwrap();
+    let answer = calculator.answer(&first.to_vec()[..]).unwrap().unwrap();
+    session.finish_errand(&answer.to_vec()[..]).unwrap();
     run(&mut session, shift(&[block], [0.1, 0.0, 0.0]));
     let second = session.next_errand().unwrap().unwrap();
     assert!(
-        second.len() * 20 < first.len(),
+        second.length() * 20 < first.length(),
         "{} after {}",
-        second.len(),
-        first.len()
+        second.length(),
+        first.length()
     );
-    session
-        .finish_errand(&calculator.answer(&second).unwrap().unwrap())
-        .unwrap();
+    let answer = calculator.answer(&second.to_vec()[..]).unwrap().unwrap();
+    session.finish_errand(&answer.to_vec()[..]).unwrap();
     assert!(problem(&session, ball).is_none());
     // Another copy has nothing of it.
     run(&mut session, shift(&[block], [0.1, 0.0, 0.0]));

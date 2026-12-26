@@ -18,9 +18,11 @@ class PlayedWorker implements WorkerLike {
   onmessage: WorkerLike['onmessage'] = null;
   onerror: WorkerLike['onerror'] = null;
   jobs: Job[] = [];
+  handedOver: Transferable[] = [];
   isRunning = true;
-  postMessage(job: Job) {
+  postMessage(job: Job, handedOver: Transferable[]) {
     this.jobs.push(job);
+    this.handedOver.push(...handedOver);
   }
   terminate() {
     this.isRunning = false;
@@ -55,6 +57,7 @@ function stage() {
 
 const large = new Uint8Array(600_000);
 const result = new Uint8Array([1, 2]);
+const memory = 10_000_000;
 /** Lets everything that waits for a promise go on. */
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -83,7 +86,7 @@ describe('jobs', () => {
     await settled();
     expect(worker().jobs).toMatchObject([{ name: 'readFile', options: '{"format":"stl"}' }]);
     worker().say({ kind: 'progress', part: 0.5 });
-    worker().say({ kind: 'done', result });
+    worker().say({ kind: 'done', result, memory });
     expect(await first).toBe(result);
     expect(onProgress.mock.calls).toEqual([[null], [0.5]]);
 
@@ -91,7 +94,7 @@ describe('jobs', () => {
     const second = jobs.loosen(large);
     await settled();
     const report = { code: 'file.unreadable', messageKey: 'error.file.unreadable', params: {} };
-    worker().say({ kind: 'refused', report });
+    worker().say({ kind: 'refused', report, memory });
     await expect(second).rejects.toMatchObject(report);
     expect([workers.length, worker().isRunning]).toEqual([1, true]);
   });
@@ -106,6 +109,12 @@ describe('jobs', () => {
     expect(workers).toHaveLength(1);
   });
 
+  it('reads drawings beside the window however small they are', () => {
+    const { jobs, workers } = stage();
+    void jobs.readFile(new Uint8Array(10), { format: 'svg' });
+    expect(workers).toHaveLength(1);
+  });
+
   it('runs two at the same time, and their answers do not get mixed up', async () => {
     const { jobs, worker, workers } = stage();
     const answers = [jobs.tighten(large), jobs.loosen(large)];
@@ -113,8 +122,8 @@ describe('jobs', () => {
     worker(1).say({ kind: 'ready' });
     await settled();
     const other = new Uint8Array([3]);
-    worker(1).say({ kind: 'done', result: other });
-    worker(0).say({ kind: 'done', result });
+    worker(1).say({ kind: 'done', result: other, memory });
+    worker(0).say({ kind: 'done', result, memory });
     expect(await Promise.all(answers)).toEqual([result, other]);
     // One stays for the next job.
     expect(workers.map(({ isRunning }) => isRunning)).toEqual([false, true]);
@@ -143,7 +152,7 @@ describe('jobs', () => {
     worker(1).say({ kind: 'ready' });
     await settled();
     late.abort();
-    worker(1).say({ kind: 'done', result });
+    worker(1).say({ kind: 'done', result, memory });
     expect(await third).toBe(result);
     expect(workers).toHaveLength(2);
   });
@@ -185,11 +194,44 @@ describe('jobs', () => {
     worker().say({ kind: 'ready' });
     await settled();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    worker().say({ kind: 'done', result });
+    worker().say({ kind: 'done', result, memory });
     await job;
     vi.advanceTimersByTime(19_000);
     expect(worker().isRunning).toBe(true);
     vi.advanceTimersByTime(2_000);
     expect(worker().isRunning).toBe(false);
+  });
+
+  it('keeps no question of the core, but every file', async () => {
+    const { jobs, worker } = stage();
+    const [question, file] = [new Uint8Array(10), new Uint8Array(large)];
+    const first = jobs.calculate(question);
+    worker().say({ kind: 'ready' });
+    await settled();
+    worker().say({ kind: 'done', result, memory });
+    await first;
+    const second = jobs.tighten(file);
+    await settled();
+    worker().say({ kind: 'done', result, memory });
+    await second;
+    expect(worker().handedOver).toEqual([question.buffer]);
+  });
+
+  it('gives a lot of memory back at once, because the window needs it next', async () => {
+    const { jobs, worker, workers } = stage();
+    const much = 500_000_000;
+    const report = { code: 'file.tooLarge', messageKey: 'error.file.tooLarge', params: {} };
+    const first = jobs.calculate(large);
+    worker().say({ kind: 'ready' });
+    await settled();
+    worker().say({ kind: 'done', result, memory: much });
+    expect([await first, worker().isRunning]).toEqual([result, false]);
+
+    const second = jobs.readFile(large, { format: 'stl' });
+    worker(1).say({ kind: 'ready' });
+    await settled();
+    worker(1).say({ kind: 'refused', report, memory: much });
+    await expect(second).rejects.toMatchObject(report);
+    expect(workers.map(({ isRunning }) => isRunning)).toEqual([false, false]);
   });
 });

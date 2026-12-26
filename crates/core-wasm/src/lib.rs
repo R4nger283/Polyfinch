@@ -7,9 +7,9 @@
 use polyfinch_core::io::{self, ExportOptions, ImportWarning, Imported};
 use polyfinch_core::{
     Change, Clip, Command, CoreError, Counter, Document, Drawing, Drawn, EditBuffers, EditUpdate,
-    FaceDirections, HistoryInfo, Image, ImageId, KnifePlace, Listed, MeshId, NewImage, ObjectId,
-    Packing, PrintCheck, PrintOptions, RenderBuffers, RenderPart, SoftArea, fits_plate, repack,
-    thumbnail,
+    FaceDirections, HistoryInfo, Image, ImageId, KnifePlace, Listed, MeshId, More, NewImage,
+    ObjectId, Packing, Parcel, PrintCheck, PrintOptions, RenderBuffers, RenderPart, Room, SoftArea,
+    Source, fits_plate, repack, thumbnail,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -25,6 +25,52 @@ extern "C" {
     pub type OnProgress;
     #[wasm_bindgen(method, js_name = call)]
     fn tell(this: &OnProgress, this_argument: &JsValue, part: f32);
+
+    /// Bytes that stay outside of the memory of this module, which only ever grows: as a `Vec`
+    /// or a slice all of them would be in here once more on their way.
+    #[wasm_bindgen(js_name = Uint8Array, typescript_type = "Uint8Array")]
+    pub type Bytes;
+    #[wasm_bindgen(constructor, js_class = "Uint8Array", catch)]
+    fn of_length(length: usize) -> Result<Bytes, JsValue>;
+    #[wasm_bindgen(method, getter)]
+    fn length(this: &Bytes) -> usize;
+    #[wasm_bindgen(method)]
+    fn set(this: &Bytes, piece: &[u8], at: usize);
+    #[wasm_bindgen(method)]
+    fn subarray(this: &Bytes, from: usize, to: usize) -> Vec<u8>;
+}
+
+struct Unread<'a> {
+    bytes: &'a Bytes,
+    at: usize,
+}
+
+impl Unread<'_> {
+    fn of(bytes: &Bytes) -> Unread<'_> {
+        Unread { bytes, at: 0 }
+    }
+}
+
+impl Source for Unread<'_> {
+    fn left(&self) -> usize {
+        self.bytes.length() - self.at
+    }
+
+    fn read(&mut self, into: &mut [u8]) {
+        let end = self.at + into.len();
+        into.copy_from_slice(&self.bytes.subarray(self.at, end));
+        self.at = end;
+    }
+}
+
+fn to_bytes(parcel: &Parcel) -> Result<Bytes, JsValue> {
+    let bytes = Bytes::of_length(parcel.length())?;
+    let mut at = 0;
+    parcel.write(&mut |piece| {
+        bytes.set(piece, at);
+        at += piece.len();
+    });
+    Ok(bytes)
 }
 
 fn throw(error: CoreError) -> JsValue {
@@ -82,8 +128,16 @@ impl Calculator {
 
     /// For `Session.finishErrand`. `undefined` when the question builds on an earlier one that
     /// somebody else got.
-    pub fn answer(&mut self, question: &[u8]) -> Result<Option<Vec<u8>>, JsValue> {
-        self.calculator.answer(question).map_err(throw)
+    pub fn answer(&mut self, question: &Bytes) -> Result<Option<Bytes>, JsValue> {
+        let answer = self.calculator.answer(Unread::of(question));
+        answer.map_err(throw)?.as_ref().map(to_bytes).transpose()
+    }
+
+    /// How many bytes the window needs for the last answer, from getting it until it is on the
+    /// screen.
+    #[wasm_bindgen(js_name = bytesToShow)]
+    pub fn bytes_to_show(&self) -> f64 {
+        self.calculator.bytes_to_show() as f64
     }
 }
 
@@ -93,16 +147,11 @@ impl Calculator {
 /// Reads a file of another program. `options` is JSON of `ImportOptions`; the answer is for
 /// `Session.addParcel`. `on_progress` hears now and then how much is done, from 0 to 1.
 #[wasm_bindgen(js_name = readFile)]
-pub fn read_file(
-    bytes: &[u8],
-    options: &str,
-    on_progress: &OnProgress,
-) -> Result<Vec<u8>, JsValue> {
+pub fn read_file(bytes: &[u8], options: &str, on_progress: &OnProgress) -> Result<Bytes, JsValue> {
     let tell = |part: f32| on_progress.tell(&JsValue::NULL, part);
     let imported = io::import_with_progress(bytes, &from_json(options)?, &tell);
-    imported
-        .and_then(|imported| imported.to_parcel())
-        .map_err(throw)
+    let parcel = imported.and_then(|imported| imported.to_parcel());
+    to_bytes(&parcel.map_err(throw)?)
 }
 
 /// Writes a file for other programs. `file` is a `.polyfinch` file such as `Session.snapshot`
@@ -231,6 +280,28 @@ struct RenderPartPlaces {
     positions: (usize, usize),
     normals: (usize, usize),
     indices: (usize, usize),
+    lines: (usize, usize),
+}
+
+impl RenderPartPlaces {
+    fn of(part: &RenderPart) -> Self {
+        Self {
+            runs: place(&part.runs),
+            positions: place(&part.positions),
+            normals: place(&part.normals),
+            indices: place(&part.indices),
+            lines: place(&part.lines),
+        }
+    }
+}
+
+/// The same of `More`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+enum MorePlaces {
+    Later,
+    Room(Room),
+    Part(RenderPartPlaces),
 }
 
 /// The same of `EditUpdate`.
@@ -425,6 +496,12 @@ impl Session {
     pub fn slide_rail(&self, near: &str) -> Result<String, JsValue> {
         let near = from_json(near)?;
         to_json(&self.session.document().slide_rail(near).map_err(throw)?)
+    }
+
+    /// Whether the edited object, a closed body, shows its inner side.
+    #[wasm_bindgen(js_name = isInsideOut)]
+    pub fn is_inside_out(&self) -> Result<bool, JsValue> {
+        self.session.document().is_inside_out().map_err(throw)
     }
 
     /// The largest width that `mesh.bevel` can reach, or `null`.
@@ -725,8 +802,9 @@ impl Session {
     /// A question for a `Calculator`, whose answer goes to `finishErrand`. `undefined` when
     /// nothing waits, or while the last one is not answered.
     #[wasm_bindgen(js_name = nextErrand)]
-    pub fn next_errand(&mut self) -> Result<Option<Vec<u8>>, JsValue> {
-        self.session.next_errand().map_err(throw)
+    pub fn next_errand(&mut self) -> Result<Option<Bytes>, JsValue> {
+        let question = self.session.next_errand().map_err(throw)?;
+        question.as_ref().map(to_bytes).transpose()
     }
 
     /// Whether the document has changed so much that nobody needs the answer any more.
@@ -735,10 +813,12 @@ impl Session {
         self.session.is_errand_overtaken()
     }
 
-    /// JSON of `Change`, or `null` when it changes nothing about what is shown.
+    /// JSON of `Change`, or `null` when it changes nothing about what is shown. Throws when there
+    /// is not enough memory for it: then `failErrand` is next.
     #[wasm_bindgen(js_name = finishErrand)]
-    pub fn finish_errand(&mut self, answer: &[u8]) -> Result<String, JsValue> {
-        to_json(&self.session.finish_errand(answer).map_err(throw)?)
+    pub fn finish_errand(&mut self, answer: &Bytes) -> Result<String, JsValue> {
+        let change = self.session.finish_errand(Unread::of(answer));
+        to_json(&change.map_err(throw)?)
     }
 
     /// There will be no answer, and the next question must not build on this one.
@@ -747,10 +827,18 @@ impl Session {
         self.session.abandon_errand();
     }
 
-    /// It cannot be calculated. JSON of `Change`, or `null` like `finishErrand`.
+    /// It cannot be calculated. JSON of `Change`, or `null` like `finishErrand`, also when
+    /// `nextErrand` asks for the same once more, with less room for the result.
     #[wasm_bindgen(js_name = failErrand)]
     pub fn fail_errand(&mut self) -> Result<String, JsValue> {
         to_json(&self.session.fail_errand())
+    }
+
+    /// The graphics card has no memory for what is shown: the largest results of effects are made
+    /// anew, with room for less. JSON of `Change`, or `null` if that would not help.
+    #[wasm_bindgen(js_name = showLess)]
+    pub fn show_less(&mut self) -> Result<String, JsValue> {
+        to_json(&self.session.show_less())
     }
 
     /// Whether the journal leaves something out because it is too large for a line; `saveCopy`
@@ -775,8 +863,8 @@ impl Session {
     /// Adds what `readFile` has found as one step. Answers with
     /// `{ change: Change, warnings: ImportWarning[] }`.
     #[wasm_bindgen(js_name = addParcel)]
-    pub fn add_parcel(&mut self, parcel: &[u8]) -> Result<String, JsValue> {
-        let imported = Imported::from_parcel(parcel).map_err(throw)?;
+    pub fn add_parcel(&mut self, parcel: &Bytes) -> Result<String, JsValue> {
+        let imported = Imported::from_parcel(Unread::of(parcel)).map_err(throw)?;
         let warnings = imported.warnings.clone();
         let command = imported.command_for(self.session.document());
         let change = self.session.execute(command).map_err(throw)?;
@@ -866,28 +954,49 @@ impl Session {
 
     /// For the one window that draws the scene. `is_known`: it still has what it got for this
     /// mesh the last time. If only points have moved since, this answers with JSON of the places
-    /// of `RenderPart`; otherwise with `null`, and everything is there as after `prepareRender`.
+    /// of `RenderPart`. Otherwise with `null`: it needs new buffers, and what belongs in there
+    /// comes from `prepareMoreOfMesh`, also the lines around the faces if they are wanted.
     #[wasm_bindgen(js_name = prepareMeshDrawing)]
-    pub fn prepare_mesh_drawing(&mut self, id: f64, is_known: bool) -> Result<String, JsValue> {
+    pub fn prepare_mesh_drawing(
+        &mut self,
+        id: f64,
+        is_known: bool,
+        with_lines: bool,
+    ) -> Result<String, JsValue> {
         self.buffers = RenderBuffers::default();
         self.render_part = RenderPart::default();
         let document = self.session.document();
-        let part = match self.drawn.mesh(document, mesh_id(id), is_known) {
-            Ok(Drawing::Part(part)) => part,
-            Ok(Drawing::Whole(whole)) => {
-                self.buffers = whole;
-                return to_json(&None::<RenderPartPlaces>);
+        let drawing = self.drawn.mesh(document, mesh_id(id), is_known, with_lines);
+        to_json(&match drawing.map_err(throw)? {
+            Drawing::Whole(()) => None,
+            Drawing::Part(part) => {
+                self.render_part = part;
+                Some(RenderPartPlaces::of(&self.render_part))
             }
-            Err(error) => return Err(throw(error)),
-        };
-        self.render_part = part;
-        let part = &self.render_part;
-        to_json(&RenderPartPlaces {
-            runs: place(&part.runs),
-            positions: place(&part.positions),
-            normals: place(&part.normals),
-            indices: place(&part.indices),
         })
+    }
+
+    /// JSON of the next step for the mesh that needs new buffers, or `null` when there is no more:
+    /// `later` if there is nothing to read yet, once the `Room` as `room`, and then the places of
+    /// each `RenderPart` as `part`. It stays the mesh that it was, even if the document changes.
+    #[wasm_bindgen(js_name = prepareMoreOfMesh)]
+    pub fn prepare_more_of_mesh(&mut self) -> Result<String, JsValue> {
+        self.render_part = RenderPart::default();
+        to_json(&self.drawn.more().map(|more| match more {
+            More::Later => MorePlaces::Later,
+            More::Room(room) => MorePlaces::Room(room),
+            More::Part(part) => {
+                self.render_part = part;
+                MorePlaces::Part(RenderPartPlaces::of(&self.render_part))
+            }
+        }))
+    }
+
+    /// Nobody needs the rest of that mesh any more.
+    #[wasm_bindgen(js_name = leaveMesh)]
+    pub fn leave_mesh(&mut self) {
+        self.render_part = RenderPart::default();
+        self.drawn.give_up();
     }
 
     /// The same for what is drawn on the object that is being edited: JSON of the places either

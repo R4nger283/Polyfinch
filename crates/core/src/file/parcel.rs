@@ -2,64 +2,120 @@
 //! it, as bytes. They share no memory, because one of them works away from the window. Unlike the
 //! text of a command a parcel is made and read in a moment. Never written to a disk: both ends are
 //! always the same version of the program.
+//!
+//! First comes how long the contents are, then the contents as JSON, then the numbers of every
+//! mesh. All of it goes piece by piece ([`Parcel::write`], [`Source`]): a large mesh fills the
+//! memory of the core almost by itself, and another copy of it would be the end of the program on
+//! a small computer.
 
 use std::sync::Arc;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use super::parts::{Block, StoredData, pack, unpack};
-use super::zip::{ZipReader, ZipWriter};
-use super::{FileError, MAX_UNPACKED};
+use super::FileError;
+use super::parts::{Numbers, Source, read_mesh};
 use crate::mesh::MeshData;
 
-const CONTENTS: &str = "parcel.json";
+const CONTENTS: &str = "the parcel";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Contents<T> {
     letter: T,
-    meshes: Vec<StoredData>,
+    meshes: Vec<Announced>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Announced {
+    content: Value,
+    /// In bytes.
+    length: usize,
+}
+
+/// See [`wrap`]. The meshes share their numbers with those that it was made from.
+#[derive(Debug, PartialEq)]
+pub struct Parcel {
+    head: Vec<u8>,
+    meshes: Vec<MeshData>,
+    length: usize,
+}
+
+impl Parcel {
+    /// In bytes.
+    pub fn length(&self) -> usize {
+        self.length
+    }
+
+    /// Gives all of it to `take`, one piece after the other.
+    pub fn write(&self, take: &mut dyn FnMut(&[u8])) {
+        take(&self.head);
+        for mesh in &self.meshes {
+            Numbers::of(mesh).write(take);
+        }
+    }
+
+    pub fn to_vec(&self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(self.length);
+        self.write(&mut |piece| bytes.extend_from_slice(piece));
+        bytes
+    }
 }
 
 pub(crate) fn wrap<'a, T: Serialize>(
     letter: T,
     meshes: impl IntoIterator<Item = &'a MeshData>,
-) -> Result<Vec<u8>, FileError> {
-    let mut parcel = ZipWriter::default();
-    let mut stored = vec![];
-    for (id, mesh) in (0..).zip(meshes) {
-        let (kind, content, bytes) = pack(mesh);
-        let buffer = format!("{id}.bin");
-        parcel.add(&buffer, &bytes, false)?;
-        stored.push(StoredData {
-            id,
-            kind: kind.to_owned(),
-            content,
-            buffer,
-        });
-    }
+) -> Result<Parcel, FileError> {
+    let meshes: Vec<_> = meshes.into_iter().cloned().collect();
+    let announced = meshes.iter().map(|mesh| {
+        let numbers = Numbers::of(mesh);
+        Announced {
+            content: numbers.content(),
+            length: numbers.length(),
+        }
+    });
     let contents = Contents {
         letter,
-        meshes: stored,
+        meshes: announced.collect(),
     };
-    let contents = serde_json::to_vec(&contents)
+    let json = serde_json::to_vec(&contents)
         .map_err(|error| FileError::unreadable(CONTENTS, &error.to_string()))?;
-    parcel.add(CONTENTS, &contents, false)?;
-    parcel.finish()
+    let length = u32::try_from(json.len()).map_err(|_| FileError::TooLarge)?;
+    let head = [&length.to_le_bytes()[..], &json].concat();
+    let of_meshes: usize = contents.meshes.iter().map(|it| it.length).sum();
+    Ok(Parcel {
+        length: head.len() + of_meshes,
+        head,
+        meshes,
+    })
 }
 
 pub(crate) fn unwrap<T: DeserializeOwned>(
-    parcel: &[u8],
+    mut parcel: impl Source,
 ) -> Result<(T, Vec<Arc<MeshData>>), FileError> {
-    let parcel = ZipReader::new(parcel)?;
-    let contents: Contents<T> = serde_json::from_slice(&parcel.read(CONTENTS, MAX_UNPACKED)?)
-        .map_err(|error| FileError::unreadable(CONTENTS, &error.to_string()))?;
-    let meshes = contents.meshes.into_iter().map(|data| {
-        match unpack(&data, &parcel.read(&data.buffer, MAX_UNPACKED)?)? {
-            Block::Mesh(mesh) => Ok(mesh),
-            Block::Image(_) => Err(FileError::UnknownContent(data.kind)),
-        }
+    let damaged = |reason: &str| FileError::unreadable(CONTENTS, reason);
+    let mut length = [0; 4];
+    if parcel.left() < length.len() {
+        return Err(damaged("too short"));
+    }
+    parcel.read(&mut length);
+    let length = u32::from_le_bytes(length) as usize;
+    if parcel.left() < length {
+        return Err(damaged("too short"));
+    }
+    let mut json = vec![0; length];
+    parcel.read(&mut json);
+    let contents: Contents<T> =
+        serde_json::from_slice(&json).map_err(|error| damaged(&error.to_string()))?;
+    let meshes = (0..).zip(contents.meshes).map(|(id, mesh)| {
+        let mesh = read_mesh(id, &mesh.content, mesh.length, &mut parcel)?;
+        Ok(Arc::new(mesh))
     });
-    Ok((contents.letter, meshes.collect::<Result<_, _>>()?))
+    let meshes = meshes.collect::<Result<_, FileError>>()?;
+    match parcel.left() {
+        0 => Ok((contents.letter, meshes)),
+        _ => Err(damaged("something is left over")),
+    }
 }

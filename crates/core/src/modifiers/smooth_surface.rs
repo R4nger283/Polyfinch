@@ -22,31 +22,27 @@ pub(super) fn smooth_surface(old: &MeshData, level: u32) -> Result<MeshData, Cor
     Ok(mesh.with_smooth(smooth)?)
 }
 
+/// The new points are rounded one by one and what is not needed any more goes at once: at the
+/// highest level this decides whether the memory of a small computer is enough.
 fn once(old: &MeshData) -> Result<MeshData, CoreError> {
     let topology = Topology::of(old);
-    let places: Vec<_> = old
-        .points()
-        .iter()
-        .map(|it| DVec3::from(it.map(f64::from)))
-        .collect();
-    let middles: Vec<_> = old.faces().map(|face| average(face, &places)).collect();
+    let middles: Vec<_> = old.faces().map(|face| middle_of(old, face)).collect();
 
     // The surface does not go on smoothly across these. An edge without faces is no part of it.
     let is_end = is_end(&topology);
     // The new points: first the old ones, then one in every face, then one on every edge of a face.
     let mut points = Vec::with_capacity(old.point_count() + old.face_count() + is_end.len());
-    points.extend(
-        (0..old.point_count() as u32)
-            .map(|point| moved(&topology, &places, &middles, &is_end, point)),
-    );
-    points.extend_from_slice(&middles);
+    let rounded = |place: DVec3| <[f32; 3]>::from(place.as_vec3());
+    let moved = |point| rounded(moved(&topology, &middles, &is_end, point));
+    points.extend((0..old.point_count() as u32).map(moved));
+    points.extend(middles.iter().copied().map(rounded));
     let mut on_edge = vec![0; topology.edge_count()];
     for edge in 0..topology.edge_count() as u32 {
         let sides = topology.sides(edge);
         if sides.is_empty() {
             continue;
         }
-        let [a, b] = topology.ends(edge).map(|end| places[end as usize]);
+        let [a, b] = topology.ends(edge).map(|end| place_of(old, end));
         let middle = (a + b) / 2.0;
         let place = match (is_end[edge as usize], sides) {
             (false, &[one, other]) => {
@@ -56,8 +52,9 @@ fn once(old: &MeshData) -> Result<MeshData, CoreError> {
             _ => middle,
         };
         on_edge[edge as usize] = points.len() as u32;
-        points.push(place);
+        points.push(rounded(place));
     }
+    drop((middles, is_end));
 
     let count = old.corner_count();
     let mut corners = Vec::with_capacity(count * 4);
@@ -81,16 +78,20 @@ fn once(old: &MeshData) -> Result<MeshData, CoreError> {
         }
     }
     looks.sort_unstable();
-    let points = points.into_iter().map(|it| it.as_vec3().into()).collect();
+    drop((topology, on_edge));
     let mesh = MeshData::new(points, starts, corners)?;
     Ok(mesh
         .with_loose_edges(old.loose_edges().to_vec())?
         .with_edge_looks(looks)?)
 }
 
-fn average(points: &[u32], places: &[DVec3]) -> DVec3 {
-    let sum: DVec3 = points.iter().map(|&it| places[it as usize]).sum();
-    sum / points.len() as f64
+fn place_of(mesh: &MeshData, point: u32) -> DVec3 {
+    mesh.points()[point as usize].map(f64::from).into()
+}
+
+fn middle_of(mesh: &MeshData, face: &[u32]) -> DVec3 {
+    let sum: DVec3 = face.iter().map(|&point| place_of(mesh, point)).sum();
+    sum / face.len() as f64
 }
 
 /// For every edge whether the surface ends or breaks there: at an opening, where more than two
@@ -107,21 +108,15 @@ fn is_end(topology: &Topology) -> Vec<bool> {
 }
 
 /// Where an old point goes.
-fn moved(
-    topology: &Topology,
-    places: &[DVec3],
-    middles: &[DVec3],
-    is_end: &[bool],
-    point: u32,
-) -> DVec3 {
-    let place = places[point as usize];
+fn moved(topology: &Topology, middles: &[DVec3], is_end: &[bool], point: u32) -> DVec3 {
+    let place = place_of(topology.mesh, point);
     let faces = topology.corners_at(point);
     if faces.is_empty() {
         return place;
     }
     let other_end = |edge: u32| {
         let [a, b] = topology.ends(edge);
-        places[if a == point { b } else { a } as usize]
+        place_of(topology.mesh, if a == point { b } else { a })
     };
     let edges = topology.edges_at(point).iter().copied();
     let edges = edges.filter(|&edge| !topology.sides(edge).is_empty());

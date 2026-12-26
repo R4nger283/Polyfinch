@@ -168,7 +168,7 @@ fn an_angle_decides_for_the_whole_object() {
     let mesh = shape(&session);
     assert_eq!(by_height(&mesh, Look::Sharp), [0; 3]);
     assert_eq!(by_height(&mesh, Look::Soft), [12, 0, 12]);
-    let normals = crate::RenderBuffers::from_mesh(&mesh).unwrap().normals;
+    let normals = crate::RenderBuffers::from_mesh(&mesh).normals;
     let leans = |normal: &[f32]| normal[2].abs() > 0.1 && normal[2].abs() < 0.99;
     assert!(normals.chunks(3).all(leans), "round everywhere");
     for wrong in [-0.1, 181.0, f32::NAN] {

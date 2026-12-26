@@ -1,4 +1,5 @@
 import { carryOut, type Answer, type Job } from './job';
+import { isTooMuchToKeep } from './memory';
 import { parsePrintCheck, type PrintCheck } from './printCheck';
 import { callCore, toCoreError } from './problems';
 import { CoreError, type ExportOptions, type ImportOptions, type PrintOptions } from './types';
@@ -60,7 +61,9 @@ const MANY_TRIANGLES = 20_000;
 /** The memory of a worker never shrinks, so one that is not needed goes. */
 const IDLE_MS = 20_000;
 
-export type WorkerLike = Pick<Worker, 'postMessage' | 'terminate' | 'onmessage' | 'onerror'>;
+export interface WorkerLike extends Pick<Worker, 'terminate' | 'onmessage' | 'onerror'> {
+  postMessage(job: Job, handedOver: Transferable[]): void;
+}
 
 const startWorker = (): WorkerLike =>
   new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
@@ -101,8 +104,8 @@ export function createJobs(
     }
   }
 
-  function putBack(worker: WorkerLike) {
-    if (idle) {
+  function putBack(worker: WorkerLike, memory = 0) {
+    if (idle || isTooMuchToKeep(memory)) {
       worker.terminate();
       return;
     }
@@ -159,7 +162,7 @@ export function createJobs(
             break;
           case 'done':
           case 'refused':
-            putBack(worker);
+            putBack(worker, answer.memory);
             end(() => {
               if (answer.kind === 'done') resolve(answer.result);
               else reject(toCoreError(answer.report, 'job.crashed'));
@@ -169,8 +172,9 @@ export function createJobs(
             break;
         }
       });
-      // Copied, not handed over: the window still needs most of these bytes afterwards.
-      worker.postMessage(job);
+      // Copied, not handed over: the window still needs most of these bytes afterwards. A
+      // question to the core it does not, and with the geometry it may be a large one.
+      worker.postMessage(job, job.name === 'calculate' ? [job.file.buffer] : []);
     });
   }
 
@@ -181,7 +185,12 @@ export function createJobs(
     loosen: (file, control) =>
       run({ name: 'loosen', file, options: '' }, isLargeFile(file), control),
     readFile: (file, options, control) =>
-      run({ name: 'readFile', file, options: JSON.stringify(options) }, isLargeFile(file), control),
+      run(
+        { name: 'readFile', file, options: JSON.stringify(options) },
+        // A drawing is small however much there is to do: its lines still have to become a body.
+        isLargeFile(file) || options.format === 'svg',
+        control,
+      ),
     convertFile: (file, options, triangles, control) =>
       run(
         { name: 'convertFile', file, options: JSON.stringify(options) },

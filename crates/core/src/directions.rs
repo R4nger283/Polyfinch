@@ -146,7 +146,7 @@ mod tests {
         };
         let mesh = shape.mesh().unwrap();
         let areas = FaceDirections::of(&mesh).areas;
-        let drawn = RenderBuffers::from_mesh(&mesh).unwrap();
+        let drawn = RenderBuffers::from_mesh(&mesh);
         assert_eq!(areas.len(), 3 * mesh.face_count());
         for (corner, face) in (0..).step_by(4).zip(areas.chunks(3)) {
             let normal = Vec3::from_slice(&drawn.normals[3 * corner..]);

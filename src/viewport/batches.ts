@@ -26,7 +26,7 @@ export interface Batches {
   /** Call before each drawing. What `eye` cannot see is left out, as Three.js does it. */
   follow(eye: Camera): void;
   /** Those that show another geometry are gone. */
-  keepOnly(geometries: ReadonlySet<BufferGeometry>): void;
+  keepOnly(geometries: ReadonlySet<BufferGeometry | null>): void;
 }
 
 /** Objects that look the same but for their place. */

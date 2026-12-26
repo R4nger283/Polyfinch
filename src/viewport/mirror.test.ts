@@ -1,13 +1,7 @@
-import {
-  InstancedMesh,
-  Mesh,
-  MeshBasicMaterial,
-  PerspectiveCamera,
-  type BufferAttribute,
-} from 'three';
-import { describe, expect, it, vi } from 'vitest';
+import { InstancedMesh, Mesh, MeshBasicMaterial, PerspectiveCamera } from 'three';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { CoreSession, ObjectInfo } from '../session';
+import type { CoreSession, MeshReader, ObjectInfo, RenderPart, RenderRoom } from '../session';
 import { asEdited, boundsOf, createSceneMirror } from './mirror';
 import {
   CAGE_LAYER,
@@ -17,65 +11,97 @@ import {
   SELECTED_LAYER,
   SURFACE_LAYER,
 } from './layers';
-import { objectInfo as object } from './testing';
+import { graphicsMemory, objectInfo as object } from './testing';
 
 /**
- * One triangle per mesh; the views are wiped after reading, like detached WASM memory. For the
- * meshes in `parts` only the second corner is new, if the view knows the rest.
+ * One triangle per mesh, or several that come one by one. How high they are says how often the
+ * mesh has changed. The views are wiped after reading, like detached WASM memory. For the meshes
+ * in `parts` only the second corner is new, if the view knows the rest.
  */
 function fakeSession(objects: ObjectInfo[]) {
   const reads: number[] = [];
   const parts = new Set<number>();
-  const wipe = (buffers: object) => {
-    Object.values(buffers).forEach((view: Float32Array | Uint32Array) => view.fill(9));
+  const heights = new Map<number, number>();
+  const counts = new Map<number, number>();
+  let room: RenderRoom | null = null;
+  let rest: RenderPart[] = [];
+  const show = (part: RenderPart, read: (part: RenderPart) => void) => {
+    read(part);
+    Object.values(part).forEach((view: Float32Array | Uint32Array) => view.fill(9));
   };
-  const whole = () => ({
-    positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
-    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
-    indices: new Uint32Array([0, 1, 2]),
-    triangleFaces: new Uint32Array([0]),
-  });
-  const session: Pick<CoreSession, 'objects' | 'withRenderBuffers' | 'withMeshDrawing'> = {
-    objects: () => objects,
-    withRenderBuffers(_, read) {
-      const buffers = whole();
-      const result = read(buffers);
-      wipe(buffers);
-      return result;
-    },
-    withMeshDrawing(meshId, isKnown, read) {
+  const triangle = (number: number, height: number, withLines: boolean): RenderPart => {
+    const [a, b, c] = [3 * number, 3 * number + 1, 3 * number + 2];
+    return {
+      runs: new Uint32Array([a, 3, a, 3, ...(withLines ? [2 * a, 6] : [0, 0])]),
+      positions: new Float32Array([0, 0, height, 1, 0, height, 0, 1, height]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      indices: new Uint32Array([a, b, c]),
+      lines: new Uint32Array(withLines ? [a, b, b, c, c, a] : []),
+    };
+  };
+  /** The same list until something changes, and never written into. */
+  let listed: ObjectInfo[] = [];
+  const list = () => {
+    const isSame = listed.length === objects.length && listed.every((it, at) => it === objects[at]);
+    if (!isSame) listed = [...objects];
+    return listed;
+  };
+  const session = {
+    objects: list,
+    withMeshDrawing(meshId, { isKnown, withLines }, read) {
       reads.push(meshId);
-      if (!isKnown || !parts.has(meshId)) {
-        const buffers = whole();
-        read.whole(buffers);
-        wipe(buffers);
-        return;
+      if (isKnown && parts.has(meshId)) {
+        const part = {
+          runs: new Uint32Array([1, 1, 0, 3, 0, 0]),
+          positions: new Float32Array([5, 6, 7]),
+          normals: new Float32Array([1, 0, 0]),
+          indices: new Uint32Array([1, 2, 0]),
+          lines: new Uint32Array(),
+        };
+        show(part, read);
+        return true;
       }
-      const part = {
-        runs: new Uint32Array([1, 1, 0, 3]),
-        positions: new Float32Array([5, 6, 7]),
-        normals: new Float32Array([1, 0, 0]),
-        indices: new Uint32Array([1, 2, 0]),
-      };
-      read.part(part);
-      wipe(part);
+      const count = counts.get(meshId) ?? 1;
+      room = { vertices: 3 * count, indices: 3 * count, lineEnds: withLines ? 6 * count : 0 };
+      const height = heights.get(meshId) ?? 0;
+      rest = Array.from({ length: count }, (_, number) => triangle(number, height, withLines));
+      return false;
     },
-  };
-  return { session: session as CoreSession, reads, parts };
+    withMoreOfMesh(read: MeshReader) {
+      if (room) {
+        read.room(room);
+        room = null;
+        return true;
+      }
+      const part = rest.shift();
+      if (part) {
+        show(part, (it) => {
+          read.part(it);
+        });
+      }
+      return part !== undefined;
+    },
+    leaveMesh() {
+      [room, rest] = [null, []];
+    },
+  } satisfies Partial<CoreSession>;
+  return { session: session as unknown as CoreSession, reads, parts, heights, counts };
 }
 
 function setUp(objects: ObjectInfo[]) {
-  const { session, reads, parts } = fakeSession(objects);
+  const fake = fakeSession(objects);
   const material = () => new MeshBasicMaterial();
   const tool = material();
-  const mirror = createSceneMirror({
+  const card = graphicsMemory();
+  const materials = {
     ...{ surface: material(), edges: material() },
     ...{ batchSurface: material(), batchEdges: material() },
     ...{ result: material(), resultEdges: material(), cage: material(), tool },
-  });
-  mirror.sync(session, new Set());
+  };
+  const mirror = createSceneMirror(materials, card.gl);
+  mirror.sync(fake.session, new Set());
   const meshes = () => mirror.group.children.filter((it): it is Mesh => it instanceof Mesh);
-  return { objects, session, reads, parts, mirror, meshes, tool };
+  return { ...fake, objects, card, mirror, meshes, tool };
 }
 
 /** Its source, 50, reaches farther than what is left of it. */
@@ -91,65 +117,64 @@ const withEffect = object(1, {
 });
 
 describe('createSceneMirror', () => {
-  it('copies the buffers, because the originals do not survive the read', () => {
-    const [mesh] = setUp([object(1)]).meshes();
-    expect([...(mesh?.geometry.getAttribute('position').array ?? [])]).toEqual([
-      0, 0, 0, 1, 0, 0, 0, 1, 0,
-    ]);
-    expect([...(mesh?.geometry.getIndex()?.array ?? [])]).toEqual([0, 1, 2]);
+  it('sends the buffers at once, because the originals do not survive the read', () => {
+    const { meshes, card } = setUp([object(1)]);
+    expect(card.readAll(meshes()[0]!.geometry)).toEqual({
+      position: [0, 0, 0, 1, 0, 0, 0, 1, 0],
+      normal: [0, 0, 1, 0, 0, 1, 0, 0, 1],
+      index: [0, 1, 2],
+    });
   });
 
-  it('drops the copy once it is on the graphics card but keeps the count', () => {
-    const [mesh] = setUp([object(1)]).meshes();
-    const position = mesh?.geometry.getAttribute('position') as BufferAttribute;
-    position.onUploadCallback();
-    expect(position.array).toHaveLength(0);
-    expect(position.count).toBe(3);
+  it('draws the lines around the faces between the same points', () => {
+    const { session, mirror, meshes, reads, card } = setUp([object(1)]);
+    mirror.sync(session, new Set(), { withEdges: true });
+    const [mesh] = meshes();
+    const lines = mesh?.children[0] as Mesh;
+    expect(lines.geometry.getAttribute('position')).toBe(mesh?.geometry.getAttribute('position'));
+    expect(card.read(lines.geometry.getIndex())).toEqual([0, 1, 1, 2, 2, 0]);
+    // What has once been there stays, also while nobody looks at it.
+    mirror.sync(session, new Set());
+    mirror.sync(session, new Set(), { withEdges: true });
+    expect(reads).toEqual([101, 101]);
+    expect(card.buffers.size).toBe(4);
   });
 
   it('reads only changed meshes again and disposes what they replace', () => {
-    const { session, reads, mirror, meshes } = setUp([object(1), object(2)]);
+    const { session, reads, mirror, meshes, card } = setUp([object(1), object(2)]);
     const [first, second] = meshes();
+    const [kept, replaced] = [first?.geometry, second?.geometry];
     const disposed = vi.fn();
-    second?.geometry.addEventListener('dispose', disposed);
+    replaced?.addEventListener('dispose', disposed);
     reads.length = 0;
 
     mirror.sync(session, new Set([102]));
     expect(reads).toEqual([102]);
     expect(disposed).toHaveBeenCalledOnce();
-    expect(meshes()).toHaveLength(2);
-    expect(meshes()).toContain(first);
+    expect(meshes()).toEqual([first, second]);
+    expect(first?.geometry).toBe(kept);
+    expect(second?.geometry).not.toBe(replaced);
+    // Also those with which Three.js has never drawn.
+    expect(card.buffers.size).toBe(6);
   });
 
   it('overwrites only what is new when points have moved', () => {
-    const { session, parts, mirror, meshes } = setUp([object(1)]);
-    const [mesh] = meshes();
-    const geometry = mesh?.geometry;
-    const position = geometry?.getAttribute('position') as BufferAttribute;
-    const index = geometry?.getIndex() as BufferAttribute;
-    // The graphics card has it all.
-    for (const attribute of [position, index]) attribute.onUploadCallback();
-    const { version } = position;
-
+    const { session, parts, mirror, meshes, card } = setUp([object(1)]);
+    const geometry = meshes()[0]!.geometry;
+    card.sent = 0;
     parts.add(101);
     mirror.sync(session, new Set([101]), { edited: 1 });
     expect(meshes()[0]?.geometry).toBe(geometry);
-    expect(position.updateRanges).toEqual([{ start: 3, count: 3 }]);
-    expect([...position.array.slice(3, 6)]).toEqual([5, 6, 7]);
-    expect(position.array).toHaveLength(9);
-    expect(position.version).toBeGreaterThan(version);
-    expect([...index.array]).toEqual([1, 2, 0]);
-
-    // Once it is sent and nothing is moving any more, nothing of it stays in memory.
-    for (const attribute of [position, index]) attribute.clearUpdateRanges();
-    (geometry?.getAttribute('normal') as BufferAttribute).clearUpdateRanges();
-    mirror.sync(session, new Set());
-    expect(position.array).toHaveLength(0);
-    expect(position.count).toBe(3);
+    expect(card.readAll(geometry)).toEqual({
+      position: [0, 0, 0, 5, 6, 7, 0, 1, 0],
+      normal: [0, 0, 1, 1, 0, 0, 0, 0, 1],
+      index: [1, 2, 0],
+    });
+    expect(card.sent).toBe(9);
   });
 
   it('draws nothing half-made when reading fails, and then reads everything', () => {
-    const { session, parts, mirror, meshes } = setUp([object(1), object(2)]);
+    const { session, parts, mirror, meshes, card } = setUp([object(1), object(2)]);
     const working = session.withMeshDrawing.bind(session);
     const known: boolean[] = [];
     parts.add(102);
@@ -161,12 +186,26 @@ describe('createSceneMirror', () => {
     }).toThrow('out of memory');
     expect(meshes()).toHaveLength(1);
 
-    session.withMeshDrawing = (meshId, isKnown, read) => {
-      known.push(isKnown);
-      working(meshId, isKnown, read);
+    session.withMeshDrawing = (meshId, view, read) => {
+      known.push(view.isKnown);
+      return working(meshId, view, read);
     };
     mirror.sync(session, new Set());
     expect(known).toEqual([false]);
+    expect(meshes()).toHaveLength(2);
+
+    // The same in the middle of it.
+    const more = session.withMoreOfMesh.bind(session);
+    parts.clear();
+    session.withMoreOfMesh = () => {
+      throw new Error('out of memory');
+    };
+    expect(() => {
+      mirror.sync(session, new Set([102]));
+    }).toThrow('out of memory');
+    expect([meshes().length, card.buffers.size]).toEqual([1, 3]);
+    session.withMoreOfMesh = more;
+    mirror.sync(session, new Set());
     expect(meshes()).toHaveLength(2);
   });
 
@@ -404,6 +443,116 @@ describe('createSceneMirror', () => {
     expect(meshes()).toHaveLength(0);
     mirror.sync(session, new Set());
     expect(meshes()).toHaveLength(2);
+  });
+});
+
+describe('a shape that is too large for one turn', () => {
+  let now = 0;
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** Object 1 is large, and only half of its parts can be brought at a time. */
+  function setUpLarge(objects: ObjectInfo[]) {
+    // Every look at the clock takes a millisecond.
+    vi.spyOn(performance, 'now').mockImplementation(() => (now += 1));
+    const all = setUp(objects);
+    const { session, mirror, meshes, card, counts, heights, reads } = all;
+    counts.set(101, 6);
+    reads.length = 0;
+    const height = (number: number) => {
+      const geometry = meshes()[number]?.geometry;
+      return geometry && card.readAll(geometry).position?.[2];
+    };
+    const change = (id: number) => {
+      heights.set(id, (heights.get(id) ?? 0) + 1);
+      return new Set([id]);
+    };
+    const sync = (changed: ReadonlySet<number> = new Set(), how = {}) =>
+      mirror.sync(session, changed, { mayTake: 3, ...how });
+    return { ...all, height, change, sync };
+  }
+
+  it('is drawn when it is complete, and until then everything stays as it is', () => {
+    const { objects, sync, change, height, meshes, card, reads } = setUpLarge([object(1)]);
+    const old = meshes()[0]?.geometry;
+    const transform = { ...object(1).transform, position: [1, 2, 3] as [number, number, number] };
+    objects[0] = object(1, { transform });
+    const said = [sync(change(101))];
+    while (said.at(-1) === 'waiting') {
+      expect(meshes()[0]?.geometry).toBe(old);
+      expect([height(0), meshes()[0]?.position.x]).toEqual([0, 0]);
+      said.push(sync());
+    }
+    expect(said).toEqual(['waiting', 'waiting', 'done']);
+    expect([height(0), meshes()[0]?.position.x]).toEqual([1, 1]);
+    expect(card.readAll(meshes()[0]!.geometry).index).toHaveLength(18);
+    expect(reads).toEqual([101]);
+    expect(card.buffers.size).toBe(3);
+    expect(sync()).toBe('done');
+  });
+
+  it('is seen although it goes on changing', () => {
+    const { sync, change, height } = setUpLarge([object(1)]);
+    const seen = [];
+    for (let step = 0; step < 12; step += 1) {
+      if (sync(change(101)) !== 'waiting') seen.push(height(0));
+    }
+    // Not the newest, but each time a newer one.
+    expect(seen.length).toBeGreaterThan(2);
+    expect(seen).toEqual([...new Set(seen)].sort((a, b) => a! - b!));
+    let last = sync();
+    while (last !== 'done') last = sync();
+    expect(height(0)).toBe(12);
+  });
+
+  it('is given up when nobody needs it any more', () => {
+    const { objects, session, sync, change, meshes, card, reads } = setUpLarge([
+      object(1),
+      object(2),
+    ]);
+    const left = vi.spyOn(session, 'leaveMesh');
+    expect(sync(change(101))).toBe('waiting');
+    objects.shift();
+    expect(sync()).toBe('done');
+    expect(left).toHaveBeenCalledOnce();
+    expect([meshes().length, card.buffers.size, reads]).toEqual([1, 3, [101]]);
+  });
+
+  it('is not read again because something else has come', () => {
+    const { objects, sync, change, height, meshes, reads } = setUpLarge([object(1)]);
+    expect(sync(change(101))).toBe('waiting');
+    objects.push(object(2));
+    while (sync() !== 'done');
+    expect(reads).toEqual([101, 102]);
+    expect([meshes().length, height(0)]).toEqual([2, 1]);
+
+    // But what somebody has changed on purpose must not be seen with the wrong shape.
+    reads.length = 0;
+    expect(sync(change(101))).toBe('waiting');
+    objects.push(object(3));
+    expect(sync(change(101))).toBe('waiting');
+    while (sync() !== 'done');
+    expect(reads).toEqual([101, 101, 103]);
+    expect(height(0)).toBe(3);
+  });
+
+  it('comes with its lines if they are wanted meanwhile', () => {
+    const { sync, change, meshes, card } = setUpLarge([object(1)]);
+    expect(sync(change(101))).toBe('waiting');
+    while (sync(new Set(), { withEdges: true }) !== 'done');
+    const lines = meshes()[0]?.children[0] as Mesh;
+    expect(card.read(lines.geometry.getIndex())).toHaveLength(36);
+    expect(card.buffers.size).toBe(4);
+  });
+
+  it('leaves nothing behind when the view is cleared on the way', () => {
+    const { mirror, sync, change, meshes, card } = setUpLarge([object(1)]);
+    expect(sync(change(101))).toBe('waiting');
+    mirror.clear();
+    expect(card.buffers.size).toBe(0);
+    while (sync() !== 'done');
+    expect(meshes()).toHaveLength(1);
   });
 });
 

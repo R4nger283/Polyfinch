@@ -1171,7 +1171,7 @@ mod tests {
         let marked = smooth.clone().with_edge_looks(looks.to_vec()).unwrap();
         assert_eq!(marked.edge_looks().len(), 2);
         for mesh in [flag(), cone, smooth, marked] {
-            let shown = crate::render::RenderBuffers::from_mesh(&mesh).unwrap();
+            let shown = crate::render::RenderBuffers::from_mesh(&mesh);
             let space = Space::new(Unit::Metre, UpAxis::Z);
             let written = Vertices::new(&mesh, &space);
             let corners = |indices: &[u32], positions: &[f32], normals: &[f32]| -> Vec<Vec<f32>> {

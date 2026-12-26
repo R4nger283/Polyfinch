@@ -9,7 +9,7 @@ import type { Guide } from '../guide';
 import { useUi } from '../state/store';
 import { usableTool } from '../tools/useEditing';
 import { tipIds, type TipId } from './ids';
-import { isInsideModel, looksInwards } from './looks';
+import { isInsideModel } from './looks';
 import { rules, type Happening, type Scene, type World } from './rules';
 
 /** After a tip there is silence for so long. */
@@ -47,14 +47,13 @@ export function watchForTips({ session, viewport, viewSize, guide }: TipOptions)
   const readWorld = (): World => {
     const { activeTool, settings } = getState();
     const tool = usableTool(activeTool, scene.edit !== null);
-    const edited = scene.objects.find(({ id }) => id === scene.edit?.object);
     const [camera, size] = [viewport.getCamera(), viewSize()];
     return {
       ...scene,
       // An outline and the brush are ways to select.
       ...{ tool: isAreaTool(tool) ? null : tool, settings, leftOn },
       ...{ camera, size },
-      isInsideOut: () => edited !== undefined && looksInwards(session, edited),
+      isInsideOut: () => session.isInsideOut(),
       isInsideModel: () => isInsideModel(session, camera, size),
     };
   };

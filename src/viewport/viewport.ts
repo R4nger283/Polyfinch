@@ -31,8 +31,10 @@ import { attachLineKeys } from './lineKeys';
 import { createMeasurer } from './measurer';
 import { createMarkLayer, lookAtMarks } from './marks';
 import { attachMenuPress } from './menuPress';
+import { createLosses } from './losses';
 import { asEdited, boundsOf, createSceneMirror } from './mirror';
 import { attachNavigation } from './navigation';
+import { createNextTurn } from './nextTurn';
 import { createSelectionOutline } from './outline';
 import { placeForPicture } from './picture-place';
 import { createPictureCards } from './pictures';
@@ -67,6 +69,8 @@ import {
 
 const MAX_PIXEL_RATIO = 2;
 const TRANSITION_MS = 180;
+/** How long the window waits for large shapes before it looks after everything else again. */
+const SYNC_MS = 12;
 /** Focusing on a part of an object shows no less than this part of its size. */
 const SMALLEST_VIEW = 0.25;
 
@@ -75,6 +79,9 @@ interface Transition {
   to: CameraState;
   start: number;
 }
+
+/** What the graphics card gets when it has no memory for the model. */
+const NOTHING: ReadonlySet<ObjectId> = new Set();
 
 /** Pixels of both sides of the picture inside a saved file. */
 const PICTURE_SIZE = 256;
@@ -93,7 +100,9 @@ export function createViewport(options: ViewportOptions): Viewport {
   const directions = createDirectionLines(theme);
   const hintLayer = createHintLayer(theme, requestDraw);
   const markLayer = createMarkLayer(theme, requestDraw);
-  const mirror = createSceneMirror(look.materials);
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const mirror = createSceneMirror(look.materials, gl);
+  const losses = createLosses(session, (loss) => options.onLoss?.(loss));
   const pictures = createPictureCards({
     ...{ theme, limits: renderer.capabilities },
     onChange() {
@@ -127,10 +136,13 @@ export function createViewport(options: ViewportOptions): Viewport {
   const cssSize = { width: 0, height: 0 };
   let pixelRatio = 1;
 
-  /** Meshes to read again before the next frame. */
+  /** What to read again before the next frame. */
   let changedMeshes = new Set<MeshId>();
   let changedImages = new Set<ImageId>();
+  /** Of `changedMeshes`: those of which the mirror has not heard yet. */
+  let newlyChanged = new Set<MeshId>();
   let sceneIsStale = true;
+  let pictureIsStale = true;
   let requestedFrame = 0;
   let disposed = false;
   let idleWaiters: (() => void)[] = [];
@@ -245,8 +257,24 @@ export function createViewport(options: ViewportOptions): Viewport {
   // --- Drawing ---------------------------------------------------------------------------------
 
   function requestDraw() {
+    pictureIsStale = true;
+    requestFrame();
+  }
+
+  function requestFrame() {
     if (!disposed && requestedFrame === 0) requestedFrame = requestAnimationFrame(onFrame);
   }
+
+  /** Goes on with the shapes for which there was no time. */
+  const nextTurn = createNextTurn(() => {
+    // The restored context begins anew.
+    if (disposed || gl.isContextLost()) return;
+    if (sceneIsStale) syncScene();
+    if (pictureIsStale) requestFrame();
+    if (isIdle()) finishIdle();
+  });
+
+  const isIdle = () => requestedFrame === 0 && !nextTurn.isAsked() && !pictures.isLoading();
 
   function onFrame(now: number) {
     // This frame still counts as requested, so what is selected here does not ask for another.
@@ -255,11 +283,11 @@ export function createViewport(options: ViewportOptions): Viewport {
     if (isLate || areaSelector.isWaiting()) requestDraw();
     if (isLate) return;
     // The restored context asks for a new frame, and `whenIdle` keeps waiting for that one.
-    if (renderer.getContext().isContextLost()) return;
+    if (gl.isContextLost()) return;
     if (transition) advance(transition, now);
     draw();
     if (transition) requestDraw();
-    if (requestedFrame === 0 && !pictures.isLoading()) finishIdle();
+    if (isIdle()) finishIdle();
   }
 
   function advanceSelection(): boolean {
@@ -272,8 +300,12 @@ export function createViewport(options: ViewportOptions): Viewport {
   }
 
   function draw(isPicture = false) {
-    if (sceneIsStale) syncScene();
+    if (sceneIsStale && isPicture) syncScene(Infinity);
+    else if (sceneIsStale && !nextTurn.isAsked()) syncScene();
+    // While a large shape is on its way, there is nothing new to see.
+    if (!pictureIsStale && !isPicture) return;
     if (cssSize.width === 0 || cssSize.height === 0) return;
+    pictureIsStale = false;
     const eye = placeEye();
     mirror.follow(eye);
     const isCage = mirror.showsCage();
@@ -301,19 +333,33 @@ export function createViewport(options: ViewportOptions): Viewport {
     );
   }
 
-  /** Reads all events since the last frame at once: dragging can change an object faster than we draw. */
-  function syncScene() {
-    const [changed, images] = [changedMeshes, changedImages];
-    changedMeshes = new Set();
-    changedImages = new Set();
+  /**
+   * Reads all events since the last frame at once: dragging can change an object faster than we
+   * draw. Large shapes take several turns; until they are there, everything stays as it is.
+   */
+  function syncScene(mayTake = SYNC_MS) {
+    const unheard = newlyChanged;
+    newlyChanged = new Set();
     sceneIsStale = false;
+    nextTurn.cancel();
     try {
       const edited = session.editInfo();
-      mirror.sync(session, changed, {
+      const progress = mirror.sync(session, unheard, {
         ...{ withEdges: shading !== 'solid', edited: edited?.object },
         // Seen through each other, their colours mix in the order in which they are drawn.
         inBatches: shading !== 'xray',
+        only: losses.isThereRoom() ? undefined : NOTHING,
+        mayTake,
       });
+      if (progress !== 'done') {
+        sceneIsStale = true;
+        nextTurn.ask();
+      }
+      if (progress === 'waiting') return;
+      pictureIsStale = true;
+      const [changed, images] = [changedMeshes, changedImages];
+      changedMeshes = new Set();
+      changedImages = new Set();
       const objects = mirror.objects().map((it) => (it.id === edited?.object ? asEdited(it) : it));
       pictures.sync(session, objects, images);
       const object = objects.find(({ id }) => id === edited?.object);
@@ -494,7 +540,9 @@ export function createViewport(options: ViewportOptions): Viewport {
     const { width, height } = entry.contentRect;
     // Resizing clears the canvas. Drawing right away, not in the next frame, avoids a flash.
     const changed = resize(width, height, entry.devicePixelContentBoxSize?.[0]);
-    if (changed && !renderer.getContext().isContextLost()) draw();
+    if (!changed || gl.isContextLost()) return;
+    pictureIsStale = true;
+    draw();
   });
   try {
     // Also reports a changed display scale, for example after moving to another monitor.
@@ -671,7 +719,10 @@ export function createViewport(options: ViewportOptions): Viewport {
   const detachSketcher = attachLineKeys(canvas, { tool: sketcher, leave });
 
   const unsubscribe = session.subscribe((event) => {
-    event.changedMeshes.forEach((id) => changedMeshes.add(id));
+    for (const id of event.changedMeshes) {
+      changedMeshes.add(id);
+      newlyChanged.add(id);
+    }
     event.changedImages?.forEach((id) => changedImages.add(id));
     measurer.clear(); // What was measured may be gone or somewhere else.
     if (keepsPlaces(event)) knife.recheck();
@@ -680,20 +731,23 @@ export function createViewport(options: ViewportOptions): Viewport {
     else sketcher.refresh();
     if (event.kind === 'reset') putPlate(plateSides, false);
     sceneIsStale = true;
-    requestDraw();
+    requestFrame();
   });
 
   // Three.js, whose own listeners run first, cancels the loss and rebuilds its programs. The
   // meshes are ours to rebuild, because their arrays were dropped after the upload.
   const onContextLost = () => {
+    const sentAt = mirror.lastSent();
     mirror.clear();
     pictures.clear();
     overlay.clear();
     directions.clear();
     hintLayer.clear();
     markLayer.clear();
+    losses.lost(sentAt);
   };
   const onContextRestored = () => {
+    losses.restored();
     sceneIsStale = true;
     viewport.refreshTheme(); // Three.js forgets the background colour. Also asks for a frame.
   };
@@ -883,7 +937,7 @@ export function createViewport(options: ViewportOptions): Viewport {
       const picture = document.createElement('canvas');
       const context = picture.getContext('2d');
       const side = Math.min(canvas.width, canvas.height);
-      if (!context || side === 0 || renderer.getContext().isContextLost()) return null;
+      if (!context || side === 0 || gl.isContextLost()) return null;
       picture.width = PICTURE_SIZE;
       picture.height = PICTURE_SIZE;
       draw(true);
@@ -897,7 +951,7 @@ export function createViewport(options: ViewportOptions): Viewport {
       return png && new Uint8Array(await png.arrayBuffer());
     },
     async portrait(ids) {
-      if (renderer.getContext().isContextLost()) return null;
+      if (gl.isContextLost()) return null;
       const only = new Set(ids);
       const shown = session.objects().filter(({ id, seen, image }) => {
         return only.has(id) && seen && !image;
@@ -905,7 +959,7 @@ export function createViewport(options: ViewportOptions): Viewport {
       const bounds = boundsOf(shown);
       if (!bounds) return null;
       // First what has changed: afterwards nobody would know of it any more.
-      if (sceneIsStale) syncScene();
+      if (sceneIsStale) syncScene(Infinity);
       sceneIsStale = true;
       const others = [grid.mesh, pictures.group].filter(({ visible }) => visible);
       for (const other of others) other.visible = false;
@@ -922,8 +976,7 @@ export function createViewport(options: ViewportOptions): Viewport {
       return toPng(pixels, PICTURE_SIZE);
     },
     whenIdle: () =>
-      disposed ||
-      (requestedFrame === 0 && !pictures.isLoading() && !renderer.getContext().isContextLost())
+      disposed || (isIdle() && !gl.isContextLost())
         ? Promise.resolve()
         : new Promise((resolve) => idleWaiters.push(resolve)),
     dispose() {
@@ -931,6 +984,8 @@ export function createViewport(options: ViewportOptions): Viewport {
       disposed = true;
       cancelAnimationFrame(requestedFrame);
       requestedFrame = 0;
+      nextTurn.close();
+      losses.dispose();
       unsubscribe();
       detachNavigation();
       gestures.detach();

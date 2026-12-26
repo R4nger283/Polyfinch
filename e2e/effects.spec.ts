@@ -489,6 +489,36 @@ test('whatever the slider passes, in the end its last place is shown', async ({ 
   expect(await width(app)).toBeCloseTo(22);
 });
 
+test('what there is no memory to show is left out, and the program goes on', async ({ app }) => {
+  // The first worker gets no more memory; the one after it is as usual.
+  const worker = /session\/worker\.ts/;
+  const body = `
+    globalThis.ArrayBuffer = class extends ArrayBuffer {
+      constructor(bytes) {
+        if (bytes > 50_000_000) throw new RangeError('Array buffer allocation failed');
+        super(bytes);
+      }
+    };
+    await import('/src/session/worker.ts?worker_file&type=module&real');`;
+  const answer = { contentType: 'text/javascript', body };
+  await app.route(worker, (route) => route.fulfill(answer), { times: 1 });
+  const id = await largeGrid(app);
+  const repeat = (count: number) => ({ kind: 'repeat', count, join: false }) as const;
+  await execute(app, {
+    name: 'modifier.add',
+    params: { objects: [id], modifier: repeat(40) },
+  });
+  await expect(byId(app, 'effect.1.problem')).toContainText('belleği yetmedi');
+  expect(await width(app)).toBeCloseTo(10);
+  // What it has learned about this computer does not stand in the way of less.
+  await execute(app, {
+    name: 'modifier.set',
+    params: { objects: [id], index: 0, modifier: repeat(3) },
+  });
+  await expect(byId(app, 'effect.1.problem')).toBeHidden();
+  expect(await width(app)).toBeCloseTo(30);
+});
+
 test('an effect that cannot be calculated says why', async ({ app }) => {
   const id = await mirroredCube(app);
   const problem = byId(app, 'effect.1.problem');

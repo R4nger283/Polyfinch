@@ -18,5 +18,11 @@ serde.workspace = true
 serde_json.workspace = true
 wasm-bindgen = "0.2.130"
 
+# Left alone, wasm-opt puts every function that is called from one place into its caller, until some
+# are 400 KB long. The browser compiles a function when it is first called (the first click waits
+# for that), and once more, thoroughly, when it is called often: 0.4 s and 120 MB for one like that.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-O", "--one-caller-inline-max-function-size=200"]
+
 [lints]
 workspace = true

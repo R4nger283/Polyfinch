@@ -12,7 +12,7 @@ use crate::edit::{AreaSearch, ElementKind, Elements, Links};
 use crate::errands::{Delivery, Errands};
 use crate::error::CoreError;
 use crate::evaluate::{Outcome, Patience};
-use crate::file::{FileError, Packing};
+use crate::file::{FileError, Packing, Parcel, Source};
 use crate::journal::{self, Entry, Journal, JournalError, Patch};
 use crate::screen::{ScreenArea, ScreenView};
 use crate::sharing::Meshes;
@@ -231,7 +231,7 @@ impl Session {
     /// [`finish_errand`]: Session::finish_errand
     /// [`abandon_errand`]: Session::abandon_errand
     /// [`fail_errand`]: Session::fail_errand
-    pub fn next_errand(&mut self) -> Result<Option<Vec<u8>>, CoreError> {
+    pub fn next_errand(&mut self) -> Result<Option<Parcel>, CoreError> {
         self.errands.next(&self.document.results)
     }
 
@@ -241,8 +241,11 @@ impl Session {
         self.errands.is_overtaken(&self.document.results)
     }
 
-    /// `None` when it changes nothing about what is shown.
-    pub fn finish_errand(&mut self, answer: &[u8]) -> Result<Option<Change>, CoreError> {
+    /// `None` when it changes nothing about what is shown. An error when there is not enough
+    /// memory for the answer; then [`fail_errand`] is next.
+    ///
+    /// [`fail_errand`]: Session::fail_errand
+    pub fn finish_errand(&mut self, answer: impl Source) -> Result<Option<Change>, CoreError> {
         let delivery = self.errands.finish(answer)?;
         Ok(delivery.and_then(|delivery| self.deliver(delivery)))
     }
@@ -253,11 +256,32 @@ impl Session {
         self.errands.abandon();
     }
 
-    /// The errand broke off and would again. The object shows its source, and its effects say
-    /// why.
+    /// The errand broke off. If it was a large one, [`next_errand`] asks once more, with less
+    /// room for the result. Otherwise the object shows its source, and its effects say why.
+    ///
+    /// [`next_errand`]: Session::next_errand
     pub fn fail_errand(&mut self) -> Option<Change> {
         let delivery = self.errands.fail()?;
         self.deliver(delivery)
+    }
+
+    /// The graphics card has no memory for what is shown. If effects have made most of it, the
+    /// largest results have to be made anew, with room for less: then some effects do nothing and
+    /// say why. `None` if that would not help.
+    pub fn show_less(&mut self) -> Option<Change> {
+        let corners = self.document.results.most_corners();
+        let room = self.errands.ask_for_less(corners)?;
+        let before = self.document.clone();
+        self.document.results.give_up_larger_than(room);
+        self.document.refresh_results();
+        if let Some(preview) = &mut self.preview {
+            preview.base.results.give_up_larger_than(room);
+        }
+        let steps = self.undo.iter_mut().chain(&mut self.redo);
+        for step in steps.chain(&mut self.idle) {
+            step.document.results.forget();
+        }
+        Some(self.change(ChangeKind::Results, None, &before))
     }
 
     fn deliver(&mut self, delivery: Delivery) -> Option<Change> {
@@ -338,6 +362,7 @@ impl Session {
         let old = mem::replace(self, other);
         // Its answer may still come, and must not be taken for another one.
         self.errands = old.errands;
+        self.errands.forget_what_was_too_large();
         self.change(ChangeKind::Reset, None, &old.document)
     }
 
@@ -493,6 +518,10 @@ impl Session {
     pub fn execute(&mut self, command: Command) -> Result<Change, CoreError> {
         self.refuse_while_dragging()?;
         let (after, finished) = applied(&self.document, &command)?;
+        if let Command::SetModifierEnabled { enabled: true, .. } = command {
+            // Whoever switches an effect on wants to see it, and other programs may be closed now.
+            self.errands.forget_what_was_too_large();
+        }
         let before = self.show(after);
         let change = self.change(ChangeKind::Execute, Some(&command), &before);
         self.remember(before, command);

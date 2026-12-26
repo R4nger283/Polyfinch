@@ -66,23 +66,3 @@ function cornersOf({ boundsMin: min, boundsMax: max }: Box): [number, number, nu
     ),
   );
 }
-
-/** Whether the faces of a closed body look inwards: what they enclose is then less than nothing. */
-export function looksInwards(session: CoreSession, { meshId, localMin, localMax }: ObjectInfo) {
-  const room = localMax.reduce((product, value, axis) => product * (value - localMin[axis]!), 1);
-  const enclosed = session.withRenderBuffers(meshId, ({ positions, indices }) => {
-    let sum = 0;
-    // Counted from a corner of the box, so that a body far from its origin loses no digits.
-    const at = (index: number, axis: 0 | 1 | 2) =>
-      (positions[3 * (indices[index] ?? 0) + axis] ?? 0) - localMin[axis];
-    for (let a = 0; a < indices.length; a += 3) {
-      const [b, c] = [a + 1, a + 2];
-      sum +=
-        at(a, 0) * (at(b, 1) * at(c, 2) - at(b, 2) * at(c, 1)) +
-        at(a, 1) * (at(b, 2) * at(c, 0) - at(b, 0) * at(c, 2)) +
-        at(a, 2) * (at(b, 0) * at(c, 1) - at(b, 1) * at(c, 0));
-    }
-    return sum / 6;
-  });
-  return enclosed < -1e-6 * room;
-}

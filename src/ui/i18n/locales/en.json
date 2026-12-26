@@ -1020,7 +1020,17 @@
   },
   "viewport": {
     "label": "3D view",
-    "gridScale": "One square: {{spacing, length}}"
+    "gridScale": "One square: {{spacing, length}}",
+    "loss": {
+      "gone": {
+        "title": "The 3D view has stopped",
+        "body": "The graphics card does not answer. Your model is unharmed: save it, then close Polyfinch and open it again."
+      },
+      "tooLarge": {
+        "title": "The model cannot be drawn right now",
+        "body": "The graphics card does not have enough memory for a model this large. Your model is unharmed. Press Undo, or delete a large object in the Scene List."
+      }
+    }
   },
   "nav": {
     "label": "Moving around the view",
@@ -1276,7 +1286,7 @@
       "noPartner": "This effect needs another object. Choose one in the list below.",
       "circle": "These two objects wait for each other: the shape of the other one depends on this one as well. So this effect does nothing at the moment. Choose another object, or remove the effect of the other one.",
       "notTouching": "These two objects do not touch each other, so this effect does nothing at the moment. Move them so that they overlap.",
-      "failed": "This effect could not be calculated, most likely because there was not enough memory. The object is shown without its effects. Lower the values and try again."
+      "failed": "This effect could not be calculated, most likely because this computer does not have enough memory for it, so it does nothing for now. Lower its values, or close other programs and switch this effect off and on again."
     },
     "makePermanent": "Make Permanent",
     "makePermanentHelp": "What you see becomes the object's own shape. You can edit every part of it then, but the effect has no settings any more. Effects above it that are on become permanent with it."

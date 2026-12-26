@@ -237,7 +237,7 @@ mod tests {
 
     impl Surface {
         fn new(mesh: &MeshData) -> Self {
-            let buffers = RenderBuffers::from_mesh(mesh).unwrap();
+            let buffers = RenderBuffers::from_mesh(mesh);
             let point = |index: u32| {
                 let start = index as usize * 3;
                 Vec3::from_slice(&buffers.positions[start..start + 3])

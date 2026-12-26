@@ -12,7 +12,7 @@ There are a few finished models in it too, like this rocket. Open one and take i
 
 Windows will probably warn you about an "unknown publisher". Getting rid of that takes a paid certificate and I don't have one yet. Click "More info", then "Run anyway". You need 64-bit Windows, and so far it has only been tried on Windows 11.
 
-I want to make Linux and Mac versions too, Linux first. There's nothing to download for them yet.
+The Linux version is almost ready, and I want to make one for the Mac too. There's nothing to download for either of them yet.
 
 You only have to download it once. When there's a new version the program fetches it by itself and installs it after you close it. You can turn that off in the settings. Apart from that it never goes online, and there's no account to create.
 
@@ -24,7 +24,14 @@ It's still an early version and something will break. When it does, [tell me her
 
 ### What's new
 
-0.2.0 is the biggest update so far:
+0.2.1 fixes a few things that went wrong in 0.2.0:
+
+- If you made a shape smooth three times in a row on a computer with little memory, the program could close. It needs less than half the memory for that now. If that's still too much, it leaves the last effect out and tells you why.
+- The window used to freeze for a second or two while a heavy effect was worked out. It keeps moving now.
+- When the graphics card ran out of memory, the 3D view just stayed empty. Now the program tells you what happened and what you can do.
+- Renaming one of your own shapes could make it show up twice.
+
+0.2.0 was the biggest update so far:
 
 - Effects you can change later, like mirror, repeat, smooth, bend and twist
 - Cutting holes and joining shapes
@@ -38,13 +45,11 @@ It's still an early version and something will break. When it does, [tell me her
 - Three new lessons: a toy plane, a vase and a name tag
 - Scenes with hundreds of objects run a lot smoother
 
-0.1.3 fixed the box you drag to select things. If you had animations turned off in Windows, it stood still until you stopped moving the mouse.
-
 [All versions](../../releases)
 
 ### What I'm working on
 
-Linux is next, then the Mac. After that come colours and materials.
+The Linux version runs and I'm trying it out right now. After that come colours and materials. The Mac version comes later.
 
 ### What you need
 

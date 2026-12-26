@@ -1,8 +1,14 @@
 import type { TFunction } from 'i18next';
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CoreSession } from '../../session';
-import { createViewport, isAreaTool, type ScreenBox, type Viewport } from '../../viewport';
+import {
+  createViewport,
+  isAreaTool,
+  type Loss,
+  type ScreenBox,
+  type Viewport,
+} from '../../viewport';
 import { reportFatal } from '../errors/report';
 import { showProblem } from '../errors/showProblem';
 import { Segments } from '../components/Choices';
@@ -25,6 +31,7 @@ import { FrameChoices } from './FrameChoices';
 import { toolFrames } from './frameOffers';
 import { KnifeLine } from './KnifeLine';
 import { MeasureLine } from './MeasureLine';
+import { PictureLost } from './PictureLost';
 import { RoundMenu } from './RoundMenu';
 import { SceneStatistics } from './SceneStatistics';
 import { SoftSettings, hasOwnSoftness } from './SoftSettings';
@@ -56,6 +63,7 @@ export function ViewportPane({ session, viewport, context, onViewport }: Viewpor
   const shading = useUi((state) => state.shading);
   const flatView = useUi((state) => state.flatView);
   const sketchBody = useUi((state) => state.sketchBody);
+  const [loss, setLoss] = useState<Loss | null>(null);
 
   // A ref callback, not an effect: it ties the viewport to its canvas. In development StrictMode
   // runs it twice on the same canvas, which `Viewport.dispose` allows for.
@@ -80,6 +88,7 @@ export function ViewportPane({ session, viewport, context, onViewport }: Viewpor
           onToolLeft() {
             useUi.getState().activateTool('move');
           },
+          onLoss: setLoss,
         });
       } catch (error) {
         reportFatal(error);
@@ -160,6 +169,7 @@ export function ViewportPane({ session, viewport, context, onViewport }: Viewpor
         data-tutorial-id="viewport.canvas"
         className="absolute inset-0 size-full touch-none"
       />
+      {loss && <PictureLost loss={loss} />}
       {/* Below the buttons, because it runs across the whole view. */}
       {viewport && <CutLine viewport={viewport} />}
       {viewport && <SketchBack viewport={viewport} />}

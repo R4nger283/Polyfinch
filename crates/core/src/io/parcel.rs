@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::{ImportWarning, Imported};
 use crate::command::{Command, ImportedObject};
 use crate::error::CoreError;
-use crate::file::{FileError, parcel};
+use crate::file::{FileError, Parcel, Source, parcel};
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -19,7 +19,7 @@ struct Letter {
 }
 
 impl Imported {
-    pub fn to_parcel(&self) -> Result<Vec<u8>, CoreError> {
+    pub fn to_parcel(&self) -> Result<Parcel, CoreError> {
         let Command::ImportObjects {
             meshes,
             objects,
@@ -37,7 +37,7 @@ impl Imported {
         Ok(parcel::wrap(letter, meshes)?)
     }
 
-    pub fn from_parcel(parcel: &[u8]) -> Result<Self, CoreError> {
+    pub fn from_parcel(parcel: impl Source) -> Result<Self, CoreError> {
         let (letter, meshes) = parcel::unwrap::<Letter>(parcel)?;
         Ok(Self {
             command: Command::ImportObjects {
@@ -78,20 +78,24 @@ mod tests {
     fn arrives_as_it_was_sent() {
         let imported = imported();
         let parcel = imported.to_parcel().unwrap();
-        assert_eq!(Imported::from_parcel(&parcel).unwrap(), imported);
+        let bytes = parcel.to_vec();
+        assert_eq!(bytes.len(), parcel.length());
+        assert_eq!(Imported::from_parcel(&bytes[..]).unwrap(), imported);
     }
 
     #[test]
     fn a_damaged_one_is_refused() {
-        let parcel = imported().to_parcel().unwrap();
+        let mut parcel = imported().to_parcel().unwrap().to_vec();
         for length in (0..parcel.len()).step_by(7) {
             assert!(
                 Imported::from_parcel(&parcel[..length]).is_err(),
                 "{length}"
             );
         }
+        parcel.push(0);
+        assert!(Imported::from_parcel(&parcel[..]).is_err());
         let project = Document::default().to_file(None).unwrap();
-        assert!(Imported::from_parcel(&project).is_err());
+        assert!(Imported::from_parcel(&project[..]).is_err());
     }
 
     #[test]

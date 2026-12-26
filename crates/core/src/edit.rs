@@ -84,7 +84,7 @@ pub use soft::{Falloff, Soft, SoftArea};
 pub(crate) use space::{Space, clear_normal, exact};
 pub(crate) use stencil::{Spot, Stencil};
 pub use symmetrize::AxisSide;
-pub(crate) use topology::{Links, Sets, Topology};
+pub(crate) use topology::{Corners, Links, Sets, Topology};
 pub use triangles::TriangleWay;
 pub(crate) use view::triangles_of;
 pub use view::{EditBuffers, EditInfo, EditPart, PartName};

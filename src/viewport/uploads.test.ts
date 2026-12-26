@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import {
   Color,
+  GLBufferAttribute,
   MeshBasicMaterial,
   PerspectiveCamera,
   type BufferAttribute,
@@ -15,6 +16,7 @@ import { initSync } from '../../crates/core-wasm/pkg/polyfinch_core.js';
 import { createSession, type Command, type CoreSession, type MeshId } from '../session';
 import { createElementOverlay } from './elements';
 import { createSceneMirror } from './mirror';
+import { graphicsMemory } from './testing';
 import type { ViewportTheme } from './theme';
 
 beforeAll(() => {
@@ -25,9 +27,12 @@ beforeAll(() => {
 /** Takes what Three.js would send, in the same way, and counts it. */
 function graphicsCard() {
   const has = new Map<BufferAttribute, { numbers: TypedArray; version: number }>();
+  const memory = graphicsMemory();
   const card = {
+    memory,
     sent: 0,
-    take(attribute: BufferAttribute): TypedArray {
+    take(attribute: BufferAttribute | GLBufferAttribute): Iterable<number> {
+      if (attribute instanceof GLBufferAttribute) return memory.read(attribute);
       const known = has.get(attribute);
       if (!known) {
         const numbers = attribute.array.slice() as TypedArray;
@@ -79,13 +84,14 @@ const theme = new Proxy({}, { get: () => new Color() }) as ViewportTheme;
 /** The parts of the 3D view that follow the session. */
 function view() {
   const material = () => new MeshBasicMaterial();
-  const mirror = createSceneMirror({
+  const card = graphicsCard();
+  const materials = {
     ...{ surface: material(), edges: material(), result: material(), resultEdges: material() },
     ...{ batchSurface: material(), batchEdges: material() },
     ...{ cage: material(), tool: material() },
-  });
+  };
+  const mirror = createSceneMirror(materials, card.memory.gl);
   const overlay = createElementOverlay(theme);
-  const card = graphicsCard();
   return {
     card,
     overlay,
@@ -145,7 +151,13 @@ describe('what the graphics card has while something is dragged', () => {
       const { session, object } = await start(kind, steps);
       const following = view();
       following.draw(session, new Set());
-      const { sent } = following.card;
+      const { card } = following;
+      const forget = () => {
+        const sent = card.sent + card.memory.sent;
+        card.sent = card.memory.sent = 0;
+        return sent;
+      };
+      const everything = forget();
       const changed = new Set<MeshId>();
       session.subscribe(({ changedMeshes }) => {
         changedMeshes.forEach((id) => changed.add(id));
@@ -156,11 +168,11 @@ describe('what the graphics card has while something is dragged', () => {
         expect(shown).toEqual(view().draw(session, new Set()));
       };
       for (const step of [1, 2, 3]) {
-        following.card.sent = 0;
+        forget();
         const offset: [number, number, number] = [0.05 * step, 0.02, 0.1 * step];
         session.preview({ name: 'mesh.move', params: { offset } });
         compare();
-        expect(following.card.sent).toBeLessThan(sent / 3);
+        expect(forget()).toBeLessThan(everything / 3);
       }
       session.commit();
       compare();

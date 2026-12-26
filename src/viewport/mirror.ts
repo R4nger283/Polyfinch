@@ -6,23 +6,13 @@ import {
   Mesh,
   Sphere,
   Vector3,
-  type BufferAttribute,
   type Camera,
   type Material,
 } from 'three';
 
-import type {
-  CoreSession,
-  MeshId,
-  Modifier,
-  ObjectId,
-  ObjectInfo,
-  RenderBuffers,
-  RenderPart,
-} from '../session';
+import type { CoreSession, MeshId, Modifier, ObjectId, ObjectInfo } from '../session';
 import { createBatches, type SameShape } from './batches';
 import type { Bounds } from './camera';
-import { edgeIndices } from './edges';
 import {
   CAGE_LAYER,
   EDGE_LAYER,
@@ -31,7 +21,7 @@ import {
   SELECTED_LAYER,
   SURFACE_LAYER,
 } from './layers';
-import { dropStandIn, overwrite, uploadOnce } from './uploads';
+import { createShapes, type GraphicsMemory } from './shapes';
 import { moved, rotated, type Vec3 } from './vectors';
 
 /**
@@ -45,6 +35,10 @@ export interface SceneMirror {
    * Makes the group equal to the session. Buffers are read only for new meshes and for
    * `changedMeshes`, and of those only the part around the points that have moved, if nothing else
    * is different; moving, turning, stretching and hiding an object costs no upload.
+   * If that takes longer than `mayTake`, call again later: until all shapes are there, the group
+   * stays as it is. Changes that come meanwhile have to wait until it has been shown what the
+   * session had at the beginning, or else nothing new would be seen while somebody goes on
+   * dragging.
    * The lines around the faces are made when they are first asked for.
    * The object that is being edited is drawn without its effects, and what they make of it as a
    * thin veil around it. If they or a hole give it another shape, that one is drawn, and the
@@ -52,7 +46,7 @@ export interface SceneMirror {
    * Holes are striped. What is at work in others is seen only while it is selected.
    * With `inBatches`, objects that look the same but for their place are drawn in one go.
    */
-  sync(session: CoreSession, changedMeshes: ReadonlySet<MeshId>, how?: MirrorOptions): void;
+  sync(session: CoreSession, changedMeshes: ReadonlySet<MeshId>, how?: MirrorOptions): Progress;
   /** Call before each picture. */
   follow(eye: Camera): void;
   /** Bounds of everything visible after the last `sync`; null when there is nothing to see. */
@@ -63,8 +57,16 @@ export interface SceneMirror {
   showsSelection(): boolean;
   /** Whether the lines of the edited object need its depth instead of that of what is drawn. */
   showsCage(): boolean;
+  /** When a whole shape last needed room on the graphics card, as of `performance.now()`. */
+  lastSent(): number;
   clear(): void;
 }
+
+/**
+ * How far the group has got: it is as it was, it shows something newer but not the newest yet, or
+ * it is equal to the session.
+ */
+export type Progress = 'waiting' | 'closer' | 'done';
 
 interface MirrorOptions {
   withEdges?: boolean;
@@ -73,7 +75,9 @@ interface MirrorOptions {
   /** The object that is being edited. */
   edited?: ObjectId | null | undefined;
   /** Draws nothing but these. The buffers of the others stay for the next time. */
-  only?: ReadonlySet<ObjectId>;
+  only?: ReadonlySet<ObjectId> | undefined;
+  /** In milliseconds. */
+  mayTake?: number;
 }
 
 export interface MirrorMaterials {
@@ -105,87 +109,79 @@ const isReshaped = ({ modifiers }: ObjectInfo) =>
   modifiers.some(({ enabled, modifier }) => enabled && !adding.has(modifier.kind));
 const cuts = ({ hole, role }: ObjectInfo) => hole && role === 'tool';
 
-export function createSceneMirror(materials: MirrorMaterials): SceneMirror {
+/** Everything that is to be shown at once. */
+interface Scene {
+  objects: readonly ObjectInfo[];
+  /** The edited object as it is below its effects, if it has some. */
+  source: ObjectInfo | null;
+  /** Drawn in one go each, and drawn one by one. */
+  same: AtLeastOne[];
+  single: readonly ObjectInfo[];
+  /** The shapes that this needs. */
+  shapes: ReadonlySet<MeshId>;
+  how: {
+    withEdges: boolean;
+    inBatches: boolean;
+    edited: ObjectId | null;
+    only: ReadonlySet<ObjectId> | undefined;
+  };
+}
+
+function sceneOf(objects: readonly ObjectInfo[], options: MirrorOptions): Scene {
+  const { withEdges = false, inBatches = false, edited = null, only } = options;
+  const own = objects.find(({ id, meshId, sourceId }) => id === edited && meshId !== sourceId);
+  const source = own ? asEdited(own) : null;
+  const drawn = objects.filter(({ id, image }) => !image && (!only || only.has(id)));
+  const same = inBatches ? sameShapes(drawn.filter(({ id }) => id !== edited)) : [];
+  const inOneGo = new Set(same.flat());
+  const shapes = new Set(drawn.map(({ shapeId }) => shapeId));
+  if (source && drawn.some(({ id }) => id === edited)) shapes.add(source.shapeId);
+  const single = drawn.filter((object) => !inOneGo.has(object));
+  return { objects, source, same, single, shapes, how: { withEdges, inBatches, edited, only } };
+}
+
+/** Whether they show the same objects with the same shapes, wherever and however large. */
+function isAlike(one: Scene, other: Scene): boolean {
+  if (one.objects.length !== other.objects.length) return false;
+  const [{ how }, now] = [one, other.how];
+  return (
+    how.withEdges === now.withEdges &&
+    how.inBatches === now.inBatches &&
+    how.edited === now.edited &&
+    how.only === now.only &&
+    one.objects.every(({ id, shapeId, sourceId }, number) => {
+      const same = other.objects[number];
+      return same?.id === id && same.shapeId === shapeId && same.sourceId === sourceId;
+    })
+  );
+}
+
+export function createSceneMirror(materials: MirrorMaterials, gl: GraphicsMemory): SceneMirror {
   const group = new Group();
   const batches = createBatches({ surface: materials.batchSurface, edges: materials.batchEdges });
   group.add(batches.group);
-  /** One per shape, however many objects have it. */
-  const geometries = new Map<MeshId, BufferGeometry>();
-  const edges = new Map<MeshId, BufferGeometry>();
-  /** Of `geometries`: what the session has changed since they were read. */
-  const stale = new Set<MeshId>();
-  /** Of `geometries`: in which only parts were read the last time. */
-  const inParts = new Set<MeshId>();
+  const shapes = createShapes(gl);
   const meshes = new Map<ObjectId, Mesh<BufferGeometry>>();
+  let shown: Scene | null = null;
+  /** What is to be shown next, and the shapes that it still waits for. */
+  let next: { scene: Scene; missing: Set<MeshId> } | null = null;
   let bounds: Bounds | null = null;
   let showsSelection = false;
   let showsCage = false;
-  let objects: readonly ObjectInfo[] = [];
 
-  const forget = (id: MeshId) => {
-    geometries.get(id)?.dispose();
-    geometries.delete(id);
-    edges.get(id)?.dispose();
-    edges.delete(id);
-    stale.delete(id);
-    inParts.delete(id);
-  };
+  const surfaceOf = ({ shapeId }: ObjectInfo) =>
+    shapes.get(shapeId)?.surface ?? new BufferGeometry();
+  const linesOf = ({ shapeId }: ObjectInfo) => shapes.get(shapeId)?.lines ?? new BufferGeometry();
 
-  const removeUnless = (
-    keepGeometry: (id: MeshId) => boolean,
-    keepObject: (id: ObjectId) => boolean,
-  ) => {
-    for (const id of geometries.keys()) if (!keepGeometry(id)) forget(id);
-    const remaining = new Set(geometries.values());
-    batches.keepOnly(remaining);
-    for (const [id, mesh] of meshes) {
-      if (keepObject(id) && remaining.has(mesh.geometry)) continue;
-      group.remove(mesh);
-      meshes.delete(id);
-    }
-  };
-
-  const geometryOf = (session: CoreSession, object: ObjectInfo) => {
-    const { shapeId } = object;
-    const known = geometries.get(shapeId);
-    if (known && !stale.has(shapeId)) return known;
-    try {
-      session.withMeshDrawing(shapeId, known !== undefined, {
-        whole(buffers) {
-          // Also the lines around its faces.
-          if (known) forget(shapeId);
-          geometries.set(shapeId, createGpuGeometry(buffers));
-        },
-        part(part) {
-          // The lines are the same, and their points are those of the surface.
-          if (known) overwriteGeometry(known, part);
-          inParts.add(shapeId);
-        },
-      });
-    } catch (error) {
-      // Nothing half-made is drawn, and the next time everything is read.
-      removeUnless(
-        (id) => !stale.has(id),
-        () => true,
-      );
-      throw error;
-    }
-    stale.delete(shapeId);
-    const geometry = geometries.get(shapeId) ?? new BufferGeometry();
-    // Known from the core; Three.js could not compute it once the arrays are dropped.
+  function measure(object: ObjectInfo) {
+    const shape = shapes.get(object.shapeId);
+    if (!shape) return;
+    // Known from the core; Three.js could not compute it from what is on the graphics card.
     const box = new Box3(new Vector3(...object.localMin), new Vector3(...object.localMax));
-    geometry.boundingSphere ??= new Sphere();
-    box.getBoundingSphere(geometry.boundingSphere);
-    return geometry;
-  };
-
-  const edgesOf = (session: CoreSession, object: ObjectInfo) => {
-    const known = edges.get(object.shapeId);
-    if (known) return known;
-    const geometry = createEdgeGeometry(session, object.shapeId, geometryOf(session, object));
-    edges.set(object.shapeId, geometry);
-    return geometry;
-  };
+    const sphere = (shape.surface.boundingSphere ??= new Sphere());
+    box.getBoundingSphere(sphere);
+    if (shape.lines) shape.lines.boundingSphere = sphere;
+  }
 
   const meshOf = (object: ObjectInfo, geometry: BufferGeometry) => {
     const known = meshes.get(object.id);
@@ -209,80 +205,114 @@ export function createSceneMirror(materials: MirrorMaterials): SceneMirror {
     }
   };
 
+  /** Everything whose shape is not on the graphics card any more. */
+  function removeEmpty() {
+    const there = new Set(shapes.all().flatMap(({ surface, lines }) => [surface, lines]));
+    batches.keepOnly(there);
+    for (const [id, mesh] of meshes) {
+      const parts = [...mesh.children] as Mesh[];
+      mesh.remove(...parts.filter(({ geometry }) => !there.has(geometry)));
+      if (there.has(mesh.geometry)) continue;
+      group.remove(mesh);
+      meshes.delete(id);
+    }
+  }
+
+  function show(scene: Scene) {
+    const { objects, source, same, single, how } = scene;
+    const { withEdges, edited } = how;
+    shown = scene;
+    bounds = boundsOf(source ? [...objects, source] : objects);
+    showsSelection = objects.some(({ selected, visible }) => selected && visible);
+    const used = [...objects.filter(({ image }) => !image), ...(source ? [source] : [])];
+    shapes.settle(new Set(used.map(({ shapeId }) => shapeId)));
+    for (const object of [...same.map(([first]) => first), ...single]) measure(object);
+    if (source) measure(source);
+
+    const present = new Set(single.map(({ id }) => id));
+    for (const [id, mesh] of meshes) {
+      if (present.has(id)) continue;
+      group.remove(mesh);
+      meshes.delete(id);
+    }
+    batches.sync(
+      same.map(([first, ...others]): SameShape => {
+        const { shapeId: shape, selected } = first;
+        const edges = withEdges ? linesOf(first) : null;
+        const transforms = [first, ...others].map(({ transform }) => transform);
+        return { shape, selected, geometry: surfaceOf(first), edges, transforms };
+      }),
+    );
+    showsCage = false;
+    const hasHoles = objects.some(cuts);
+    for (const object of single) {
+      const below = object.id === source?.id ? source : null;
+      const isCut = hasHoles && object.group !== null;
+      const hasCage = below !== null && (isCut || isReshaped(object));
+      showsCage ||= hasCage && object.seen;
+      const geometry = surfaceOf(hasCage ? object : (below ?? object));
+      const mesh = meshOf(object, geometry);
+      mesh.geometry = geometry;
+      mesh.position.set(...object.transform.position);
+      mesh.quaternion.set(...object.transform.rotation);
+      mesh.scale.set(...object.transform.scale);
+      mesh.visible = object.seen;
+      const isTool = object.role !== 'solid' && object.id !== edited;
+      mesh.material = isTool ? materials.tool : materials.surface;
+      if (object.selected) mesh.layers.enable(SELECTED_LAYER);
+      else mesh.layers.disable(SELECTED_LAYER);
+      mesh.layers.disable(hasCage ? SURFACE_LAYER : RESHAPED_LAYER);
+      mesh.layers.enable(hasCage ? RESHAPED_LAYER : SURFACE_LAYER);
+      showPart(mesh, 'cage', hasCage ? surfaceOf(below) : null);
+      showPart(mesh, 'edges', withEdges ? linesOf(below ?? object) : null);
+      showPart(mesh, 'result', below && !hasCage ? surfaceOf(object) : null);
+      showPart(mesh, 'resultEdges', below && withEdges ? linesOf(object) : null);
+    }
+  }
+
   return {
     group,
-    sync(session, changedMeshes, how = {}) {
-      const { withEdges = false, inBatches = false, edited = null, only } = how;
-      objects = session.objects();
-      const sources = new Map(
-        objects
-          .filter(({ id, meshId, sourceId }) => id === edited && meshId !== sourceId)
-          .map((object) => [object.id, asEdited(object)]),
-      );
-      bounds = boundsOf([...objects, ...sources.values()]);
-      showsSelection = objects.some(({ selected, visible }) => selected && visible);
-      const solid = objects.filter(({ image }) => !image);
-      const usedShapes = new Set([...solid, ...sources.values()].map(({ shapeId }) => shapeId));
-      const drawn = only ? solid.filter(({ id }) => only.has(id)) : solid;
-      const same = inBatches ? sameShapes(drawn.filter(({ id }) => id !== edited)) : [];
-      const single = new Set(drawn);
-      for (const set of same) for (const object of set) single.delete(object);
-      const present = new Set([...single].map(({ id }) => id));
-      removeUnless(
-        (id) => usedShapes.has(id),
-        (id) => present.has(id),
-      );
-      for (const id of changedMeshes) if (geometries.has(id)) stale.add(id);
-      for (const id of inParts) {
-        const geometry = geometries.get(id);
-        if (!stale.has(id) && geometry && dropStandIns(geometry)) inParts.delete(id);
-      }
-      showsCage = false;
-      const hasHoles = objects.some(cuts);
-      batches.sync(
-        same.map(([first, ...others]): SameShape => {
-          const { shapeId: shape, selected } = first;
-          const geometry = geometryOf(session, first);
-          const lines = withEdges ? edgesOf(session, first) : null;
-          const transforms = [first, ...others].map(({ transform }) => transform);
-          return { shape, selected, geometry, edges: lines, transforms };
-        }),
-      );
-      for (const object of single) {
-        const source = sources.get(object.id);
-        const isCut = hasHoles && object.group !== null;
-        const hasCage = source !== undefined && (isCut || isReshaped(object));
-        showsCage ||= hasCage && object.seen;
-        const shown = hasCage ? object : (source ?? object);
-        const geometry = geometryOf(session, shown);
-        const mesh = meshOf(object, geometry);
-        mesh.geometry = geometry;
-        mesh.position.set(...object.transform.position);
-        mesh.quaternion.set(...object.transform.rotation);
-        mesh.scale.set(...object.transform.scale);
-        mesh.visible = object.seen;
-        const isTool = object.role !== 'solid' && object.id !== edited;
-        mesh.material = isTool ? materials.tool : materials.surface;
-        if (object.selected) mesh.layers.enable(SELECTED_LAYER);
-        else mesh.layers.disable(SELECTED_LAYER);
-        mesh.layers.disable(hasCage ? SURFACE_LAYER : RESHAPED_LAYER);
-        mesh.layers.enable(hasCage ? RESHAPED_LAYER : SURFACE_LAYER);
-        showPart(mesh, 'cage', hasCage ? geometryOf(session, source) : null);
-        showPart(mesh, 'edges', withEdges ? edgesOf(session, source ?? object) : null);
-        showPart(mesh, 'result', source && !hasCage ? geometryOf(session, object) : null);
-        showPart(mesh, 'resultEdges', source && withEdges ? edgesOf(session, object) : null);
+    sync(session, changedMeshes, { mayTake = Infinity, ...options } = {}) {
+      const until = performance.now() + mayTake;
+      shapes.change(changedMeshes);
+      const now = sceneOf(session.objects(), options);
+      const { withEdges } = now.how;
+      const missing = () => shapes.missing(now.shapes, withEdges);
+      const bring = (ids: Set<MeshId>) => shapes.bring(session, ids, withEdges, until);
+      let progress: Progress = 'waiting';
+      try {
+        if (next && isAlike(next.scene, now)) {
+          if (!bring(next.missing)) return progress;
+          const { scene } = next;
+          next = null;
+          show(scene);
+          if (scene.objects === now.objects && missing().size === 0) return 'done';
+          progress = 'closer';
+        }
+        shapes.giveUpUnless(now.shapes, withEdges);
+        next = { scene: now, missing: missing() };
+        if (!bring(next.missing)) return progress;
+        next = null;
+        show(now);
+        return 'done';
+      } catch (error) {
+        // Nothing half-made is drawn, and the next time everything is read.
+        next = null;
+        shapes.dropDoubtful();
+        removeEmpty();
+        throw error;
       }
     },
     follow: (eye) => batches.follow(eye),
     bounds: () => bounds,
-    objects: () => objects,
+    objects: () => shown?.objects ?? [],
     showsSelection: () => showsSelection,
     showsCage: () => showsCage,
+    lastSent: () => shapes.lastSent(),
     clear() {
-      removeUnless(
-        () => false,
-        () => false,
-      );
+      next = null;
+      shapes.clear();
+      removeEmpty();
     },
   };
 }
@@ -341,54 +371,4 @@ export function boundsOf(objects: readonly ObjectInfo[]): Bounds | null {
     }
   }
   return bounds;
-}
-
-/**
- * The session's buffers are views into WASM memory that the next core call may detach,
- * and Three.js uploads later, when it draws. So the views are copied here, and each copy is dropped
- * as soon as the graphics card has it: a big model would otherwise stay in memory twice. After a
- * lost context the geometry is rebuilt from the session.
- */
-function createGpuGeometry({ positions, normals, indices }: RenderBuffers): BufferGeometry {
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', uploadOnce(positions.slice(), 3));
-  geometry.setAttribute('normal', uploadOnce(normals.slice(), 3));
-  geometry.setIndex(uploadOnce(indices.slice(), 1));
-  return geometry;
-}
-
-function attributesOf(geometry: BufferGeometry) {
-  const { position, normal } = geometry.attributes as Record<string, BufferAttribute>;
-  return { position, normal, index: geometry.index };
-}
-
-function overwriteGeometry(geometry: BufferGeometry, part: RenderPart) {
-  const { position, normal, index } = attributesOf(geometry);
-  if (!position || !normal || !index) return;
-  let [vertices, places] = [0, 0];
-  for (let run = 0; run < part.runs.length; run += 4) {
-    const [vertex = 0, vertexCount = 0, place = 0, placeCount = 0] = part.runs.subarray(run);
-    const numbers = [3 * vertices, 3 * (vertices + vertexCount)] as const;
-    overwrite(position, 3 * vertex, part.positions.subarray(...numbers));
-    overwrite(normal, 3 * vertex, part.normals.subarray(...numbers));
-    overwrite(index, place, part.indices.subarray(places, places + placeCount));
-    vertices += vertexCount;
-    places += placeCount;
-  }
-}
-
-function dropStandIns(geometry: BufferGeometry): boolean {
-  const all = Object.values(attributesOf(geometry)).filter((it) => it != null);
-  return all.map(dropStandIn).every(Boolean);
-}
-
-/** The points are the ones of the surface and are on the graphics card only once. */
-function createEdgeGeometry(session: CoreSession, meshId: MeshId, surface: BufferGeometry) {
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', surface.getAttribute('position'));
-  geometry.boundingSphere = surface.boundingSphere;
-  session.withRenderBuffers(meshId, ({ indices, triangleFaces }) => {
-    geometry.setIndex(uploadOnce(edgeIndices(indices, triangleFaces), 1));
-  });
-  return geometry;
 }

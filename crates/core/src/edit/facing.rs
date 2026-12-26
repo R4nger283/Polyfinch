@@ -9,9 +9,39 @@ use super::space::exact;
 use super::topology::Topology;
 use super::{ElementKind, Elements, Outcome, Work};
 use crate::boxes::around;
+use crate::document::Document;
 use crate::error::CoreError;
 use crate::mesh::MeshData;
 use crate::picking::crossing;
+
+impl Document {
+    /// Whether the edited object shows its inner side as a whole, which only a closed body can.
+    pub fn is_inside_out(&self) -> Result<bool, CoreError> {
+        let Some(edit) = self.edit() else {
+            return Ok(false);
+        };
+        let mesh = self.mesh(self.object(edit.object)?.mesh)?;
+        let Some(bounds) = mesh.bounds() else {
+            return Ok(false);
+        };
+        // Counted from a corner of the box, so that a body far from its origin loses no digits.
+        let origin = exact(bounds.min);
+        let place = |&point: &u32| exact(mesh.points()[point as usize]) - origin;
+        let part = |face: &[u32]| match face {
+            [first, rest @ ..] => {
+                let (first, next) = (place(first), rest.iter().skip(1));
+                let sides = rest.iter().zip(next);
+                sides
+                    .map(|(a, b)| first.dot(place(a).cross(place(b))))
+                    .sum()
+            }
+            [] => 0.0,
+        };
+        let enclosed = mesh.faces().map(part).sum::<f64>() / 6.0;
+        let room = (exact(bounds.max) - origin).element_product();
+        Ok(enclosed < -1e-6 * room)
+    }
+}
 
 /// Turns the front of the selected faces to the back.
 pub(crate) fn flip(work: &Work) -> Result<Outcome, CoreError> {

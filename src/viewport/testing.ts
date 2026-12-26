@@ -1,4 +1,80 @@
+import type { BufferGeometry, GLBufferAttribute } from 'three';
+
 import type { EditInfo, ObjectInfo } from '../session';
+import type { GraphicsMemory } from './shapes';
+
+/** The part of WebGL that keeps the shapes, and a way to look into it. */
+export function graphicsMemory() {
+  const names = {
+    ...{ COPY_WRITE_BUFFER: 1, ELEMENT_ARRAY_BUFFER: 2, VERTEX_ARRAY_BINDING: 3 },
+    ...{ STATIC_DRAW: 4, FLOAT: 5, UNSIGNED_INT: 6 },
+  };
+  const forIndices = names.ELEMENT_ARRAY_BUFFER;
+  const buffers = new Map<WebGLBuffer, ArrayBuffer>();
+  const bound = new Map<number, WebGLBuffer | null>();
+  /** Where each buffer was bound first: WebGL draws with no others as indices. */
+  const firstPlaces = new Map<WebGLBuffer, number>();
+  /** That of Three.js, which remembers what is bound there. */
+  const inUse = {};
+  let vertexArray: object | null = inUse;
+  const memory = {
+    /** How many numbers have been written. */
+    sent: 0,
+    buffers,
+    gl: {
+      ...names,
+      createBuffer: () => ({}) as WebGLBuffer,
+      getParameter: () => vertexArray,
+      bindVertexArray(array: object | null) {
+        vertexArray = array;
+      },
+      bindBuffer(place: number, buffer: WebGLBuffer | null) {
+        if (place === forIndices && vertexArray) throw new Error('Three.js draws with this one');
+        bound.set(place, buffer);
+        if (buffer && !firstPlaces.has(buffer)) firstPlaces.set(buffer, place);
+      },
+      bufferData(place: number, bytes: number) {
+        const buffer = bound.get(place);
+        if (buffer) buffers.set(buffer, new ArrayBuffer(bytes));
+      },
+      bufferSubData(
+        place: number,
+        at: number,
+        numbers: Float32Array | Uint32Array,
+        from: number,
+        count: number,
+      ) {
+        const buffer = buffers.get(bound.get(place) ?? {});
+        if (!buffer) throw new Error('no buffer to write to');
+        const Numbers = numbers instanceof Float32Array ? Float32Array : Uint32Array;
+        new Numbers(buffer, at, count).set(numbers.subarray(from, from + count));
+        memory.sent += count;
+      },
+      deleteBuffer(buffer: WebGLBuffer | null) {
+        if (buffer) buffers.delete(buffer);
+      },
+    } as unknown as GraphicsMemory,
+    read(attribute: unknown): number[] {
+      const { buffer, type } = attribute as GLBufferAttribute;
+      const bytes = buffers.get(buffer);
+      if (!bytes) throw new Error('the buffer is gone');
+      return [...(type === memory.gl.FLOAT ? new Float32Array(bytes) : new Uint32Array(bytes))];
+    },
+    /** Everything that a geometry draws with, by name. */
+    readAll({ attributes, index }: BufferGeometry): Record<string, number[]> {
+      if (vertexArray !== inUse) throw new Error('Three.js would draw with another vertex array');
+      const all = Object.entries({ ...attributes, index });
+      return Object.fromEntries(
+        all.map(([name, own]) => {
+          const place = firstPlaces.get((own as unknown as GLBufferAttribute).buffer);
+          if ((place === forIndices) !== (name === 'index')) throw new Error(`nothing is drawn`);
+          return [name, memory.read(own)];
+        }),
+      );
+    },
+  };
+  return memory;
+}
 
 /** An object for unit tests. Its mesh has the id of the object plus 100, unless told otherwise. */
 export const objectInfo = (id: number, change: Partial<ObjectInfo> = {}): ObjectInfo => ({

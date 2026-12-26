@@ -866,6 +866,27 @@ fn faces_that_are_inside_out_are_found() {
     }
 }
 
+#[test]
+fn a_body_that_is_inside_out_is_known() {
+    let is_inside_out = |session: &Session| session.document().is_inside_out().unwrap();
+    for (shape, away) in [(cube(1.0).unwrap(), 0.0), (cylinder(), 4000.0)] {
+        let points = shape.points().iter().map(|&[x, y, z]| [x + away, y, z]);
+        let shape = shape.with_points(points.collect()).unwrap();
+        let mut session = edit(shape, Transform::default());
+        assert!(!is_inside_out(&session));
+        run(&mut session, Command::SelectBy { by: SelectBy::All });
+        run(&mut session, Command::FlipFaces {});
+        assert!(is_inside_out(&session));
+        run(&mut session, Command::StopEditing {});
+        assert!(!is_inside_out(&session));
+    }
+    // A sheet has no inside.
+    let mut session = edit(plane_grid(1.0, 3).unwrap(), Transform::default());
+    run(&mut session, Command::SelectBy { by: SelectBy::All });
+    run(&mut session, Command::FlipFaces {});
+    assert!(!is_inside_out(&session));
+}
+
 /// Cubes with the same middle, all of them looking outwards.
 fn nested_cubes(sizes: &[f32]) -> MeshData {
     let cube = cube(1.0).unwrap();

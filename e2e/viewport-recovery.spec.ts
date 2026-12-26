@@ -3,10 +3,32 @@ import { byId, getCamera, settle, waitForApp } from './app';
 import { expect, test } from './test';
 
 type Hooked = typeof globalThis & {
-  __polyfinch: { whenIdle(): Promise<void> };
+  __polyfinch: { whenIdle(): Promise<void>; session: { loadTestGrid(segments: number): void } };
   restoreContext(): void;
   requestedFrames: number;
 };
+
+/** As when its driver gives up, or its memory is not enough. */
+const loseGraphicsCard = (app: Page) =>
+  byId(app, 'viewport.canvas').evaluate(async (canvas: HTMLCanvasElement) => {
+    const lose = canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context');
+    if (!lose) throw new Error('WEBGL_lose_context is missing');
+    const lost = new Promise((resolve) =>
+      canvas.addEventListener('webglcontextlost', resolve, { once: true }),
+    );
+    lose.loseContext();
+    await lost;
+    (window as unknown as Hooked).restoreContext = () => lose.restoreContext();
+  });
+
+async function bringGraphicsCardBack(app: Page) {
+  await app.evaluate(async () => {
+    const hooked = window as unknown as Hooked;
+    hooked.restoreContext();
+    await hooked.__polyfinch.whenIdle();
+  });
+  await settle(app);
+}
 
 const picture = async (app: Page) =>
   (await byId(app, 'viewport.canvas').screenshot({ animations: 'disabled' })).toString('base64');
@@ -19,20 +41,42 @@ async function middleOf(app: Page) {
 
 test('the picture is the same after the graphics card was lost and came back', async ({ app }) => {
   const before = await picture(app);
-  await byId(app, 'viewport.canvas').evaluate(async (canvas: HTMLCanvasElement) => {
-    const lose = canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context');
-    if (!lose) throw new Error('WEBGL_lose_context is missing');
-    const lost = new Promise((resolve) => canvas.addEventListener('webglcontextlost', resolve));
-    lose.loseContext();
-    await lost;
-    (window as unknown as Hooked).restoreContext = () => lose.restoreContext();
-  });
-  await app.evaluate(async () => {
-    const hooked = window as unknown as Hooked;
-    hooked.restoreContext();
-    await hooked.__polyfinch.whenIdle();
-  });
-  await settle(app);
+  await loseGraphicsCard(app);
+  await bringGraphicsCardBack(app);
+  expect((await picture(app)) === before, 'same picture').toBe(true);
+});
+
+test('the 3D view says so when the graphics card does not come back', async ({ app }) => {
+  const before = await picture(app);
+  const message = byId(app, 'viewport.loss');
+  await loseGraphicsCard(app);
+  await expect(message).toBeVisible();
+  await bringGraphicsCardBack(app);
+  await expect(message).toHaveCount(0);
+  expect((await picture(app)) === before, 'same picture').toBe(true);
+});
+
+test('what the graphics card has twice failed to take is not drawn until it is gone', async ({
+  app,
+}) => {
+  const show = (segments: number) =>
+    app.evaluate(async (count) => {
+      const { __polyfinch } = window as unknown as Hooked;
+      __polyfinch.session.loadTestGrid(count);
+      await __polyfinch.whenIdle();
+    }, segments);
+  const message = byId(app, 'viewport.loss');
+  await show(4);
+  const before = await picture(app);
+  await show(512);
+  await loseGraphicsCard(app);
+  await bringGraphicsCardBack(app);
+  await expect(message).toHaveCount(0);
+  await loseGraphicsCard(app);
+  await bringGraphicsCardBack(app);
+  await expect(message).toBeVisible();
+  await show(4);
+  await expect(message).toHaveCount(0);
   expect((await picture(app)) === before, 'same picture').toBe(true);
 });
 

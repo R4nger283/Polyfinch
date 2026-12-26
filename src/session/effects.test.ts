@@ -151,6 +151,35 @@ it('does not try again what has crashed', async () => {
   expect(effects.isCalculating()).toBe(false);
 });
 
+it('asks once more when the core wants to try with less', async () => {
+  const { core, asked, announced, effects } = setUp();
+  core.waiting = 1;
+  core.failErrand = () => {
+    core.heard.push('failed');
+    core.isAsked = false;
+    return 'null';
+  };
+  effects.look();
+  await pass();
+  asked[0]?.refuse(new CoreError('job.crashed', 'error.job.crashed'));
+  await pass();
+  expect([core.heard, announced, asked.length]).toEqual([['failed'], ['null'], 2]);
+  expect(effects.isCalculating()).toBe(true);
+  asked[1]?.answer([4]);
+  await pass();
+  expect([core.heard, effects.isCalculating()]).toEqual([['failed', 'answer 4'], false]);
+});
+
+it('keeps no answer in memory that the core has taken', async () => {
+  const core = fakeCore();
+  const taking = vi.spyOn(core, 'finishErrand');
+  const calculate = () => Promise.resolve(new Uint8Array(1000));
+  core.waiting = 1;
+  createEffects(core, { calculate }, () => undefined).look();
+  await pass();
+  expect(taking.mock.calls.map(([answer]) => answer.byteLength)).toEqual([0]);
+});
+
 it('takes an answer that makes no sense for a failure', async () => {
   const { core, asked, effects } = setUp();
   core.waiting = 1;

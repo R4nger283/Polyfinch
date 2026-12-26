@@ -5,7 +5,6 @@ import { createSession, type CoreSession, type Ray } from '../../session';
 import type { CameraState, DragInfo, ScreenBox } from '../../viewport';
 import { defaultSettings } from '../state/settings';
 import { useUi } from '../state/store';
-import { looksInwards } from './looks';
 import { watchForTips, type TipOptions } from './watchTips';
 
 const wasmFile = '../../../crates/core-wasm/pkg/polyfinch_core_bg.wasm';
@@ -259,7 +258,7 @@ describe('what is watched', () => {
     };
     start();
     expect(tip()).toBeNull();
-    expect(looksInwards(session, session.objects()[0]!)).toBe(false);
+    expect(session.isInsideOut()).toBe(false);
     session.execute({ name: 'edit.selectBy', params: { by: 'all' } });
     session.execute({ name: 'mesh.flip', params: {} });
     session.execute({ name: 'edit.stop', params: {} });

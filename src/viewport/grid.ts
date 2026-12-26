@@ -66,11 +66,11 @@ const FRAGMENT_SHADER = /* glsl */ `
     color = mix(color, alongColor, axis.y);
     alpha = max(alpha, max(axis.x, axis.y));
 
-    // Towards the horizon a pixel covers more than all of the plate, and would seem to be its rim.
-    vec2 perPixel = fwidth(ground);
-    vec2 pixels = plateHalf / perPixel;
-    float isLarge = smoothstep(1.0, 3.0, min(pixels.x, pixels.y));
-    if (isLarge > 0.0) {
+    if (plateHalf.x > 0.0) {
+      // Towards the horizon a pixel covers more than all of the plate, and would seem to be its rim.
+      vec2 perPixel = fwidth(ground);
+      vec2 pixels = plateHalf / perPixel;
+      float isLarge = smoothstep(1.0, 3.0, min(pixels.x, pixels.y));
       vec2 toRim = (plateHalf - abs(ground - plateCenter)) / perPixel;
       float within = min(toRim.x, toRim.y);
       float surface = 0.14 * isLarge * clamp(within + 0.5, 0.0, 1.0);

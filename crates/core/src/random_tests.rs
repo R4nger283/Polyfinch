@@ -31,6 +31,7 @@ use crate::edit::{
 use crate::errands::Calculator;
 use crate::error::CoreError;
 use crate::examples;
+use crate::file::Parcel;
 use crate::frames::{Around, Axes};
 use crate::image::{Facing, ImageDepth, ImageLook};
 use crate::io::{ExportOptions, formats};
@@ -1478,7 +1479,7 @@ struct Patient {
     journal: String,
     file: Option<Vec<u8>>,
     calculator: Calculator,
-    question: Option<Vec<u8>>,
+    question: Option<Parcel>,
     chance: Chance,
     window: Window,
 }
@@ -1555,10 +1556,11 @@ impl Patient {
         self.window.look(self.session.document());
     }
 
-    fn answer(&mut self, question: &[u8]) {
-        let answer = self.calculator.answer(question).unwrap().unwrap();
+    fn answer(&mut self, question: &Parcel) {
+        let answer = self.calculator.answer(&question.to_vec()[..]);
+        let answer = answer.unwrap().unwrap();
         let is_overtaken = self.session.is_errand_overtaken();
-        let change = self.session.finish_errand(&answer).unwrap();
+        let change = self.session.finish_errand(&answer.to_vec()[..]).unwrap();
         assert!(is_overtaken || change.is_some(), "a result that got lost");
     }
 
@@ -1822,6 +1824,7 @@ fn look(document: &Document, seed: u64) {
     let _ = document.slide_rail(place);
     let _ = document.point_rails(place);
     let _ = document.bevel_room();
+    let _ = document.is_inside_out();
     let _ = document.snap_source(place);
     let to = chance.pick(&[SnapTo::Corner, SnapTo::Edge, SnapTo::Face]);
     let rest = [SnapRest::Stretches, SnapRest::Stays, SnapRest::ComesAlong];

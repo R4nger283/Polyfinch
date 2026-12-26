@@ -1020,7 +1020,17 @@
   },
   "viewport": {
     "label": "3D görünüm",
-    "gridScale": "Bir kare: {{spacing, length}}"
+    "gridScale": "Bir kare: {{spacing, length}}",
+    "loss": {
+      "gone": {
+        "title": "3D görünüm durdu",
+        "body": "Ekran kartı yanıt vermiyor. Modeline bir şey olmadı: kaydet, sonra Polyfinch'i kapatıp yeniden aç."
+      },
+      "tooLarge": {
+        "title": "Model şu an çizilemiyor",
+        "body": "Bu kadar büyük bir model için ekran kartının belleği yetmiyor. Modeline bir şey olmadı. Geri Al'a bas ya da Sahne Listesi'nden büyük bir nesneyi sil."
+      }
+    }
   },
   "nav": {
     "label": "Görünümde gezinme",
@@ -1276,7 +1286,7 @@
       "noPartner": "Bu efekt için bir nesne daha gerekiyor. Aşağıdaki listeden seç.",
       "circle": "Bu iki nesne birbirini bekliyor: ötekinin şekli de bu nesneye bağlı. Bu yüzden bu efekt şimdilik uygulanmıyor. Başka bir nesne seç ya da ötekinin efektini kaldır.",
       "notTouching": "Bu iki nesne birbirine değmiyor, bu yüzden bu efekt şimdilik bir şey yapmıyor. İç içe girecek biçimde yaklaştır.",
-      "failed": "Bu efekt hesaplanamadı, büyük olasılıkla bellek yetmedi. Nesne efektsiz görünüyor. Ayarını düşürüp yeniden dene."
+      "failed": "Bu efekt hesaplanamadı, büyük olasılıkla bu bilgisayarın belleği yetmedi; bu yüzden şimdilik uygulanmıyor. Ayarını düşür ya da başka programları kapatıp bu efekti kapat ve yeniden aç."
     },
     "makePermanent": "Kalıcı Yap",
     "makePermanentHelp": "Gördüğün şekil nesnenin kendi şekli olur; artık her parçasını düzenleyebilirsin, ama efektin ayarı kalmaz. Üstündeki açık efektler de birlikte kalıcı olur."
