@@ -43,6 +43,10 @@ pub(super) struct Draft<'a> {
     pub meshes: Vec<MeshData>,
     pub objects: Vec<ImportedObject>,
     pub losses: BTreeMap<Loss, u32>,
+    /// Whether the objects are parts of one thing.
+    pub is_one: bool,
+    /// Whether the file says where things stand.
+    pub is_placed: bool,
     default_name: String,
     triangles_left: usize,
     progress: Progress<'a>,
@@ -55,10 +59,17 @@ impl<'a> Draft<'a> {
             meshes: Vec::new(),
             objects: Vec::new(),
             losses: BTreeMap::new(),
+            is_one: false,
+            is_placed: true,
             default_name: clean_name(default_name),
             triangles_left: MAX_TRIANGLES,
             progress,
         }
+    }
+
+    /// The name of the group that they come in, if any.
+    pub fn group(&self) -> Option<String> {
+        (self.is_one && self.objects.len() > 1).then(|| self.default_name.clone())
     }
 
     /// To be called for every line or face with its number. `done` of `all` in any measure;

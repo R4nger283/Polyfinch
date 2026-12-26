@@ -406,6 +406,7 @@ impl Chance {
                 Command::ImportObjects {
                     meshes: vec![shape.unwrap_or_else(|_| odd_mesh()), odd_mesh()],
                     objects: (0..self.below(4)).map(|_| object(self)).collect(),
+                    group: self.one_in(2).then(|| self.text("Grup")),
                 }
             }
             Command::PasteObjects { clip, .. } => {

@@ -31,6 +31,7 @@ mod magnet;
 mod mesh;
 mod mesh_json;
 mod modifiers;
+mod pen;
 mod picking;
 mod placement;
 #[cfg(test)]

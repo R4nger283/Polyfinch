@@ -1,11 +1,12 @@
 import { Trigger } from '@radix-ui/react-dropdown-menu';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Hint } from '../components/Hint';
 import { useUi } from '../state/store';
 import type { ToolContext, ToolDefinition } from './registry';
 import { runTool } from './runTool';
 import { blenderName, taughtAs, toolText } from './toolText';
-import { useEditInfo } from './useEditing';
+import { useEditState } from './useEditing';
 import { useShortcutText } from './useShortcutText';
 
 interface ToolButtonProps {
@@ -23,7 +24,8 @@ interface ToolButtonProps {
   idle?: boolean;
 }
 
-export function ToolButton({
+/** There are dozens of them, and what is around them may be drawn again with each step of a drag. */
+export const ToolButton = memo(function ToolButton({
   tool,
   context,
   className,
@@ -35,7 +37,7 @@ export function ToolButton({
 }: ToolButtonProps) {
   const { t } = useTranslation();
   const level = useUi((state) => state.settings.level);
-  const edited = useEditInfo(context?.session);
+  const edited = useEditState(context?.session);
   const isOn = useUi((state) => tool.isOn?.(state, edited));
   const shortcut = useShortcutText(tool);
   const name = toolText(t, tool, 'name');
@@ -69,4 +71,4 @@ export function ToolButton({
       {tool.menu ? <Trigger asChild>{button}</Trigger> : button}
     </Hint>
   );
-}
+});

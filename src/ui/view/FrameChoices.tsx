@@ -3,10 +3,13 @@ import type { CoreSession } from '../../session';
 import { Segments } from '../components/Choices';
 import { Hint } from '../components/Hint';
 import type { TextKey } from '../i18n';
-import { useSceneObjects } from '../scene/useSessionValue';
+import { useSessionValue } from '../scene/useSessionValue';
 import { useUi } from '../state/store';
 import { useActiveTool, useEditing } from '../tools/useEditing';
 import { aroundOffer, axesOffer } from './frameOffers';
+
+const countMoved = (session: CoreSession) =>
+  session.objects().filter((it) => it.selected && it.visible).length;
 
 /** Around what and along which axes the current tool works; only in Advanced mode. */
 export function FrameChoices({ session }: { session: CoreSession }) {
@@ -15,7 +18,7 @@ export function FrameChoices({ session }: { session: CoreSession }) {
   const { changeSettings, notify } = useUi.getState();
   const tool = useActiveTool(session);
   const isEditing = useEditing(session) !== null;
-  const count = useSceneObjects(session).filter((it) => it.selected && it.visible).length;
+  const count = useSessionValue(session, countMoved);
   if (settings.level === 'basic') return null;
   if (tool !== 'move' && tool !== 'rotate' && tool !== 'resize') return null;
 

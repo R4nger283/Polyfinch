@@ -1,8 +1,10 @@
 //! Where new things go so that they do not end up inside others.
 
 use crate::clip::Clip;
+use crate::command::Command;
 use crate::document::{Document, ObjectId};
 use crate::error::CoreError;
+use crate::io::Imported;
 use crate::mesh::{Bounds, MeshData};
 use crate::shapes::Shape;
 use crate::text::Text;
@@ -103,6 +105,32 @@ impl Document {
     }
 }
 
+impl Imported {
+    /// Adds what was found to this document. What has no place of its own stands beside
+    /// everything else.
+    pub fn command_for(self, document: &Document) -> Command {
+        let mut command = self.command;
+        if let Command::ImportObjects {
+            meshes, objects, ..
+        } = &mut command
+            && !self.is_placed
+        {
+            let boxes = objects.iter().filter_map(|object| {
+                let local = meshes.get(object.mesh as usize)?.bounds()?;
+                Some(object.transform.apply_to_bounds(local))
+            });
+            if let Some(all) = boxes.reduce(Bounds::joined) {
+                let [x, y] = document.free_shift(all, true);
+                for object in objects {
+                    object.transform.position[0] += x;
+                    object.transform.position[1] += y;
+                }
+            }
+        }
+        command
+    }
+}
+
 fn shifted(bounds: Bounds, [x, y]: [f32; 2]) -> Bounds {
     let shift = [x, y, 0.0];
     Bounds {
@@ -120,7 +148,7 @@ fn overlap_from_above(a: &Bounds, b: &Bounds) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::command::Command;
+    use crate::examples::import_command;
 
     const CUBE: Shape = Shape::Cube { size: 1.0 };
 
@@ -191,6 +219,26 @@ mod tests {
         let ids: Vec<_> = document.object_ids().collect();
         let [x, y, z] = document.offset_for_copies(&ids).unwrap();
         assert_eq!((x > 1000.0, y, z), (true, 0.0, 0.0));
+    }
+
+    #[test]
+    fn a_drawing_finds_room_and_a_model_stays_where_its_file_says() {
+        let x_in = |document: &Document, is_placed| {
+            let imported = Imported {
+                command: import_command(1).unwrap(),
+                is_placed,
+                warnings: vec![],
+            };
+            match imported.command_for(document) {
+                Command::ImportObjects { objects, .. } => objects[0].transform.position[0],
+                other => panic!("{}", other.name()),
+            }
+        };
+        let mut document = Document::default();
+        assert_eq!(x_in(&document, false), 0.0);
+        add_near(&mut document, [0.0; 2]);
+        assert_eq!(x_in(&document, false), 1.5);
+        assert_eq!(x_in(&document, true), 0.0);
     }
 
     #[test]

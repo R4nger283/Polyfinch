@@ -12,12 +12,12 @@ import { BrushSelectIcon } from '../icons';
 import { fittingBrush } from '../state/settings';
 import { softSelection } from '../state/settings';
 import { useUi } from '../state/store';
-import { useSceneObjects } from '../scene/useSessionValue';
+import { useSessionValue } from '../scene/useSessionValue';
 import { exposeTestHook } from '../testHook';
 import { SnapIcon, SoftIcon } from '../icons';
 import { fitReach, tools, type ToolContext, type ToolDefinition } from '../tools/registry';
 import { ToolButton } from '../tools/ToolButton';
-import { useActiveTool, useEditInfo, useEditing } from '../tools/useEditing';
+import { useActiveTool, useEditState, useEditing } from '../tools/useEditing';
 import { CutLine } from './CutLine';
 import { DragLabel } from './DragLabel';
 import { followPointer } from './followPointer';
@@ -108,7 +108,7 @@ export function ViewportPane({ session, viewport, context, onViewport }: Viewpor
     viewport?.setSnapping(snapping, snapTo);
   }, [viewport, snapping, snapTo]);
   // The soft selection may be on already, with a reach from an object of another size.
-  const edited = useEditInfo(session)?.object ?? null;
+  const edited = useEditState(session)?.object ?? null;
   useEffect(() => {
     if (soft && edited !== null) fitReach(session);
   }, [session, soft, edited]);
@@ -159,13 +159,16 @@ export function ViewportPane({ session, viewport, context, onViewport }: Viewpor
   );
 }
 
+const countHidden = (session: CoreSession) =>
+  session.objects().filter(({ visible }) => !visible).length;
+
 /**
  * Everything that changes what is seen or done until it is switched off again (rule 9). First the
  * switches, which always fit into one row; then what comes and goes.
  */
 function ViewChips({ session, context }: { session: CoreSession; context: ToolContext | null }) {
   const { t } = useTranslation();
-  const hidden = useSceneObjects(session).filter(({ visible }) => !visible).length;
+  const hidden = useSessionValue(session, countHidden);
   const { level, snapping, soft } = useUi((state) => state.settings);
   const activeTool = useActiveTool(session);
   // The search gives them to beginners as well, who must then find the way back.

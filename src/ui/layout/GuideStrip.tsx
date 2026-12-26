@@ -14,7 +14,7 @@ import { lookWider } from '../tools/finderTools';
 import { attempt, runTool } from '../tools/runTool';
 import { ToolButton } from '../tools/ToolButton';
 import { toolText } from '../tools/toolText';
-import { useActiveTool, useEditInfo, useEditing } from '../tools/useEditing';
+import { useActiveTool, useEditState, useEditing } from '../tools/useEditing';
 import { useKnife } from '../view/useKnife';
 import { KnifeHints } from './KnifeHints';
 
@@ -30,7 +30,7 @@ export function GuideStrip({ context }: { context: ToolContext | null }) {
   const notice = useUi((state) => state.notice);
   const activeTool = useActiveTool(context?.session) ?? 'select';
   const isEditing = useEditing(context?.session) !== null;
-  const edited = useEditInfo(context?.session);
+  const edited = useEditState(context?.session);
   const chosenFaces = edited?.kind === 'faces' ? edited.selected : 0;
   /** Not all of them: that would be the whole object. */
   const onlyFaces = chosenFaces > 0 && chosenFaces !== edited?.faces;

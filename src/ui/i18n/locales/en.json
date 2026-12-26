@@ -213,7 +213,7 @@
     },
     "importFile": {
       "name": "Import",
-      "description": "Adds a model made in another program to the scene: glTF, OBJ, STL.",
+      "description": "Adds a model (glTF, OBJ, STL) or a drawing (SVG) made in another program to the scene.",
       "blender": "Import"
     },
     "exportFile": {
@@ -1540,12 +1540,13 @@
       "compressed": "The model in this file is compressed and Polyfinch cannot unpack it. Export it again with compression (Draco, meshopt) turned off.",
       "externalFile": "The model itself is in another file. Export it as a single file (.glb) and choose that one.",
       "empty": "There is no model to show in this file. Choose another file.",
+      "emptyDrawing": "There is no area in this drawing that could become a shape. Turn text and pictures into paths in the drawing program and save it again.",
       "tooDetailed": "This model has too much detail. At most {{max}} triangles can be imported. Simplify it in the program that made it and try again.",
       "tooManyObjects": "This file has too many objects. At most {{max}} can be imported. Join some of them in the program that made the model and try again.",
       "sizeOutOfRange": "The size of this model cannot be used: it must be between {{min, length}} and {{max, length}}. Choose another unit and try again."
     },
     "format": {
-      "unknown": "Polyfinch cannot do this with that kind of file. Try glTF, OBJ or STL for a model, PNG or JPEG for a picture."
+      "unknown": "Polyfinch cannot do this with that kind of file. Try glTF, OBJ or STL for a model, SVG for a drawing, PNG or JPEG for a picture."
     },
     "export": {
       "empty": "There is nothing to export. Add an object to the scene or show the hidden ones.",
@@ -1774,7 +1775,11 @@
       "skins": "Skeletons that were left out: {{count}}. The model may stand differently.",
       "animations": "Animations that were left out: {{count}}.",
       "shapeKeys": "Changes of shape (such as facial expressions) that were left out: {{count}}. The model came in its first shape.",
-      "unknownExtensions": "Extra features in the file that Polyfinch does not know: {{count}}. If something is missing, save the model as STL or OBJ and try that."
+      "unknownExtensions": "Extra features in the file that Polyfinch does not know: {{count}}. If something is missing, save the model as STL or OBJ and try that.",
+      "colours": "Colours of the drawing that were left out: {{count}}. Each one became a part of its own; to keep them apart, one stands a little higher than the other.",
+      "texts": "Texts in the drawing that were left out: {{count}}. Turn them into paths in the drawing program and try again, or use the Text tool here.",
+      "pictures": "Pictures inside the drawing that were left out: {{count}}.",
+      "drawingEffects": "Effects of the drawing such as masks, shadows and blur that were left out: {{count}}. Some places may look different."
     }
   },
   "transfer": {
@@ -1802,7 +1807,7 @@
     "isLocked": "Locked picture"
   },
   "import": {
-    "fileKind": "3D models",
+    "fileKind": "3D models and drawings",
     "title": "\"{{name}}\" was added",
     "keep": "OK",
     "undo": "Take it back",

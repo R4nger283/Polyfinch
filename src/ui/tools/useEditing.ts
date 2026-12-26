@@ -1,18 +1,42 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { CoreSession, EditInfo, ElementKind } from '../../session';
 import type { ViewTool } from '../../viewport';
+import { steady } from '../scene/steady';
 import { useUi } from '../state/store';
+
+const lasting = [
+  ...(['object', 'kind', 'mirror', 'points', 'edges', 'faces', 'openEdges', 'sharpEdges'] as const),
+  ...(['selected', 'selectedPoints', 'selectedFaces'] as const),
+];
+
+/**
+ * The object that is being edited, without the place of what is selected. A drag changes that with
+ * every step, and all that asks for it is drawn again each time.
+ */
+export type EditState = Pick<EditInfo, (typeof lasting)[number]>;
+
+/** The same object until something in it changes. */
+export const editState = steady<EditState | null>(
+  (session) => session.editInfo(),
+  (last, now) => last !== null && lasting.every((key) => now?.[key] === last[key]),
+);
+
+export const useEditState = (session: CoreSession | undefined): EditState | null =>
+  useEdited(session, editState);
 
 /** What clicks select while an object is being edited; null while whole objects are moved about. */
 export const useEditing = (session: CoreSession | undefined): ElementKind | null =>
-  useEditInfo(session)?.kind ?? null;
+  useEdited(session, (session) => session.editInfo()?.kind ?? null);
 
-export function useEditInfo(session: CoreSession | undefined): EditInfo | null {
+function useEdited<T>(
+  session: CoreSession | undefined,
+  read: (session: CoreSession) => T | null,
+): T | null {
   const subscribe = useCallback(
     (onChange: () => void) => session?.subscribe(onChange) ?? (() => undefined),
     [session],
   );
-  return useSyncExternalStore(subscribe, () => session?.editInfo() ?? null);
+  return useSyncExternalStore(subscribe, () => (session ? read(session) : null));
 }
 
 /** Tools for parts of an object have no use for whole ones, and wait until it is edited again. */

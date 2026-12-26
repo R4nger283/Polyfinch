@@ -10,6 +10,7 @@ catalog = ["dep:schemars"]
 
 [dependencies]
 base64.workspace = true
+clipper2-rust.workspace = true
 crc32fast.workspace = true
 glam.workspace = true
 manifold-rust.workspace = true
@@ -19,6 +20,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 ttf-parser.workspace = true
+usvg.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

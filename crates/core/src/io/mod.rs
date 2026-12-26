@@ -13,6 +13,7 @@ mod parcel;
 mod problem;
 mod space;
 mod stl;
+mod svg;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -33,7 +34,7 @@ use space::{Space, placing, to_f32};
 pub use space::{Unit, UpAxis};
 
 /// The order is the one in which the window offers them.
-static FORMATS: &[Format] = &[gltf::FORMAT, obj::FORMAT, stl::FORMAT];
+static FORMATS: &[Format] = &[gltf::FORMAT, obj::FORMAT, stl::FORMAT, svg::FORMAT];
 
 /// Reading more than this needs too much of the memory that WASM can have.
 const MAX_FILE_MEGABYTES: u32 = 512;
@@ -131,8 +132,11 @@ pub struct ImportOptions {
 /// What was found in a file. See [`Imported::to_parcel`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Imported {
-    /// Adds what was found; nothing has changed until it is carried out.
+    /// Adds what was found; nothing has changed until it is carried out. [`Self::command_for`]
+    /// also looks for a place.
     pub command: Command,
+    /// Whether the file says where things stand. A drawing does not.
+    pub is_placed: bool,
     /// What the file had and the scene will not have; empty when everything came along.
     pub warnings: Vec<ImportWarning>,
 }
@@ -175,7 +179,9 @@ pub fn import_with_progress(
     });
     Ok(Imported {
         warnings: warnings.collect(),
+        is_placed: draft.is_placed,
         command: Command::ImportObjects {
+            group: draft.group(),
             meshes: draft.meshes,
             objects: draft.objects,
         },
@@ -411,6 +417,12 @@ mod tests {
         MeshData::new(points, vec![0, 5, 8], faces).unwrap()
     }
 
+    /// The formats that can also be written.
+    fn written() -> impl Iterator<Item = &'static str> {
+        let formats = FORMATS.iter().filter(|format| format.write.is_some());
+        formats.map(|format| format.id)
+    }
+
     fn turned() -> Transform {
         Transform::at([4.0, -3.0, 0.5])
             .with_degrees([30.0, -40.0, 75.0])
@@ -504,7 +516,7 @@ mod tests {
 
     #[test]
     fn every_shape_comes_back_from_every_format() {
-        for format in FORMATS.iter().map(|format| format.id) {
+        for format in written() {
             for shape in shapes() {
                 let hint = format!("{format} {shape:?}");
                 let mut document = Document::default();
@@ -538,7 +550,7 @@ mod tests {
         for transform in [Transform::default(), turned()] {
             let mut document = Document::default();
             document.add_mesh_object("flag", flag(), transform);
-            for format in FORMATS.iter().map(|format| format.id) {
+            for format in written() {
                 for unit in [None, Some(Unit::Centimetre), Some(Unit::Inch)] {
                     for up in [None, Some(UpAxis::Y), Some(UpAxis::Z)] {
                         let bytes = document.export(&ExportOptions {
@@ -660,9 +672,11 @@ mod tests {
     fn formats_are_listed_and_unknown_ones_refused() {
         let list = formats();
         let ids: Vec<_> = list.iter().map(|info| info.id).collect();
-        assert_eq!(ids, ["gltf", "obj", "stl"]);
+        assert_eq!(ids, ["gltf", "obj", "stl", "svg"]);
         assert_eq!(list[0].extensions, ["glb", "gltf"]);
-        assert!(list.iter().all(|info| info.can_import && info.can_export));
+        assert!(list.iter().all(|info| info.can_import));
+        // Drawings are flat, models are not.
+        assert_eq!(list.iter().position(|info| !info.can_export), Some(3));
         assert_eq!((list[2].unit, list[2].up), (Unit::Millimetre, UpAxis::Z));
         assert!(list[0].options.is_empty());
 
@@ -736,6 +750,7 @@ mod tests {
             .into();
         samples.push(("gltf", gltf::sample_text()));
         samples.push(("stl", stl::SAMPLE_TEXT.into()));
+        samples.push(("svg", svg::SAMPLE.into()));
         for (format, bytes) in samples {
             assert!(import(&bytes, &import_options(format)).is_ok(), "{format}");
             let mut refused = 0;

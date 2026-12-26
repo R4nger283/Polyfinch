@@ -262,7 +262,7 @@ describe('an import', () => {
 
   it('refuses what is no model and says which formats there are', () => {
     const formats = JSON.parse(fileFormats()) as FormatInfo[];
-    expect(formats.map(({ id }) => id)).toEqual(['gltf', 'obj', 'stl']);
+    expect(formats.map(({ id }) => id)).toEqual(['gltf', 'obj', 'stl', 'svg']);
     for (const { id } of formats) {
       const file = new Uint8Array([1, 2, 3]);
       const read = () => readFile(file, JSON.stringify({ format: id }), () => undefined);

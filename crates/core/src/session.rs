@@ -1441,6 +1441,7 @@ mod tests {
                 mesh: 0,
                 transform: Default::default(),
             }],
+            group: None,
         };
         assert!(command.geometry_bytes() > LONGEST_LINE);
         command

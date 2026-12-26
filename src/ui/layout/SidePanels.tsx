@@ -9,7 +9,12 @@ import { LastOperation } from '../scene/LastOperation';
 import { ObjectProperties, SelectionSummary } from '../scene/ObjectProperties';
 import { SceneList } from '../scene/SceneList';
 import { sceneTree, selectedGroup } from '../scene/tree';
-import { useSceneGroups, useSceneObjects, useSessionValue } from '../scene/useSessionValue';
+import {
+  useListedObjects,
+  useSceneGroups,
+  useSceneObjects,
+  useSessionValue,
+} from '../scene/useSessionValue';
 import { useUi } from '../state/store';
 import type { ToolContext } from '../tools/registry';
 
@@ -28,7 +33,8 @@ export function SidePanels({ session, context }: SidePanelsProps) {
   const edited = useSessionValue(session, readEdited);
   const editedObject = objects.find(({ id }) => id === edited?.object);
   const groups = useSceneGroups(session);
-  const tree = useMemo(() => sceneTree(objects, groups), [objects, groups]);
+  const listed = useListedObjects(session);
+  const tree = useMemo(() => sceneTree(listed, groups), [listed, groups]);
   const level = useUi((state) => state.settings.level);
   const editedId = edited?.object;
   useEffect(() => {
@@ -49,7 +55,7 @@ export function SidePanels({ session, context }: SidePanelsProps) {
           {objects.length === 0 ? (
             <p className="text-soft">{t('panel.scene.empty')}</p>
           ) : (
-            <SceneList {...{ session, context, objects, tree }} />
+            <SceneList {...{ session, context, tree }} objects={listed} />
           )}
         </Panel>
         <Panel

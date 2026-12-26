@@ -213,7 +213,7 @@
     },
     "importFile": {
       "name": "İçe Aktar",
-      "description": "Başka bir programda yapılmış modeli sahneye ekler: glTF, OBJ, STL.",
+      "description": "Başka bir programda yapılmış modeli (glTF, OBJ, STL) ya da çizimi (SVG) sahneye ekler.",
       "blender": "Import"
     },
     "exportFile": {
@@ -1540,12 +1540,13 @@
       "compressed": "Bu dosyadaki model sıkıştırılmış ve Polyfinch onu açamıyor. Modeli sıkıştırma (Draco, meshopt) kapalıyken yeniden dışa aktar.",
       "externalFile": "Modelin kendisi başka bir dosyada duruyor. Modeli tek dosya olarak (.glb) dışa aktarıp onu seç.",
       "empty": "Bu dosyada gösterilecek bir model yok. Başka bir dosya seç.",
+      "emptyDrawing": "Bu çizimde şekle dönüşecek bir alan yok. Yazıları ve resimleri çizim programında yola (path) çevirip yeniden kaydet.",
       "tooDetailed": "Bu model çok ayrıntılı. En çok {{max}} üçgen alınabilir. Modeli yapan programda sadeleştirip yeniden dene.",
       "tooManyObjects": "Bu dosyada çok fazla nesne var. En çok {{max}} nesne alınabilir. Modeli yapan programda nesneleri birleştirip yeniden dene.",
       "sizeOutOfRange": "Bu modelin ölçüsü kullanılamıyor: {{min, length}} ile {{max, length}} arasında olmalı. Başka bir birim seçip yeniden dene."
     },
     "format": {
-      "unknown": "Polyfinch bu dosya türüyle bunu yapamıyor. Model için glTF, OBJ ya da STL, resim için PNG ya da JPEG dene."
+      "unknown": "Polyfinch bu dosya türüyle bunu yapamıyor. Model için glTF, OBJ ya da STL, çizim için SVG, resim için PNG ya da JPEG dene."
     },
     "export": {
       "empty": "Dışa aktarılacak bir şey yok. Sahneye bir nesne ekle ya da gizli olanları göster.",
@@ -1774,7 +1775,11 @@
       "skins": "İskeletler alınmadı: {{count}}. Model duruşu değişmiş görünebilir.",
       "animations": "Hareketler (animasyon) alınmadı: {{count}}.",
       "shapeKeys": "Şekil değişimleri (yüz ifadesi gibi) alınmadı: {{count}}. Model ilk haliyle geldi.",
-      "unknownExtensions": "Dosyada Polyfinch'in tanımadığı ek özellikler var: {{count}}. Bir şey eksikse modeli STL ya da OBJ olarak kaydedip dene."
+      "unknownExtensions": "Dosyada Polyfinch'in tanımadığı ek özellikler var: {{count}}. Bir şey eksikse modeli STL ya da OBJ olarak kaydedip dene.",
+      "colours": "Çizimdeki renkler alınmadı: {{count}}. Her renk ayrı bir parça oldu; karışmasınlar diye biri ötekinden biraz yüksek.",
+      "texts": "Çizimdeki yazılar alınmadı: {{count}}. Onları çizim programında yola (path) çevirip yeniden dene ya da burada Yazı aracını kullan.",
+      "pictures": "Çizimin içindeki resimler alınmadı: {{count}}.",
+      "drawingEffects": "Çizimdeki maske, gölge ve bulanıklık gibi etkiler alınmadı: {{count}}. Bazı yerler farklı görünebilir."
     }
   },
   "transfer": {
@@ -1802,7 +1807,7 @@
     "isLocked": "Kilitli resim"
   },
   "import": {
-    "fileKind": "3D modeller",
+    "fileKind": "3D modeller ve çizimler",
     "title": "\"{{name}}\" eklendi",
     "keep": "Tamam",
     "undo": "Vazgeç, geri al",

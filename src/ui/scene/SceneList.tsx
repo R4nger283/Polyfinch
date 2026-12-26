@@ -37,6 +37,7 @@ import { useSeenRows } from './useSeenRows';
 interface SceneListProps {
   session: CoreSession;
   context: ToolContext | null;
+  /** From `useListedObjects`: a new array whenever the list looks different, and only then. */
   objects: readonly ObjectInfo[];
   tree: readonly SceneNode[];
 }
@@ -45,7 +46,8 @@ const states = ['all', 'visible', 'hidden', 'selected'] as const;
 type State = (typeof states)[number];
 
 /** Every object by name, inside its groups, with an eye that hides it or shows it again. */
-export function SceneList({ session, context, objects, tree }: SceneListProps) {
+export const SceneList = memo(function SceneList(props: SceneListProps) {
+  const { session, context, objects, tree } = props;
   const { t } = useTranslation();
   const level = useUi((state) => state.settings.level);
   const isEditing = useEditing(session) !== null;
@@ -194,7 +196,7 @@ export function SceneList({ session, context, objects, tree }: SceneListProps) {
       </div>
     </>
   );
-}
+});
 
 const idOf = (node: SceneNode): SceneId =>
   node.kind === 'object' ? node.object.id : node.group.id;

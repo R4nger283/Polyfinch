@@ -29,7 +29,6 @@ import {
   CoreError,
   type CommandName,
   type CoreSession,
-  type EditInfo,
   type ObjectId,
   type Shape,
 } from '../../session';
@@ -65,7 +64,7 @@ import {
 import type { Shortcut } from './shortcuts';
 import { textTool } from './textTool';
 import { turnTools } from './turnTools';
-import { usableTool } from './useEditing';
+import { usableTool, type EditState } from './useEditing';
 
 export { selectedIds };
 
@@ -141,7 +140,7 @@ export interface ToolDefinition {
    * For tools that stay on until another one is chosen or they are switched off. `edited` is null
    * while no object is being edited.
    */
-  isOn?(ui: UiState, edited: EditInfo | null): boolean;
+  isOn?(ui: UiState, edited: EditState | null): boolean;
   /** May throw a `CoreError`; `runTool` turns it into a message. */
   run(context: ToolContext): void;
 }

@@ -93,10 +93,58 @@ test('files are dropped anywhere on the window', async ({ app }) => {
 
   await drop(app, 'notlar.txt', Buffer.from('merhaba'));
   await expect(app.getByRole('status')).toContainText(
-    'glTF, OBJ ya da STL, resim için PNG ya da JPEG',
+    'glTF, OBJ ya da STL, çizim için SVG, resim için PNG ya da JPEG',
   );
   await drop(app, 'bozuk.glb', file.subarray(0, 100));
   await expect(app.getByRole('status')).toContainText('Dosya');
+  expect(await getObjects(app)).toHaveLength(2);
+});
+
+/** A dark plate with two golden shapes and a word on it. */
+const badge = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+  <rect width="100" height="50" rx="8" fill="#123"/>
+  <circle cx="25" cy="25" r="15" fill="gold"/><path d="M60 35L75 10L90 35Z" fill="gold"/>
+  <text x="50" y="45">Merhaba</text></svg>`;
+
+test('a drawing becomes one thick part for each colour', async ({ app }) => {
+  await importFile(app, 'rozet.svg', Buffer.from(badge));
+  await expect(byId(app, 'dialog.import')).toContainText('"rozet" eklendi');
+  await expect(byId(app, 'import.size')).toHaveText(
+    'Modelin 1 m genişliğinde, 50 cm derinliğinde ve 11 cm yüksekliğinde.',
+  );
+  await expect(byId(app, 'import.warnings').getByRole('listitem')).toHaveText([
+    /renkler alınmadı: 2/,
+    /yazılar alınmadı: 1/,
+  ]);
+  await byId(app, 'import.keep').click();
+
+  const [, plate, golden] = await getObjects(app);
+  // What lies on the plate is cut out of it and stands higher.
+  expect(await sizes(app)).toEqual([
+    [1, 1, 1],
+    [1, 0.5, 0.1],
+    [0.8, 0.3, 0.11],
+  ]);
+  // They belong together: one click takes both.
+  expect(plate?.group).not.toBeNull();
+  expect(golden?.group).toBe(plate?.group);
+  await undo(app);
+  expect(await getObjects(app)).toHaveLength(1);
+});
+
+test('a drawing of one colour comes without questions', async ({ app }) => {
+  const size = 'width="24" height="24"';
+  const star = `<svg xmlns="http://www.w3.org/2000/svg" ${size}><path d="M0 24L12 0L24 24Z"/></svg>`;
+  await drop(app, 'üçgen.svg', Buffer.from(star));
+  await expect(app.getByRole('status')).toHaveText('Eklendi: üçgen');
+  // An icon says nothing about its real size or its place: it becomes as large as a ready-made
+  // shape and stands beside the cube, not in it.
+  expect((await sizes(app))[1]).toEqual([1, 1, 0.1]);
+  expect((await getObjects(app))[1]?.transform.position).toEqual([1.5, 0, 0]);
+
+  const words = `<svg xmlns="http://www.w3.org/2000/svg" ${size}><text y="9">Ali</text></svg>`;
+  await drop(app, 'ad.svg', Buffer.from(words));
+  await expect(app.getByRole('status')).toContainText('yola (path) çevirip');
   expect(await getObjects(app)).toHaveLength(2);
 });
 

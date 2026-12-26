@@ -22,7 +22,7 @@ fn written(words: &str) -> MeshData {
 }
 
 /// Every edge joins two faces that agree on where outside is.
-fn is_closed(mesh: &MeshData) -> bool {
+pub(crate) fn is_closed(mesh: &MeshData) -> bool {
     let topology = Topology::of(mesh);
     (0..topology.edge_count() as u32).all(|edge| topology.joined_sides(edge).is_some())
 }
@@ -36,7 +36,7 @@ fn normal(mesh: &MeshData, face: &[u32]) -> DVec3 {
 }
 
 /// How much of the ends is seen from above and from below.
-fn ends(mesh: &MeshData) -> [f64; 2] {
+pub(crate) fn ends(mesh: &MeshData) -> [f64; 2] {
     let ups = mesh.faces().map(|face| normal(mesh, face).z / 2.0);
     let ups: Vec<_> = ups.collect();
     [1.0, -1.0].map(|side| ups.iter().map(|up| (up * side).max(0.0)).sum())

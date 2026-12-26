@@ -11,6 +11,7 @@ use crate::document::{Document, ObjectId};
 use crate::edit::{Outlines, check_range, prism};
 use crate::error::CoreError;
 use crate::mesh::MeshData;
+use crate::pen::{Pen, area};
 use crate::shapes::{SIZE_RANGE, ShapeError};
 
 /// Inter, bold, with Latin, Greek and Cyrillic letters: see `fonts/README.md`.
@@ -145,9 +146,12 @@ impl Line {
             let glyph = face.glyph_index(letter);
             let glyph = glyph.ok_or(CoreError::LetterUnknown { letter })?;
             width += before.map_or(0.0, |before| nearer(face, before, glyph));
-            let mut pen = Pen::new(roughness, DVec2::new(width, 0.0));
-            face.outline_glyph(glyph, &mut pen);
-            letters.extend(pen.letter());
+            let mut drawn = Letter {
+                pen: Pen::new(roughness),
+                origin: DVec2::new(width, 0.0),
+            };
+            face.outline_glyph(glyph, &mut drawn);
+            letters.extend(drawn.written());
             width += f64::from(face.glyph_hor_advance(glyph).unwrap_or(0));
             before = Some(glyph);
         }
@@ -163,101 +167,47 @@ fn nearer(face: &Face, first: GlyphId, second: GlyphId) -> f64 {
     f64::from(found.unwrap_or(0))
 }
 
-/// Draws a letter with straight lines.
-struct Pen {
-    roughness: f64,
+/// Writes a letter in its place in the line.
+struct Letter {
+    pen: Pen,
     origin: DVec2,
-    outlines: Outlines,
 }
 
-impl Pen {
-    fn new(roughness: f64, origin: DVec2) -> Self {
-        Self {
-            roughness,
-            origin,
-            outlines: vec![],
-        }
-    }
-
+impl Letter {
     fn place(&self, x: f32, y: f32) -> DVec2 {
         self.origin + DVec2::new(x.into(), y.into())
     }
 
-    fn here(&self) -> DVec2 {
-        let outline = self.outlines.last();
-        *outline.and_then(|it| it.last()).unwrap_or(&self.origin)
-    }
-
-    fn go(&mut self, to: DVec2) {
-        if self.here() != to
-            && let Some(outline) = self.outlines.last_mut()
-        {
-            outline.push(to);
-        }
-    }
-
     /// `None` for a space.
-    fn letter(mut self) -> Option<Outlines> {
-        for outline in &mut self.outlines {
-            if outline.len() > 1 && outline.first() == outline.last() {
-                outline.pop();
-            }
-        }
-        self.outlines.retain(|outline| outline.len() > 2);
+    fn written(self) -> Option<Outlines> {
+        let mut outlines = self.pen.outlines();
         // Fonts go around letters the other way. The holes are smaller than what they are in.
-        if self.outlines.iter().map(|it| area(it)).sum::<f64>() < 0.0 {
-            self.outlines.iter_mut().for_each(|it| it.reverse());
+        if outlines.iter().map(|it| area(it)).sum::<f64>() < 0.0 {
+            outlines.iter_mut().for_each(|it| it.reverse());
         }
-        (!self.outlines.is_empty()).then_some(self.outlines)
+        (!outlines.is_empty()).then_some(outlines)
     }
 }
 
-impl OutlineBuilder for Pen {
+impl OutlineBuilder for Letter {
     fn move_to(&mut self, x: f32, y: f32) {
-        self.outlines.push(vec![self.place(x, y)]);
+        self.pen.move_to(self.place(x, y));
     }
 
     fn line_to(&mut self, x: f32, y: f32) {
-        self.go(self.place(x, y));
+        self.pen.line_to(self.place(x, y));
     }
 
     fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-        let [from, by, to] = [self.here(), self.place(x1, y1), self.place(x, y)];
-        // The middle of a piece is away from it by this divided by the square of their number.
-        let bend = (from - 2.0 * by + to).length() / 4.0;
-        let count = (bend / self.roughness).sqrt().ceil().max(1.0) as u32;
-        for step in 1..=count {
-            let at = f64::from(step) / f64::from(count);
-            self.go(match step == count {
-                true => to,
-                false => from.lerp(by, at).lerp(by.lerp(to, at), at),
-            });
-        }
+        self.pen.quad_to(self.place(x1, y1), self.place(x, y));
     }
 
     fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-        let from = self.here();
         let [one, two, to] = [(x1, y1), (x2, y2), (x, y)].map(|(x, y)| self.place(x, y));
-        let bends = [from - 2.0 * one + two, one - 2.0 * two + to];
-        let bend = bends[0].length().max(bends[1].length()) * 0.75;
-        let count = (bend / self.roughness).sqrt().ceil().max(1.0) as u32;
-        for step in 1..=count {
-            let at = f64::from(step) / f64::from(count);
-            let [a, b, c] = [from.lerp(one, at), one.lerp(two, at), two.lerp(to, at)];
-            self.go(match step == count {
-                true => to,
-                false => a.lerp(b, at).lerp(b.lerp(c, at), at),
-            });
-        }
+        self.pen.curve_to(one, two, to);
     }
 
     fn close(&mut self) {}
-}
-
-/// Twice as large as it is, positive if it runs counter-clockwise.
-fn area(outline: &[DVec2]) -> f64 {
-    let next = outline.iter().cycle().skip(1);
-    outline.iter().zip(next).map(|(a, b)| a.perp_dot(*b)).sum()
 }
 
 /// Writes other words, or the same in another size. Everything that shares the shape changes too.
@@ -294,7 +244,7 @@ pub(crate) fn set_text(
 
 #[cfg(test)]
 #[path = "text_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 /// The text of an object as it is measured in the scene.
 pub(crate) fn text_of(document: &Document, id: ObjectId) -> Option<Text> {

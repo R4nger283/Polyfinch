@@ -9,6 +9,7 @@ publish = false
 
 [workspace.dependencies]
 base64 = { version = "0.23.1", default-features = false, features = ["alloc"] }
+clipper2-rust = "2.0.4"
 crc32fast = "1.5.6"
 glam = { version = "0.34.4", features = ["scalar-math"] }
 log = "0.4.35"
@@ -20,6 +21,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
 thiserror = "2.0.24"
+usvg = { version = "0.50.0", default-features = false }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

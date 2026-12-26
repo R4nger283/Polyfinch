@@ -160,8 +160,11 @@ export interface CoreSession {
   readonly revision: number;
   /** The same list until the next change; nobody may write into it. */
   objects(): readonly ObjectInfo[];
-  /** Only groups in which there is something, sorted by id. */
-  groups(): GroupInfo[];
+  /**
+   * Only groups in which there is something, sorted by id. This, `history`, `steps` and `images`
+   * give the same object until it changes; nobody may write into it.
+   */
+  groups(): readonly GroupInfo[];
   history(): HistoryInfo;
   /**
    * How much there is and how much of it is selected. The same object until something changes;
@@ -302,7 +305,7 @@ export interface CoreSession {
   /** Puts a reference picture into the scene as one step and selects it. */
   addImage(file: Uint8Array, image: NewImage): Change;
   /** Every picture that an object shows, once each. */
-  images(): ImageInfo[];
+  images(): readonly ImageInfo[];
   /** A copy of the file, unchanged. */
   imageBytes(id: ImageId): Uint8Array<ArrayBuffer>;
   /** The real size of what would be exported; null means everything visible. */

@@ -16,7 +16,7 @@ use crate::mesh::Bounds;
 use crate::transform::Transform;
 
 /// i18n key of the default name of a group.
-const GROUP_NAME: &str = "object.group";
+pub(crate) const GROUP_NAME: &str = "object.group";
 
 /// It exists only as long as something is in it, and it does not know its members: they name it.
 #[derive(Debug, Clone, PartialEq)]

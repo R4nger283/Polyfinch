@@ -53,6 +53,7 @@ pub(crate) fn import_command(count: usize) -> Result<Command, CoreError> {
     Ok(Command::ImportObjects {
         meshes: vec![cone.mesh()?],
         objects: (0..count).map(object).collect(),
+        group: (count > 1).then(|| "Roofs".into()),
     })
 }
 

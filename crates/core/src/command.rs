@@ -24,6 +24,7 @@ use crate::image::{self, Facing, ImageBytes, ImageDepth, ImageError, ImageLook, 
 use crate::io::{ImportError, MAX_OBJECTS};
 use crate::mesh::MeshData;
 use crate::modifiers::{self, Modifier};
+use crate::relations::{GROUP_NAME, Group};
 use crate::shapes::{SIZE_RANGE, Shape};
 use crate::text::{self, Text, TextAlign, TextChange};
 use crate::transform::Transform;
@@ -112,6 +113,11 @@ pub enum Command {
         meshes: Vec<MeshData>,
         /// 1 to 10 000.
         objects: Vec<ImportedObject>,
+        /// The name of a group that they all go into; an empty text gives the default name. Only
+        /// for two objects or more.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        group: Option<String>,
     },
     /// Adds what was copied from this document or another one, and selects it.
     #[serde(rename = "object.paste")]
@@ -1161,9 +1167,10 @@ impl Command {
     #[must_use]
     pub fn without_geometry(&self) -> Self {
         match self {
-            Self::ImportObjects { objects, .. } => Self::ImportObjects {
+            Self::ImportObjects { objects, group, .. } => Self::ImportObjects {
                 meshes: Vec::new(),
                 objects: objects.clone(),
+                group: group.clone(),
             },
             Self::PasteObjects { offset, .. } => Self::PasteObjects {
                 clip: Clip::default(),
@@ -1269,8 +1276,12 @@ impl Command {
                 };
                 text::set_text(document, *object, &change)?;
             }
-            Self::ImportObjects { meshes, objects } => {
-                let ids = import(document, meshes, objects)?;
+            Self::ImportObjects {
+                meshes,
+                objects,
+                group,
+            } => {
+                let ids = import(document, meshes, objects, group.as_deref())?;
                 document.select(ids);
             }
             Self::PasteObjects { clip, offset } => {
@@ -1729,6 +1740,7 @@ fn import(
     document: &mut Document,
     meshes: &[MeshData],
     objects: &[ImportedObject],
+    group: Option<&str>,
 ) -> Result<BTreeSet<ObjectId>, CoreError> {
     if objects.is_empty() {
         return Err(ImportError::Empty.into());
@@ -1736,6 +1748,15 @@ fn import(
     if objects.len() > MAX_OBJECTS {
         return Err(ImportError::TooManyObjects { max: MAX_OBJECTS }.into());
     }
+    // Before its parts, so that it is the one without a number if they have the same name.
+    let group = match group {
+        Some(_) if objects.len() < 2 => return Err(CoreError::TooFewSelected { needed: 2 }),
+        Some(name) => Some(document.add_group(Group {
+            name: ObjectName::new(GROUP_NAME, custom_name(name)?),
+            parent: None,
+        })),
+        None => None,
+    };
     let is_near = |value: &f32| value.abs() <= *SIZE_RANGE.end();
     // Meshes that nobody uses must not stay in the document.
     let mut ids = vec![None; meshes.len()];
@@ -1763,7 +1784,7 @@ fn import(
             modifiers: vec![],
             image: None,
             hole: false,
-            group: None,
+            group,
             follows: None,
         });
     }
@@ -1960,7 +1981,10 @@ mod tests {
     fn impossible_imports_are_refused() {
         let change = |change: fn(&mut Vec<MeshData>, &mut Vec<ImportedObject>)| {
             let mut command = import_command(2);
-            if let Command::ImportObjects { meshes, objects } = &mut command {
+            if let Command::ImportObjects {
+                meshes, objects, ..
+            } = &mut command
+            {
                 change(meshes, objects);
             }
             command.apply(&mut Document::default())
@@ -2002,13 +2026,34 @@ mod tests {
     #[test]
     fn meshes_that_nobody_uses_are_left_out() {
         let mut command = import_command(1);
-        if let Command::ImportObjects { meshes, objects } = &mut command {
+        if let Command::ImportObjects {
+            meshes, objects, ..
+        } = &mut command
+        {
             *meshes = vec![meshes[0].clone(), meshes[0].clone(), meshes[0].clone()];
             objects[0].mesh = 2;
         }
         let mut document = Document::default();
         run(&mut document, command);
         assert_eq!(document.difference(&Document::default()).meshes.len(), 1);
+    }
+
+    #[test]
+    fn imported_parts_can_come_as_one_group() {
+        let mut document = Document::default();
+        run(&mut document, import_command(3));
+        let groups = document.group_infos();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].name.custom.as_deref(), Some("Roofs"));
+        let infos = document.object_infos().unwrap();
+        assert!(infos.iter().all(|info| info.group == Some(groups[0].id)));
+
+        let mut alone = import_command(1);
+        if let Command::ImportObjects { group, .. } = &mut alone {
+            *group = Some(String::new());
+        }
+        let refused = alone.apply(&mut document).unwrap_err();
+        assert_eq!(refused, CoreError::TooFewSelected { needed: 2 });
     }
 
     #[test]

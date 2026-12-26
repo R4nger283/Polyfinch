@@ -14,7 +14,7 @@ import { useUi } from '../state/store';
 import { tools, visibleTools, type ToolContext, type ToolDefinition } from '../tools/registry';
 import { runTool } from '../tools/runTool';
 import { blenderName, toolText } from '../tools/toolText';
-import { useEditInfo } from '../tools/useEditing';
+import { useEditState } from '../tools/useEditing';
 import { useShortcutText } from '../tools/useShortcutText';
 import {
   angleOf,
@@ -222,7 +222,7 @@ interface EntryProps {
 
 function Entry({ direction, tool, context, setPointed }: EntryProps) {
   const { t } = useTranslation();
-  const edited = useEditInfo(context.session);
+  const edited = useEditState(context.session);
   const isOn = useUi((state) => tool.isOn?.(state, edited));
   const shortcut = useShortcutText(tool);
   return (

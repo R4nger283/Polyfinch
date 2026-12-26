@@ -686,10 +686,12 @@ impl Session {
     #[wasm_bindgen(js_name = addParcel)]
     pub fn add_parcel(&mut self, parcel: &[u8]) -> Result<String, JsValue> {
         let imported = Imported::from_parcel(parcel).map_err(throw)?;
-        let change = self.session.execute(imported.command).map_err(throw)?;
+        let warnings = imported.warnings.clone();
+        let command = imported.command_for(self.session.document());
+        let change = self.session.execute(command).map_err(throw)?;
         to_json(&ImportResult {
             change: without_geometry(change),
-            warnings: imported.warnings,
+            warnings,
         })
     }
 

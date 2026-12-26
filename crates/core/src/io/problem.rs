@@ -29,6 +29,8 @@ pub enum ImportError {
     ExternalFile,
     #[error("the file has no surfaces")]
     Empty,
+    #[error("the drawing has no areas, only text, pictures or nothing")]
+    EmptyDrawing,
     #[error("the file has more than {max} triangles")]
     TooDetailed { max: usize },
     #[error("the file has more than {max} objects")]
@@ -100,6 +102,7 @@ impl ImportError {
             Self::Compressed => ("import.compressed", "error.import.compressed", vec![]),
             Self::ExternalFile => ("import.externalFile", "error.import.externalFile", vec![]),
             Self::Empty => ("import.empty", "error.import.empty", vec![]),
+            Self::EmptyDrawing => ("import.emptyDrawing", "error.import.emptyDrawing", vec![]),
             Self::TooDetailed { max } => (
                 "import.tooDetailed",
                 "error.import.tooDetailed",
@@ -148,6 +151,10 @@ pub(super) enum Loss {
     Animations,
     ShapeKeys,
     UnknownExtensions,
+    Colours,
+    Texts,
+    Pictures,
+    DrawingEffects,
 }
 
 impl Loss {
@@ -167,6 +174,12 @@ impl Loss {
             Self::Animations => "warning.import.animations",
             Self::ShapeKeys => "warning.import.shapeKeys",
             Self::UnknownExtensions => "warning.import.unknownExtensions",
+            // The rest is about drawings.
+            Self::Colours => "warning.import.colours",
+            Self::Texts => "warning.import.texts",
+            Self::Pictures => "warning.import.pictures",
+            // Masks and filters.
+            Self::DrawingEffects => "warning.import.drawingEffects",
         }
     }
 }

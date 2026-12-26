@@ -3,7 +3,7 @@
 //!
 //! `MeshData` has checked every index before, so the ones in here lead somewhere.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::mesh::MeshData;
 
@@ -56,6 +56,8 @@ pub(crate) struct Links {
     corners_of_edge: Lists,
     corners_of_point: Lists,
     edges_of_point: Lists,
+    /// See [`Topology::open_edge_count`].
+    open_edges: OnceLock<usize>,
 }
 
 impl Links {
@@ -100,6 +102,7 @@ impl Links {
             corners_of_edge: Lists::new(edges.len(), edge_of_corner.iter().copied().zip(0..)),
             corners_of_point: Lists::new(point_count, corners.iter().copied().zip(0..)),
             edges_of_point: Lists::new(point_count, ends),
+            open_edges: OnceLock::new(),
             edges,
             edge_of_corner,
             face_of_corner,
@@ -205,6 +208,17 @@ impl<'a> Topology<'a> {
             [a, b] if self.point(a) != self.point(b) => Some([a, b]),
             _ => None,
         }
+    }
+
+    /// Whether the surface ends or splits there.
+    pub fn is_open(&self, edge: u32) -> bool {
+        self.joined_sides(edge).is_none()
+    }
+
+    /// Counted once: the window asks after every step of a drag, in which only points move.
+    pub fn open_edge_count(&self) -> usize {
+        let count = || (0..self.edge_count() as u32).filter(|&edge| self.is_open(edge));
+        *self.links.open_edges.get_or_init(|| count().count())
     }
 }
 

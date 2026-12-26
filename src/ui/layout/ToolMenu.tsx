@@ -5,7 +5,7 @@ import { translateDynamic } from '../i18n';
 import { useUi } from '../state/store';
 import { tools, visibleTools, type ToolContext, type ToolDefinition } from '../tools/registry';
 import { runTool } from '../tools/runTool';
-import { useEditInfo, useEditing } from '../tools/useEditing';
+import { useEditState, useEditing } from '../tools/useEditing';
 import { useShortcutText } from '../tools/useShortcutText';
 
 interface ToolMenuProps {
@@ -62,7 +62,7 @@ export function ToolMenu({ name, groups, context, children }: ToolMenuProps) {
 
 function Entry({ tool, context }: { tool: ToolDefinition; context: ToolContext | null }) {
   const { t } = useTranslation();
-  const edited = useEditInfo(context?.session);
+  const edited = useEditState(context?.session);
   const isOn = useUi((state) => tool.isOn?.(state, edited));
   const shortcut = useShortcutText(tool);
   return (

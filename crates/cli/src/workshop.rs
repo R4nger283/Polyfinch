@@ -145,7 +145,8 @@ pub struct OpenInput {
     pub discard_changes: bool,
 }
 
-/// Adds a model from a glTF, OBJ or STL file in the folder to the scene.
+/// Adds what is in a file of the folder to the scene: a model from glTF, OBJ or STL, or an SVG
+/// drawing, of which each colour becomes a flat solid body.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImportInput {
@@ -528,7 +529,7 @@ impl Workshop {
         });
         let left_out = left_out.collect();
         let mut trial = self.session.clone();
-        trial.execute(imported.command)?;
+        trial.execute(imported.command_for(self.document()))?;
         self.finish(trial, false, left_out)
     }
 

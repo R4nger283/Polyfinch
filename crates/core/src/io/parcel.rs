@@ -13,16 +13,25 @@ use crate::file::{FileError, parcel};
 #[serde(deny_unknown_fields)]
 struct Letter {
     objects: Vec<ImportedObject>,
+    group: Option<String>,
+    is_placed: bool,
     warnings: Vec<ImportWarning>,
 }
 
 impl Imported {
     pub fn to_parcel(&self) -> Result<Vec<u8>, CoreError> {
-        let Command::ImportObjects { meshes, objects } = &self.command else {
+        let Command::ImportObjects {
+            meshes,
+            objects,
+            group,
+        } = &self.command
+        else {
             return Err(FileError::UnknownContent(self.command.name().to_owned()).into());
         };
         let letter = Letter {
             objects: objects.clone(),
+            group: group.clone(),
+            is_placed: self.is_placed,
             warnings: self.warnings.clone(),
         };
         Ok(parcel::wrap(letter, meshes)?)
@@ -34,7 +43,9 @@ impl Imported {
             command: Command::ImportObjects {
                 meshes: meshes.into_iter().map(Arc::unwrap_or_clone).collect(),
                 objects: letter.objects,
+                group: letter.group,
             },
+            is_placed: letter.is_placed,
             warnings: letter.warnings,
         })
     }
@@ -90,6 +101,7 @@ mod tests {
     fn carries_only_imports() {
         let other = Imported {
             command: Command::SetSelection { objects: vec![] },
+            is_placed: true,
             warnings: vec![],
         };
         assert!(other.to_parcel().is_err());

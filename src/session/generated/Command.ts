@@ -67,7 +67,12 @@ meshes: Array<MeshData>,
 /**
  * 1 to 10 000.
  */
-objects: Array<ImportedObject>, } } | { "name": "object.paste", "params": { 
+objects: Array<ImportedObject>, 
+/**
+ * The name of a group that they all go into; an empty text gives the default name. Only
+ * for two objects or more.
+ */
+group?: string, } } | { "name": "object.paste", "params": { 
 /**
  * Made by `Session::copy`. A program that writes commands itself uses `object.import`.
  */

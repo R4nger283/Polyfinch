@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import type { CoreSession, GroupInfo, ObjectInfo } from '../../session';
+import { listedObjects } from './steady';
 
 /**
  * Reads something from the core once per document revision; nothing is kept in our own store.
@@ -14,6 +15,11 @@ const readObjects = (session: CoreSession): readonly ObjectInfo[] => session.obj
 
 export function useSceneObjects(session: CoreSession): readonly ObjectInfo[] {
   return useSessionValue(session, readObjects);
+}
+
+/** For what shows names and the like, but no places and sizes: see `listedObjects`. */
+export function useListedObjects(session: CoreSession): readonly ObjectInfo[] {
+  return useSessionValue(session, listedObjects);
 }
 
 const readGroups = (session: CoreSession): readonly GroupInfo[] => session.groups();

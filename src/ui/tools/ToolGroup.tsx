@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { useUi } from '../state/store';
 import { tools, visibleTools, type ToolContext, type ToolDefinition } from './registry';
 import { ToolButton } from './ToolButton';
@@ -11,7 +12,7 @@ interface ToolGroupProps {
 }
 
 /** A few tools with a heading, for panels: only those that work in the current mode. */
-export function ToolGroup({ title, group, context }: ToolGroupProps) {
+export const ToolGroup = memo(function ToolGroup({ title, group, context }: ToolGroupProps) {
   const level = useUi((state) => state.settings.level);
   const toolMenu = useUi((state) => state.toolMenu);
   const isEditing = useEditing(context?.session) !== null;
@@ -42,4 +43,4 @@ export function ToolGroup({ title, group, context }: ToolGroupProps) {
       </div>
     </section>
   );
-}
+});

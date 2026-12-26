@@ -105,7 +105,6 @@ impl Document {
         let middle = bounds.map(|bounds| {
             std::array::from_fn(|axis| f32::midpoint(bounds.min[axis], bounds.max[axis]))
         });
-        let open = (0..topology.edge_count() as u32).filter(|&edge| is_open(&topology, edge));
         Ok(Some(EditInfo {
             object: edit.object,
             kind: work.kind,
@@ -115,7 +114,7 @@ impl Document {
             points: topology.mesh.point_count() as u32,
             edges: topology.edge_count() as u32,
             faces: topology.mesh.face_count() as u32,
-            open_edges: open.count() as u32,
+            open_edges: topology.open_edge_count() as u32,
             sharp_edges: topology.mesh.edges_that_look(Look::Sharp).count() as u32,
             middle,
             bounds_min: min,
@@ -217,7 +216,7 @@ impl Document {
             if marks.has_edge(edge) {
                 buffers.marked_edges.extend(topology.ends(edge));
             }
-            if is_open(&topology, edge) {
+            if topology.is_open(edge) {
                 buffers.open_edges.extend(topology.ends(edge));
             }
         }
@@ -243,10 +242,6 @@ pub(crate) fn triangles_of<'a>(
         });
     }
     triangles
-}
-
-fn is_open(topology: &Topology, edge: u32) -> bool {
-    topology.joined_sides(edge).is_none()
 }
 
 #[cfg(test)]

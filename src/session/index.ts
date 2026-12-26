@@ -71,6 +71,15 @@ export async function createSession(log?: (message: string) => void): Promise<Co
 
   /** The return type is what the Rust method promises in its comment. */
   const ask = <T>(call: () => string) => JSON.parse(callCore(call)) as T;
+  /** Gives the same object as long as the answer is the same: what shows it can stay as it is. */
+  const askAgain = <T>(call: () => string): (() => T) => {
+    let known: { json: string; value: T } | undefined;
+    return () => {
+      const json = callCore(call);
+      if (known?.json !== json) known = { json, value: JSON.parse(json) as T };
+      return known.value;
+    };
+  };
 
   const session: CoreSession = {
     jobs,
@@ -86,8 +95,8 @@ export async function createSession(log?: (message: string) => void): Promise<Co
       }
       return listed.objects;
     },
-    groups: () => ask(() => core.groups()),
-    history: () => ask<HistoryInfo>(() => core.history()),
+    groups: askAgain(() => core.groups()),
+    history: askAgain<HistoryInfo>(() => core.history()),
     counts: () => (counted ??= ask<SceneCounts>(() => core.counts())),
     rayQuery: (ray) => ask(() => core.rayQuery(JSON.stringify(ray))),
     faceCorners: (object, face) => ask(() => core.faceCorners(object, face)),
@@ -145,7 +154,7 @@ export async function createSession(log?: (message: string) => void): Promise<Co
     undo: () => announce(callCore(() => core.undo())) !== null,
     redo: () => announce(callCore(() => core.redo())) !== null,
     walk: (steps) => announce(callCore(() => core.walk(steps))) !== null,
-    steps: () => ask(() => core.steps()),
+    steps: askAgain(() => core.steps()),
     repeatLast: () => mustAnnounce(callCore(() => core.repeatLast())),
     copy: (objects) => {
       callCore(() => {
@@ -196,7 +205,7 @@ export async function createSession(log?: (message: string) => void): Promise<Co
     },
     addImage: (file, image) =>
       mustAnnounce(callCore(() => core.addImage(file, JSON.stringify(image)))),
-    images: () => ask<ImageInfo[]>(() => core.images()),
+    images: askAgain<readonly ImageInfo[]>(() => core.images()),
     imageBytes: (id) => callCore(() => core.imageBytes(id)) as Uint8Array<ArrayBuffer>,
     exportMeasures: (objects) => ask(() => core.exportMeasures(JSON.stringify(objects))),
     withRenderBuffers(meshId, read) {
