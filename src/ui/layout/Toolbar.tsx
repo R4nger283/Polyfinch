@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useUi } from '../state/store';
 import { tools, visibleTools, type ToolContext, type ToolDefinition } from '../tools/registry';
 import { ToolButton } from '../tools/ToolButton';
+import { ToolChoices } from '../tools/ToolChoices';
 import { useEditing } from '../tools/useEditing';
 
 const row = { side: 'right', iconSize: 20, className: 'tool-row' } as const;
@@ -50,7 +51,19 @@ export function Toolbar({ context }: { context: ToolContext | null }) {
       ) : (
         <>
           <Group name={t('toolbar.modes')}>{rows('mode')}</Group>
-          <Group name={t('toolbar.shapes')}>
+          <Group
+            name={t('toolbar.shapes')}
+            more={of('shapeMenu').map((tool) => (
+              <ToolChoices
+                key={tool.id}
+                {...{ tool, context }}
+                side="right"
+                iconSize={14}
+                className="heading-button"
+                text={t('toolbar.more')}
+              />
+            ))}
+          >
             <div className="grid grid-cols-2 gap-0.5">{tiles('shape')}</div>
           </Group>
           <Group name={t('toolbar.object')}>{rows('object')}</Group>
@@ -60,12 +73,15 @@ export function Toolbar({ context }: { context: ToolContext | null }) {
   );
 }
 
-function Group({ name, children }: { name: string; children: ReactNode }) {
+function Group({ name, more, children }: { name: string; more?: ReactNode; children: ReactNode }) {
   return (
     <section aria-label={name} className="flex flex-col gap-1">
-      <h2 aria-hidden className="px-1 text-small font-semibold text-soft">
-        {name}
-      </h2>
+      <div className="flex items-center justify-between">
+        <h2 aria-hidden className="px-1 text-small font-semibold whitespace-nowrap text-soft">
+          {name}
+        </h2>
+        {more}
+      </div>
       {children}
     </section>
   );

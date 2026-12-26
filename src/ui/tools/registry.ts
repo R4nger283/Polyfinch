@@ -1,6 +1,7 @@
 import {
   CircleDot,
   Bug,
+  ChevronDown,
   ClipboardPaste,
   Copy,
   Download,
@@ -62,6 +63,7 @@ import {
   selectedIds,
 } from './selected';
 import type { Shortcut } from './shortcuts';
+import { sketchTool } from './sketchTool';
 import { textTool } from './textTool';
 import { turnTools } from './turnTools';
 import { usableTool, type EditState } from './useEditing';
@@ -100,6 +102,9 @@ export interface ToolDefinition {
     | 'edit'
     | 'mode'
     | 'shape'
+    /** Above the shapes, and in the menu there: those that are needed less often. */
+    | 'shapeMenu'
+    | 'moreShapes'
     | 'object'
     | 'scene'
     | 'aid'
@@ -167,6 +172,7 @@ function shapeTool(
   icon: ToolDefinition['icon'],
   shape: Shape,
   level: Level = 'basic',
+  group: ToolDefinition['group'] = 'shape',
 ): ToolDefinition {
   return {
     id: `add${name}`,
@@ -176,7 +182,7 @@ function shapeTool(
     i18nKey: `tool.add${name}`,
     tutorialId: `tool.add${name}`,
     level,
-    group: 'shape',
+    group,
     mode: 'object',
     run({ session, viewport }) {
       // Where the user is looking, or beside whatever already stands there.
@@ -340,7 +346,7 @@ export const tools: readonly ToolDefinition[] = [
     level: 'basic',
     group: 'history',
     run({ session, viewport }) {
-      // While a cut is being drawn, its last place is what was done last.
+      // While a line is being drawn, its last place is what was done last.
       if (viewport.stepBack()) return;
       if (!session.undo()) useUi.getState().notify({ kind: 'nothingToUndo' });
     },
@@ -356,8 +362,8 @@ export const tools: readonly ToolDefinition[] = [
     level: 'basic',
     group: 'history',
     run({ session, viewport }) {
-      // Another step of the document would throw away the cut that is being drawn.
-      if (viewport.isCutOpen() || !session.redo())
+      // What was taken back of a line does not come again, and nobody means another step then.
+      if (viewport.isLineOpen() || !session.redo())
         useUi.getState().notify({ kind: 'nothingToRedo' });
     },
   },
@@ -578,8 +584,26 @@ export const tools: readonly ToolDefinition[] = [
     icons.IcosphereIcon,
     { kind: 'icosphere', radius: 0.5, subdivisions: 3 },
     'advanced',
+    'moreShapes',
   ),
   textTool,
+  sketchTool,
+  {
+    id: 'moreShapes',
+    command: 'object.add',
+    icon: ChevronDown,
+    shortcut: { code: 'Digit0', shift: true },
+    i18nKey: 'tool.moreShapes',
+    tutorialId: 'tool.moreShapes',
+    // Beginners would find nothing in it yet.
+    level: 'advanced',
+    group: 'shapeMenu',
+    menu: 'moreShapes',
+    mode: 'object',
+    run() {
+      useUi.getState().openToolMenu('moreShapes');
+    },
+  },
 
   {
     id: 'duplicate',

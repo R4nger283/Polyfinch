@@ -70,6 +70,32 @@ impl Stencil {
         })
     }
 
+    /// The lines around the area, each of them closed: counter-clockwise around it, and clockwise
+    /// around its holes. Two that touch in a place both go through it, none crosses another.
+    pub fn rings(&self) -> Vec<Vec<Spot>> {
+        let mut is_seen = vec![false; self.across.len()];
+        let mut rings = vec![];
+        for first in 0..self.across.len() {
+            if self.across[first].is_some() || is_seen[first] {
+                continue;
+            }
+            let mut ring = vec![];
+            let mut here = first;
+            while !is_seen[here] {
+                is_seen[here] = true;
+                ring.push(self.spot(here));
+                // Around the end of this side, through the area, to the next one without any
+                // area behind it.
+                here = after(here);
+                while let Some(across) = self.across[here] {
+                    here = after(across);
+                }
+            }
+            rings.push(ring);
+        }
+        rings
+    }
+
     /// Stands on the ground (z = 0). Walls look round where they bend only a little; the two ends
     /// are flat.
     pub fn body(&self, place: impl Fn(Spot) -> DVec2, height: f64) -> Result<MeshData, CoreError> {

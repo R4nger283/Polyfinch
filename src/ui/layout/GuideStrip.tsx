@@ -16,7 +16,9 @@ import { ToolButton } from '../tools/ToolButton';
 import { toolText } from '../tools/toolText';
 import { useActiveTool, useEditState, useEditing } from '../tools/useEditing';
 import { useKnife } from '../view/useKnife';
+import { useSketch } from '../view/useSketch';
 import { KnifeHints } from './KnifeHints';
+import { SketchHints } from './SketchHints';
 
 const movements = ['orbit', 'pan', 'zoom'] as const;
 const lessonsTool = tools.find(({ id }) => id === 'lessons');
@@ -36,7 +38,9 @@ export function GuideStrip({ context }: { context: ToolContext | null }) {
   const onlyFaces = chosenFaces > 0 && chosenFaces !== edited?.faces;
   const dragging = useUi((state) => state.dragging);
   const knife = useKnife(context?.viewport);
-  const isDrawing = (knife?.places.length ?? 0) > 0;
+  const sketch = useSketch(context?.viewport);
+  const isSketching = (sketch?.line.length ?? 0) > 0;
+  const isDrawing = isSketching || (knife?.places.length ?? 0) > 0;
   const isBusy = dragging !== null || isDrawing;
   // It has time: the answer to what was just done and the keys of a drag are needed right now.
   const job = useUi((state) => state.jobs.find((job) => !holdsUpWindow(job)));
@@ -91,7 +95,9 @@ export function GuideStrip({ context }: { context: ToolContext | null }) {
       {isCalculating && !tip && <CalculatingNote />}
       {!notice && !tip && !job && !isCalculating && (
         <ul aria-label={t('hint.label')} className="flex gap-6 text-small text-soft">
-          {isDrawing && knife ? (
+          {isSketching && sketch ? (
+            <SketchHints sketch={sketch} className={hintItem} />
+          ) : isDrawing && knife ? (
             <KnifeHints knife={knife} className={hintItem} />
           ) : dragging ? (
             dragHints(dragging, isEditing, soft).map((hint) => (
@@ -103,7 +109,13 @@ export function GuideStrip({ context }: { context: ToolContext | null }) {
             [
               <li key="tool" className={hintItem}>
                 <span className={hintName}>{t(`tool.${activeTool}.name`)}</span>
-                <KeyText text={t(hintOf(activeTool, isEditing, onlyFaces))} />
+                <KeyText
+                  text={t(
+                    sketch?.body === 'turned'
+                      ? 'hint.sketch.half'
+                      : hintOf(activeTool, isEditing, onlyFaces),
+                  )}
+                />
               </li>,
               ...movements.map((movement) => (
                 <li key={movement} className={hintItem}>

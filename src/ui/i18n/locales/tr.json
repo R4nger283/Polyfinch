@@ -20,6 +20,8 @@
     "nothingByAngle": "Bu açıyla hiçbir şey değişmedi. \"Son işlemi ayarla\" bölümünde başka bir açı dene.",
     "knifeMissed": "Burada model yok. Bıçak yalnızca modelin üstünde çizer: bir kenarına tıkla.",
     "viewHeld": "Kesim baktığın yöne göre gider, bu yüzden çizerken görünüm sabit durur. Enter ile kes ya da Esc ile noktaları geri al.",
+    "sketchMissed": "Burada çizilecek bir yer yok. Zemine ya da düz bir yüze tıkla.",
+    "sketchEdgeOn": "Buradan çiziminin yalnızca kenarı görünüyor. Sürdürmek için görünümü çevir.",
     "tipIsOff": "Bu ipucu artık çıkmayacak. Ayarlar'dan yeniden açabilirsin.",
     "notANumber": "Bu bir sayı değil. Şöyle yazabilirsin: 2,5 ya da 30 cm.",
     "saved": "Kaydedildi: {{name}}",
@@ -138,6 +140,7 @@
   "edit": {
     "label": "Geri alma",
     "next": "Sıradaki: {{name}}",
+    "lineStep": "Çizginin son adımı",
     "undo": {
       "name": "Geri Al",
       "description": "Son yaptığını geri almak için."
@@ -168,6 +171,7 @@
     "label": "Araçlar",
     "modes": "Araç",
     "shapes": "Şekil ekle",
+    "more": "Diğer",
     "object": "Seçili nesne",
     "kinds": "Neyi seçeceksin?",
     "parts": "Şekillendir"
@@ -341,6 +345,16 @@
       "name": "Yazı",
       "description": "Sahneye kalın harflerle bir yazı ekler. Ne yazacağını Özellikler panelinde yazarsın.",
       "blender": "Text"
+    },
+    "moreShapes": {
+      "name": "Diğer Şekiller",
+      "description": "Daha seyrek gereken şekillerin menüsünü açar.",
+      "blender": "Add Mesh"
+    },
+    "sketch": {
+      "name": "Şekil Çiz",
+      "description": "Kendi şeklini çizersin: köşe köşe tıkla ya da basılı tutup elinle çiz. Çizdiğin şey levha gibi kalın ya da vazo gibi yuvarlak olur.",
+      "blender": "Curve Draw, Extrude, Screw"
     },
     "duplicate": {
       "name": "Çoğalt",
@@ -888,6 +902,9 @@
       "add": "Yazı ekleme",
       "set": "Yazıyı değiştirme"
     },
+    "outline": {
+      "add": "Şekil çizme"
+    },
     "modifier": {
       "add": "Efekt ekleme",
       "set": "Efekt ayarı",
@@ -1064,6 +1081,11 @@
     "name": "Yumuşak Seçim Ayarları",
     "description": "Çevrenin nasıl geleceğini seçersin: tepe ne kadar sivri olsun, ayrı duran parçalar da gelsin mi?",
     "connected": "Seçtiğine bağlı olmayan yerler, yakında olsa da yerinde kalır: bir parmağı çekince yandaki gelmez."
+  },
+  "sketchBody": {
+    "label": "Çizdiğin ne olsun?",
+    "thick": "Levha gibi",
+    "turned": "Vazo gibi"
   },
   "snapTo": {
     "label": "Neye yapışsın?",
@@ -1288,6 +1310,8 @@
     "riseOfEach": "Her birinde yükseliş",
     "level": "Pürüzsüzlük",
     "thickness": "Kalınlık",
+    "wallThickness": "Duvar kalınlığı",
+    "inside": "İçi",
     "wall": "Nereye",
     "how": "Ne olsun",
     "partner": "Öteki nesne",
@@ -1305,7 +1329,8 @@
     "cone": "Koni",
     "plane": "Düzlem",
     "torus": "Halka",
-    "text": "Yazı"
+    "text": "Yazı",
+    "drawn": "Çizim"
   },
   "tutorial": {
     "open": "Dersi aç",
@@ -1377,7 +1402,22 @@
       "slide": "bir kenarı ya da noktayı tut ve kaydır",
       "weld": "bir noktayı tut, ötekinin üstünde bırak",
       "rip": "bir kenarı ya da noktayı tut ve çek",
-      "bisect": "modelin bir yanından öbür yanına çizgi çiz"
+      "bisect": "modelin bir yanından öbür yanına çizgi çiz",
+      "sketch": "köşelere tıkla ya da basılı tutup çiz"
+    },
+    "sketch": {
+      "half": "kesikli çizginin bir yanına yarısını çiz",
+      "next": "[Sol tuş] sonraki köşe",
+      "finish": "[Enter] ya da çift tık: bitir",
+      "close": "İlk köşeye tıkla: bitir",
+      "axis": "Kesikli çizgiye tıkla: bitir",
+      "place": "[Enter] ya da tıkla: köşeyi koy",
+      "closes": "[Sol tuş] şekli bitir",
+      "back": "[Esc] son adımı geri al",
+      "length": "Ölçü yaz, örneğin 30 cm",
+      "around": "Başladığın yere dönüp bırakırsan şekil biter",
+      "release": "Bırakınca şekil biter",
+      "cancel": "[Esc] vazgeç"
     },
     "knife": {
       "next": "[Sol tuş] sonraki nokta",
@@ -1466,6 +1506,9 @@
       "tooLong": "Bu yazı çok uzun. En çok {{max}} harf yazabilirsin; kalanı için ikinci bir yazı ekle.",
       "letterUnknown": "\"{{letter}}\" işareti yazılamıyor. Onu sil ya da yerine başka bir harf yaz.",
       "none": "Bu nesne artık bir yazı değil, sıradan bir şekil. Sözlerini değiştirmek için yeni bir yazı ekle."
+    },
+    "outline": {
+      "empty": "Çizgi hiçbir alanın çevresini dolanmıyor, bu yüzden şekil olmadı. Birkaç köşe daha ekle."
     },
     "document": {
       "objectNotFound": "Bu nesne artık sahnede yok (numarası {{id}}). Sahne Listesi'nden başka bir nesne seç.",
@@ -1974,6 +2017,10 @@
     "join": {
       "no": "Hayır",
       "yes": "Evet"
+    },
+    "inside": {
+      "solid": "Dolu",
+      "hollow": "Boş"
     },
     "wall": {
       "inside": "İçe",

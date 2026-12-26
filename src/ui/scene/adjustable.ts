@@ -1,4 +1,5 @@
-import type { Command, Soft } from '../../session';
+import type { Command, Outline, OutlineBody, Soft } from '../../session';
+import { roundLength } from '../../viewport';
 import type { TextKey } from '../i18n';
 import {
   count,
@@ -121,6 +122,36 @@ export function adjustableValues(
           }),
         };
       });
+    }
+    case 'outline.add': {
+      const { body } = command.params.outline;
+      if (body.kind === 'thick') {
+        const { height } = body;
+        return [
+          {
+            ...{ id: 'thickness', label: 'field.thickness', value: height },
+            quantity: metresLike([height]),
+            with: (next) => withBody(command, { ...body, height: next }),
+          },
+        ];
+      }
+      const { segments, wall } = body;
+      const values: AdjustableValue[] = [
+        {
+          ...{ id: 'segments', label: 'field.segments', value: segments },
+          quantity: count(language),
+          with: (next) => withBody(command, { ...body, segments: next }),
+        },
+      ];
+      if (wall === undefined) return values;
+      return [
+        ...values,
+        {
+          ...{ id: 'wall', label: 'field.wallThickness', value: wall },
+          quantity: metresLike([wall]),
+          with: (next) => withBody(command, { ...body, wall: next }),
+        },
+      ];
     }
     case 'object.move':
     case 'object.duplicate': {
@@ -519,6 +550,20 @@ export function adjustableValues(
   }
 }
 
+type OutlineCommand = Extract<Command, { name: 'outline.add' }>;
+
+const withBody = (command: OutlineCommand, body: OutlineBody): Command => ({
+  ...command,
+  params: { ...command.params, outline: { ...command.params.outline, body } },
+});
+
+/** Of something hollow that was drawn: thick enough to stand and to be printed. */
+function usualWall({ corners }: Outline): number {
+  const heights = corners.map(([, y]) => y);
+  const height = Math.max(...heights) - Math.min(...heights);
+  return roundLength(Math.max(height, ...corners.map(([x]) => x)) / 20);
+}
+
 const softNames = [
   ...(['mesh.move', 'mesh.rotate', 'mesh.resize', 'mesh.shear'] as const),
   ...(['mesh.inflate', 'mesh.relax', 'mesh.toSphere', 'mesh.scatter'] as const),
@@ -532,6 +577,7 @@ const softOf = (command: Command) => (canBeSoft(command) ? (command.params.soft 
 const withSoft = (command: Command, soft: Soft) =>
   ({ ...command, params: { ...command.params, soft } }) as Command;
 
+const insides = ['solid', 'hollow'] as const;
 const falloffs = ['smooth', 'round', 'linear', 'sharp'] as const;
 const extrudeWays = ['together', 'evenThickness', 'each'] as const;
 const mergePlaces = ['center', 'eachPiece'] as const;
@@ -580,6 +626,17 @@ export function adjustableChoices(
     ];
   }
   switch (command.name) {
+    case 'outline.add': {
+      const { outline } = command.params;
+      const { body } = outline;
+      if (body.kind === 'thick') return [];
+      const { wall, ...solid } = body;
+      return [
+        choice('inside', 'field.inside', insides, wall === undefined ? 'solid' : 'hollow', (next) =>
+          withBody(command, next === 'solid' ? solid : { ...solid, wall: usualWall(outline) }),
+        ),
+      ];
+    }
     case 'object.rotate':
     case 'object.resize':
       return level === 'advanced' ? frameChoices(command) : [];

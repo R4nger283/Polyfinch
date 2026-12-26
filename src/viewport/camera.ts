@@ -282,10 +282,11 @@ export function gridSpacing({ distance }: Pick<CameraState, 'distance'>): {
   };
 }
 
-/** The side that the camera looks at exactly, if any. */
+/** The side that the camera looks at straight, if any. Computed angles may be a hair beside it. */
 export function exactSide({ yaw, pitch }: Pick<CameraState, 'yaw' | 'pitch'>): ViewSide | null {
+  const isNear = (a: number, b: number) => Math.abs(wrapAngle(a - b)) < 1e-4;
   const sides = Object.entries(SIDES) as [ViewSide, (typeof SIDES)[ViewSide]][];
-  const found = sides.find(([, side]) => side.pitch === pitch && side.yaw === yaw);
+  const found = sides.find(([, side]) => isNear(side.pitch, pitch) && isNear(side.yaw, yaw));
   return found?.[0] ?? null;
 }
 

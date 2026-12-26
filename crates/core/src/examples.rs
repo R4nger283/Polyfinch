@@ -12,6 +12,7 @@ use crate::error::CoreError;
 use crate::frames::Around;
 use crate::image::{Facing, ImageBytes, ImageDepth, ImageLook};
 use crate::modifiers::{Beside, End, Modifier, WallSide};
+use crate::outline::{Outline, OutlineBody};
 use crate::shapes::Shape;
 use crate::text::{Text, TextAlign};
 use crate::transform::Transform;
@@ -69,6 +70,33 @@ fn text_command() -> Command {
             align: TextAlign::Center,
         },
         position: [-4.0, 0.0, 0.0],
+    }
+}
+
+/// The front of a house, 20 cm thick, which stands behind everything else.
+fn gable_command() -> Command {
+    Command::AddOutline {
+        outline: Outline {
+            corners: vec![[-1.0, 0.0], [1.0, 0.0], [1.0, 1.5], [0.0, 2.5], [-1.0, 1.5]],
+            body: OutlineBody::Thick { height: 0.2 },
+        },
+        position: [0.0, 6.0, 0.0],
+        degrees: [90.0, 0.0, 0.0],
+    }
+}
+
+/// A cup that is open at the top: its half begins and ends on the axis.
+fn cup_command() -> Command {
+    Command::AddOutline {
+        outline: Outline {
+            corners: vec![[0.0, 0.0], [0.03, 0.0], [0.04, 0.09], [0.0, 0.09]],
+            body: OutlineBody::Turned {
+                segments: 48,
+                wall: Some(0.004),
+            },
+        },
+        position: [3.5, -1.0, 0.0],
+        degrees: [0.0; 3],
     }
 }
 
@@ -221,7 +249,7 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
     let (object, objects) = (seat, vec![seat]);
     let three = vec![cushion, table, lamp];
     Ok(vec![
-        // The first five add something and need no object.
+        // The first seven add something and need no object.
         Command::AddObject {
             shape: Shape::Torus {
                 radius: 1.0,
@@ -237,6 +265,8 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
             offset: [0.0, 4.0, 0.0],
         },
         image_command(),
+        gable_command(),
+        cup_command(),
         text_command(),
         Command::SetText {
             // The text that `before` adds: its geometry got the id between.

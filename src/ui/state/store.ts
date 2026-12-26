@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { Command, CoreError, ElementKind, SceneId } from '../../session';
 import type { FileErrorCode, RecoveryEntry, UpdateSearch } from '../../platform';
-import type { DragInfo, Shading, Viewport, ViewTool } from '../../viewport';
+import type { DragInfo, Shading, SketchBody, Viewport, ViewTool } from '../../viewport';
 import type { FatalProblem } from '../errors/classify';
 import type { RunningJob } from '../jobs/withJob';
 import type { ProjectState, UnsavedAnswer } from '../project/project';
@@ -54,6 +54,10 @@ export type Notice =
         /** With the knife: beside the model, and while a line is being drawn. */
         | 'knifeMissed'
         | 'viewHeld'
+        /** With the pencil: the sky, or a wall that is seen from its edge. */
+        | 'sketchMissed'
+        /** Turned in the meantime, so that the drawing is seen from its edge. */
+        | 'sketchEdgeOn'
         | 'tipIsOff'
         | 'recoveryNotKept'
         /** Fixing a transform has given linked copies different shapes. */
@@ -87,6 +91,8 @@ export interface UiState {
   viewport: Viewport | null;
   /** What a drag in the 3D view does; null is the plain select tool. */
   activeTool: ViewTool | null;
+  /** What the pencil makes of a line: what was drawn last. */
+  sketchBody: SketchBody;
   /** With what the editing mode begins: what was used last. */
   elementKind: ElementKind;
   /** Not saved: transparent objects would puzzle whoever opens the program the next day. */
@@ -117,6 +123,7 @@ export interface UiState {
   openPopover: (popover: PopoverId | null) => void;
   setRecoverable: (entries: readonly RecoveryEntry[]) => void;
   activateTool: (tool: ViewTool | null) => void;
+  chooseSketchBody: (body: SketchBody) => void;
   rememberKind: (kind: ElementKind) => void;
   changeView: (change: Partial<Pick<UiState, 'shading' | 'flatView'>>) => void;
   setDragging: (dragging: DragInfo['kind'] | null) => void;
@@ -152,6 +159,7 @@ export const useUi = create<UiState>()((set) => ({
   jobs: [],
   viewport: null,
   activeTool: 'move',
+  sketchBody: 'thick',
   elementKind: 'faces',
   shading: 'solid',
   flatView: false,
@@ -190,6 +198,9 @@ export const useUi = create<UiState>()((set) => ({
   },
   activateTool: (activeTool) => {
     set({ activeTool });
+  },
+  chooseSketchBody: (sketchBody) => {
+    set({ sketchBody });
   },
   rememberKind: (elementKind) => {
     set({ elementKind });

@@ -24,6 +24,7 @@ use crate::image::{self, Facing, ImageBytes, ImageDepth, ImageError, ImageLook, 
 use crate::io::{ImportError, MAX_OBJECTS};
 use crate::mesh::MeshData;
 use crate::modifiers::{self, Modifier};
+use crate::outline::{self, Outline};
 use crate::relations::{GROUP_NAME, Group};
 use crate::shapes::{SIZE_RANGE, Shape};
 use crate::text::{self, Text, TextAlign, TextChange};
@@ -98,6 +99,22 @@ pub enum Command {
         #[serde(default)]
         #[cfg_attr(test, ts(optional))]
         align: Option<TextAlign>,
+    },
+    /// Makes a body out of a closed line that is drawn on a flat sheet, and selects it. This is
+    /// the way to forms that no ready-made shape has: a star, a house seen from the front, a
+    /// vase. It stands exactly where it is drawn.
+    #[serde(rename = "outline.add")]
+    AddOutline {
+        outline: Outline,
+        /// Where the origin of the sheet lies, in metres. X goes to the right on it and Y to the
+        /// back.
+        position: [f32; 3],
+        /// Turns the sheet around its origin: around the X, then the Y, then the Z axis of the
+        /// world. With `[90, 0, 0]` it stands and is seen from the front. Left out it lies on the
+        /// ground, seen from above.
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional, as = "Option<[f32; 3]>"))]
+        degrees: [f32; 3],
     },
     /// Adds objects with their own geometry and selects them. Importing a file ends in this
     /// command. It holds the geometry itself and not the file, so that repeating it depends
@@ -1029,6 +1046,7 @@ impl Command {
             Self::AddObject { .. } => "object.add",
             Self::AddText { .. } => "text.add",
             Self::SetText { .. } => "text.set",
+            Self::AddOutline { .. } => "outline.add",
             Self::ImportObjects { .. } => "object.import",
             Self::PasteObjects { .. } => "object.paste",
             Self::AddImage { .. } => "image.add",
@@ -1275,6 +1293,15 @@ impl Command {
                     align: *align,
                 };
                 text::set_text(document, *object, &change)?;
+            }
+            Self::AddOutline {
+                outline,
+                position,
+                degrees,
+            } => {
+                let (mesh, transform) = outline.build(*position, *degrees)?;
+                let id = document.add_mesh_object(outline::NAME, mesh, transform);
+                document.select([id].into());
             }
             Self::ImportObjects {
                 meshes,
@@ -1896,8 +1923,8 @@ mod tests {
     fn commands_refuse_missing_objects_and_empty_lists() {
         let missing = ObjectId(99);
         let commands = all_commands([missing; 5], GroupId(99));
-        // The first five add something and need no object.
-        for command in commands.into_iter().skip(5) {
+        // The first seven add something and need no object.
+        for command in commands.into_iter().skip(7) {
             if matches!(
                 command,
                 Command::RenameGroup { .. }

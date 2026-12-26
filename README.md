@@ -35,11 +35,12 @@ The next bigger version is 0.2. These things already work on my computer:
 
 - Effects you can change later, like mirror, repeat, smooth, bend and twist
 - Cutting holes and joining shapes
+- Drawing your own shape and giving it a thickness, or spinning it into a vase
 - 3D text
 - Turning an SVG drawing, like a logo, into a 3D shape
 - Scenes with hundreds of objects run a lot smoother
 
-I still want to add a way to draw your own shapes and keep them in the menu, a check that tells you if your model is ready to 3D print, and three more lessons. Linux comes after that, then colours and materials.
+I still want to add a menu for shapes you made yourself, a check that tells you if your model is ready to 3D print, and three more lessons. Linux comes after that, then colours and materials.
 
 ### What you need
 

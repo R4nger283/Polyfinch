@@ -11,6 +11,17 @@ const cylinder: Command = {
     position: [1, 2, 3],
   },
 };
+/** One half of a cup, 40 cm wide and 60 cm high. */
+const cup = (wall?: number): Command => ({
+  name: 'outline.add',
+  params: {
+    outline: {
+      ...{ corners: [0, 1, 2, 3].map((at) => [at % 3 ? 0.2 : 0, at < 2 ? 0.1 : 0.7]) },
+      body: { kind: 'turned', segments: 32, ...(wall !== undefined && { wall }) },
+    },
+    position: [1, 2, 3],
+  },
+});
 const settings = { language: 'tr', lengthUnit: 'auto' } as const;
 const ids = (command: Command) => adjustableValues(command, settings).map(({ id }) => id);
 
@@ -32,6 +43,27 @@ describe('values of the last command that can be changed', () => {
     const [radius] = adjustableValues(cylinder, { language: 'tr', lengthUnit: 'mm' });
     expect(radius?.quantity.format(radius.value)).toBe('500');
     expect(radius?.quantity.unit).toBe('mm');
+  });
+
+  it('are the thickness of what was drawn, or how round and how thin it is', () => {
+    const thick = structuredClone(cup());
+    if (thick.name !== 'outline.add') throw new Error();
+    thick.params.outline.body = { kind: 'thick', height: 0.2 };
+    const [thickness, ...others] = adjustableValues(thick, settings);
+    expect(others).toEqual([]);
+    expect(thickness?.quantity.format(thickness.value)).toBe('20');
+    expect(thickness?.with(0.5)).toEqual({
+      ...{ name: 'outline.add' },
+      params: {
+        ...thick.params,
+        outline: { ...thick.params.outline, body: { kind: 'thick', height: 0.5 } },
+      },
+    });
+    expect(ids(cup())).toEqual(['segments']);
+    expect(ids(cup(0.01))).toEqual(['segments', 'wall']);
+    expect(adjustableValues(cup(), settings)[0]?.with(6)).toMatchObject({
+      params: { outline: { body: { kind: 'turned', segments: 6 } } },
+    });
   });
 
   it('are the numbers of a movement, one per axis', () => {
@@ -240,6 +272,14 @@ describe('ways to do it', () => {
     });
   });
 
+  it('make a drawn vase hollow, with a wall that fits its size', () => {
+    const [inside] = adjustableChoices(cup(), 0);
+    expect(inside).toMatchObject({ id: 'inside', value: 'solid' });
+    const hollow = inside?.with('hollow');
+    expect(hollow).toEqual(cup(0.02));
+    expect(hollow && adjustableChoices(hollow, 0)[0]?.with('solid')).toEqual(cup());
+  });
+
   it('choose what stays of a cut, and whether it is closed only where something was open', () => {
     const plane = { place: [0, 0, 0.5], direction: [0, 0, 1] } satisfies object;
     const cut = {
@@ -375,11 +415,11 @@ describe('ways to do it', () => {
       params: { objects: [1, 2], factor: [1, 1, 1], pivot },
     };
     const apply: Command = { name: 'object.applyTransform', params: { objects: [1] } };
-    const shapes = [extrude, inset, merge, fill, cut, spin, shear, ...alike];
+    const shapes = [cup(), extrude, inset, merge, fill, cut, spin, shear, ...alike];
     const texts = [...shapes, trait, similar, resize, apply]
       .flatMap((command) => adjustableChoices(command, 2, 'advanced'))
       .flatMap(({ choices }) => choices.map(({ text }) => text.split('.')));
-    expect(texts).toHaveLength(60);
+    expect(texts).toHaveLength(62);
     for (const path of texts) {
       for (const language of [tr, en]) {
         const text = path.reduce<unknown>(

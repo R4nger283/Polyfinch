@@ -486,6 +486,25 @@ impl Session {
         )
     }
 
+    /// `outline` is JSON of `Outline`, `position` and `degrees` of three numbers each; answers
+    /// with a position.
+    #[wasm_bindgen(js_name = placeForOutline)]
+    pub fn place_for_outline(
+        &self,
+        outline: &str,
+        position: &str,
+        degrees: &str,
+    ) -> Result<String, JsValue> {
+        let document = self.session.document();
+        let (outline, position, degrees) = (
+            from_json(outline)?,
+            from_json(position)?,
+            from_json(degrees)?,
+        );
+        let place = document.place_for_outline(&outline, position, degrees);
+        to_json(&place.map_err(throw)?)
+    }
+
     /// `objects` is a JSON array of ids; answers with an offset.
     #[wasm_bindgen(js_name = offsetForCopies)]
     pub fn offset_for_copies(&self, objects: &str) -> Result<String, JsValue> {

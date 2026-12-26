@@ -48,6 +48,7 @@ it('knows what is on the screen and behind what it hides', () => {
   expect(reveal('tool.inset')).toEqual(['mode.edit']);
   expect(reveal('tool.addCube', { isEditing: true })).toEqual(['mode.object']);
   expect(reveal('tool.addIcosphere')).toEqual(['level.switch']);
+  expect(reveal('tool.addIcosphere', { level: 'advanced' })).toEqual(['tool.moreShapes']);
   expect(reveal('tool.smoothLook')).toEqual(['panel.properties']);
   expect(reveal('tool.save')).toEqual(['menu.file']);
   expect(reveal('object.size.x')).toEqual(['panel.properties']);

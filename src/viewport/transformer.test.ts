@@ -5,8 +5,9 @@ import { initSync } from '../../crates/core-wasm/pkg/polyfinch_core.js';
 import { createSession, type CoreSession, type Soft } from '../session';
 import { DEFAULT_CAMERA, project, viewFrom } from './camera';
 import type { ViewportTheme } from './theme';
-import { createTransformer, typeInto, type Transformer } from './transformer';
+import { createTransformer, type Transformer } from './transformer';
 import type { CameraState, DragInfo, DragTool } from './types';
+import { typeInto } from './typing';
 import type { Vec3 } from './vectors';
 
 it('builds a number from single keys', () => {

@@ -25,7 +25,7 @@ test('every basic shape has a button, and new ones stand side by side', async ({
     }
   });
   await expect(byId(app, 'panel.scene')).toContainText('Silindir');
-  await expect(byId(app, 'tool.addIcosphere')).toHaveCount(0);
+  await expect(byId(app, 'tool.moreShapes')).toHaveCount(0);
 });
 
 test('undo and redo work with buttons and keys, and say when there is nothing left', async ({
@@ -95,7 +95,8 @@ test.describe('in advanced mode', () => {
   test.use({ settings: { level: 'advanced', language: 'en' } });
 
   test('there is a triangle sphere as well', async ({ app }) => {
-    await byId(app, 'tool.addIcosphere').click();
+    await byId(app, 'tool.moreShapes').click();
+    await byId(app, 'menuItem.addIcosphere').click();
     await settle(app);
     expect(await names(app)).toEqual(['shape.cube 1', 'shape.icosphere 1']);
     await expect(byId(app, 'panel.scene')).toContainText('Triangle Sphere');

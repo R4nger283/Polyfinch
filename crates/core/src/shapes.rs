@@ -145,7 +145,10 @@ impl Shape {
     }
 }
 
-fn check_segments(segments: u32, allowed: RangeInclusive<u32>) -> Result<(), ShapeError> {
+pub(crate) fn check_segments(
+    segments: u32,
+    allowed: RangeInclusive<u32>,
+) -> Result<(), ShapeError> {
     if allowed.contains(&segments) {
         return Ok(());
     }
@@ -156,7 +159,7 @@ fn check_segments(segments: u32, allowed: RangeInclusive<u32>) -> Result<(), Sha
     })
 }
 
-fn check_size(size: f32) -> Result<(), ShapeError> {
+pub(crate) fn check_size(size: f32) -> Result<(), ShapeError> {
     // Also refuses NaN: no range contains it.
     if SIZE_RANGE.contains(&size) {
         return Ok(());

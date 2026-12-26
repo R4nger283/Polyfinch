@@ -18,8 +18,8 @@ pub struct Subject {
 pub const SUBJECTS: [Subject; 8] = [
     Subject {
         name: "objects",
-        about: "Whole objects: add ready-made shapes and words in thick letters, give them exact sizes, places and turns, copy, name, hide and delete them. Enough for models out of simple shapes, such as furniture.",
-        commands: &["object.", "text.", "selection."],
+        about: "Whole objects: add ready-made shapes, words in thick letters and bodies out of a drawn outline (a star, a gable, a vase), give them exact sizes, places and turns, copy, name, hide and delete them. Enough for models out of simple shapes, such as furniture.",
+        commands: &["object.", "text.", "outline.", "selection."],
     },
     Subject {
         name: "arranging",

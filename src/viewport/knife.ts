@@ -2,6 +2,7 @@
 import { CoreError, type Change, type CoreSession, type KnifeHit } from '../session';
 import { project, rayThrough, type ScreenSize } from './camera';
 import type { Drag } from './gestures';
+import type { LineTool } from './lineKeys';
 import { reachOf, sightOf } from './sight';
 import type { CameraState, KnifeInfo, ScreenPoint } from './types';
 import type { Vec3 } from './vectors';
@@ -30,25 +31,19 @@ export interface KnifeOptions {
   onMissed: () => void;
 }
 
-export interface Knife {
+/**
+ * While it is open the view has to stand still: the line follows from the places and from where the
+ * user looks.
+ */
+export interface Knife extends LineTool {
   setOn(on: boolean): void;
-  isOn(): boolean;
-  /**
-   * From the first place to the cut. The line follows from the places and from where the user
-   * looks, so the view has to stand still for as long.
-   */
-  isOpen(): boolean;
   hover(point: ScreenPoint | null): void;
   /** Adds the place there; the first one again closes the path and cuts. */
   click(point: ScreenPoint): void;
   /** For everybody who draws a line by dragging: it adds both ends. */
   start(point: ScreenPoint): Drag;
-  /** Cuts along the path. If the core refuses, the path stays as it is. */
-  finish(): void;
   /** After its two clicks were handled as clicks. Cuts only if the second one was taken. */
   doubleClick(): void;
-  /** Takes back the last place; false if there is none. */
-  stepBack(): boolean;
   /** Forgets the path, for example because the document has changed. */
   clear(): void;
   /** The places are still the same ones, but the line between them may be another one now. */
@@ -296,72 +291,3 @@ function refusal(error: unknown): CoreError {
 /** The places of a path go by numbers. Selecting something else leaves all of them as they are. */
 export const keepsPlaces = ({ kind, command }: Pick<Change, 'kind' | 'command'>) =>
   kind === 'execute' && command !== null && /^edit\.(select|setMirror)/.test(command.name);
-
-/**
- * Fields, windows and menus keep their keys. A button that has the focus does not: nobody who draws
- * looks there, and Enter would press it, while Delete would remove the selected parts.
- */
-const keepsKeys = (target: EventTarget | null) =>
-  target instanceof Element &&
-  target.closest('input, textarea, select, [contenteditable], [role="dialog"], [role="menu"]') !==
-    null;
-
-/**
- * The keys and the right button, for as long as the knife is on. Both take back one place at a
- * time: a slip of the hand must not cost the whole path. `leave`: there was none left.
- */
-export function attachKnife(
-  canvas: HTMLCanvasElement,
-  { knife, leave }: { knife: Knife; leave: () => void },
-): () => void {
-  const listening = new AbortController();
-  // Before all others: the same keys delete and undo, and the right button may open a menu.
-  const early = { signal: listening.signal, capture: true };
-  const take = (event: Event) => {
-    event.preventDefault();
-    event.stopImmediatePropagation();
-  };
-
-  window.addEventListener(
-    'keydown',
-    (event) => {
-      if (!knife.isOn() || keepsKeys(event.target)) return;
-      if (event.code === 'Escape') {
-        take(event);
-        // Held down it takes back everything, but the knife stays in the hand.
-        if (!knife.stepBack() && !event.repeat) leave();
-      } else if (!knife.isOpen()) return;
-      else if (event.key === 'Enter') {
-        take(event);
-        if (!event.repeat) knife.finish();
-      } else if (event.code === 'Backspace' || event.code === 'Delete') {
-        take(event);
-        knife.stepBack();
-      }
-    },
-    early,
-  );
-  /** False after a right press in the middle of a stroke, which has already cancelled that. */
-  let isOwnPress = false;
-  canvas.addEventListener(
-    'pointerdown',
-    (event) => {
-      isOwnPress = event.button === 2;
-      // It takes back a place (below, in `contextmenu`), so it must not open a menu as well.
-      if (isOwnPress && knife.isOpen()) event.preventDefault();
-    },
-    early,
-  );
-  canvas.addEventListener(
-    'contextmenu',
-    (event) => {
-      if (!knife.isOn() || (isOwnPress && !knife.isOpen())) return;
-      take(event);
-      if (isOwnPress) knife.stepBack();
-    },
-    early,
-  );
-  return () => {
-    listening.abort();
-  };
-}

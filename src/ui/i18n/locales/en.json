@@ -20,6 +20,8 @@
     "nothingByAngle": "Nothing changed at this angle. Try another one under \"Adjust last action\".",
     "knifeMissed": "There is no model here. The knife only draws on the model: click on one of its edges.",
     "viewHeld": "The cut follows the direction you look in, so the view stands still while you draw. Cut with Enter, or take the points back with Esc.",
+    "sketchMissed": "There is nothing to draw on here. Click on the ground or on a flat face.",
+    "sketchEdgeOn": "From here you only see the edge of your drawing. Turn the view to go on.",
     "tipIsOff": "This tip will not come again. You can turn it on again in the Settings.",
     "notANumber": "That is not a number. You can type 2.5 or 30 cm, for example.",
     "saved": "Saved: {{name}}",
@@ -138,6 +140,7 @@
   "edit": {
     "label": "Undo and redo",
     "next": "Next: {{name}}",
+    "lineStep": "Last step of your line",
     "undo": {
       "name": "Undo",
       "description": "Takes back the last thing you did."
@@ -167,7 +170,8 @@
   "toolbar": {
     "label": "Tools",
     "modes": "Tool",
-    "shapes": "Add a shape",
+    "shapes": "Add shape",
+    "more": "More",
     "object": "Selected object",
     "kinds": "What to select",
     "parts": "Shape"
@@ -341,6 +345,16 @@
       "name": "Text",
       "description": "Adds words in thick letters to the scene. You type them in the Properties panel.",
       "blender": "Text"
+    },
+    "moreShapes": {
+      "name": "More Shapes",
+      "description": "Opens the menu with the shapes that are needed less often.",
+      "blender": "Add Mesh"
+    },
+    "sketch": {
+      "name": "Draw Shape",
+      "description": "Draws a shape of your own: click corner by corner, or hold the button and draw by hand. It becomes thick like a board or round like a vase.",
+      "blender": "Curve Draw, Extrude, Screw"
     },
     "duplicate": {
       "name": "Duplicate",
@@ -888,6 +902,9 @@
       "add": "Adding a text",
       "set": "Changing the text"
     },
+    "outline": {
+      "add": "Drawing a shape"
+    },
     "modifier": {
       "add": "Adding an effect",
       "set": "Effect settings",
@@ -1064,6 +1081,11 @@
     "name": "Soft Selection Settings",
     "description": "Choose how the surroundings come along: how pointed the hill is, and whether separate parts come too.",
     "connected": "What is not joined to the selection stays where it is, however near: pull one finger and the next one does not come."
+  },
+  "sketchBody": {
+    "label": "What your drawing becomes",
+    "thick": "Like a board",
+    "turned": "Like a vase"
   },
   "snapTo": {
     "label": "Snap to",
@@ -1288,6 +1310,8 @@
     "riseOfEach": "Rise of each",
     "level": "Smoothness",
     "thickness": "Thickness",
+    "wallThickness": "Wall thickness",
+    "inside": "Inside",
     "wall": "Where to",
     "how": "Result",
     "partner": "Other object",
@@ -1305,7 +1329,8 @@
     "cone": "Cone",
     "plane": "Plane",
     "torus": "Ring",
-    "text": "Text"
+    "text": "Text",
+    "drawn": "Drawing"
   },
   "tutorial": {
     "open": "Open lesson",
@@ -1377,7 +1402,22 @@
       "slide": "take an edge or a point and slide it",
       "weld": "take a point, let go on another one",
       "rip": "take an edge or a point and pull",
-      "bisect": "draw a line right across the model"
+      "bisect": "draw a line right across the model",
+      "sketch": "click the corners, or hold and draw"
+    },
+    "sketch": {
+      "half": "draw one half beside the dashed line",
+      "next": "[Left button] next corner",
+      "finish": "[Enter] or double-click: finish",
+      "close": "Click the first corner: finish",
+      "axis": "Click the dashed line: finish",
+      "place": "[Enter] or click: put the corner there",
+      "closes": "[Left button] finishes the shape",
+      "back": "[Esc] takes back the last step",
+      "length": "Type a length, such as 30 cm",
+      "around": "Let go where you began to finish the shape",
+      "release": "Let go to finish the shape",
+      "cancel": "[Esc] cancel"
     },
     "knife": {
       "next": "[Left button] next point",
@@ -1466,6 +1506,9 @@
       "tooLong": "This text is too long. You can type {{max}} letters at most; add a second text for the rest.",
       "letterUnknown": "The character \"{{letter}}\" cannot be written. Remove it or type another one.",
       "none": "This object is no longer a text but an ordinary shape. Add a new text to choose other words."
+    },
+    "outline": {
+      "empty": "The line does not go around any area, so it became no shape. Add a few more corners."
     },
     "document": {
       "objectNotFound": "This object is no longer in the scene (number {{id}}). Choose another one in the Scene List.",
@@ -1974,6 +2017,10 @@
     "join": {
       "no": "No",
       "yes": "Yes"
+    },
+    "inside": {
+      "solid": "Solid",
+      "hollow": "Hollow"
     },
     "wall": {
       "inside": "Inward",

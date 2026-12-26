@@ -48,6 +48,7 @@ export function revealersOf(
     if (tool.level === 'advanced' && situation.level === 'basic') return ['level.switch'];
     if (tool.group === 'file') return ['menu.file'];
     if (tool.group === 'app') return ['menu.help'];
+    if (tool.group === 'moreShapes') return ['tool.moreShapes'];
     if (['surface', 'origin', 'together', 'selecting', 'cleanup'].includes(tool.group)) {
       return ['panel.properties'];
     }

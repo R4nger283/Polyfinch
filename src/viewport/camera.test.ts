@@ -276,6 +276,9 @@ describe('the flat view', () => {
     expect(exactSide(viewFrom(flat, 'left'))).toBe('left');
     expect(exactSide(viewFrom(flat, 'back'))).toBe('back');
     expect(exactSide(orbit(viewFrom(flat, 'left'), 1, 0))).toBeNull();
+    // What was computed is hardly ever exact, and half a turn is the same either way round.
+    expect(exactSide({ yaw: 1e-7, pitch: Math.PI / 2 - 1e-6 })).toBe('top');
+    expect(exactSide({ yaw: -Math.PI, pitch: 0 })).toBe('back');
   });
 });
 

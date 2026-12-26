@@ -5,7 +5,11 @@ export type Modifiers = Pick<PointerEvent, 'shiftKey' | 'ctrlKey'>;
 
 /** Something that follows the pointer from the press to the release. */
 export interface Drag {
-  move(point: ScreenPoint, modifiers: Modifiers): void;
+  /**
+   * `passed`: all places since the last call, up to `point`. A quick hand gets far between two
+   * pictures, and whoever draws wants all of its way.
+   */
+  move(point: ScreenPoint, modifiers: Modifiers, passed?: readonly ScreenPoint[]): void;
   finish(modifiers: Modifiers): void;
   /** Must leave no trace. */
   cancel(): void;
@@ -26,7 +30,7 @@ export interface GestureHandlers {
   /** After its two clicks were handled as clicks. */
   doubleClick(point: ScreenPoint, modifiers: Modifiers): void;
   /** Movement without any button; null when the pointer leaves or does something else. */
-  hover(point: ScreenPoint | null): void;
+  hover(point: ScreenPoint | null, modifiers: Modifiers): void;
 }
 
 export interface Gestures {
@@ -90,7 +94,7 @@ export function attachGestures(canvas: HTMLCanvasElement, handlers: GestureHandl
     (event) => {
       const point = pointOf(event);
       if (!press) {
-        handlers.hover(event.buttons === 0 ? point : null);
+        handlers.hover(event.buttons === 0 ? point : null, event);
         return;
       }
       if (press.pointerId !== event.pointerId) return;
@@ -105,14 +109,14 @@ export function attachGestures(canvas: HTMLCanvasElement, handlers: GestureHandl
       if (!press.moved && isStill && (!press.drag || press.drag.mayBeClick)) return;
       press.moved = true;
       press.drag ??= handlers.drag(start);
-      press.drag.move(point, event);
+      press.drag.move(point, event, [...event.getCoalescedEvents().map(pointOf), point]);
     },
     { signal },
   );
   canvas.addEventListener(
     'pointerup',
     (event) => {
-      if (!press && event.buttons === 0) handlers.hover(pointOf(event));
+      if (!press && event.buttons === 0) handlers.hover(pointOf(event), event);
       if (press?.pointerId !== event.pointerId) return;
       const ended = end();
       const drag = ended?.drag;
@@ -131,7 +135,9 @@ export function attachGestures(canvas: HTMLCanvasElement, handlers: GestureHandl
     },
     { signal },
   );
-  canvas.addEventListener('pointerleave', () => press ?? handlers.hover(null), { signal });
+  canvas.addEventListener('pointerleave', (event) => press ?? handlers.hover(null, event), {
+    signal,
+  });
   canvas.addEventListener('pointercancel', cancel, { signal });
   canvas.addEventListener('lostpointercapture', cancel, { signal });
   window.addEventListener('blur', cancel, { signal });

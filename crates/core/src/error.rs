@@ -224,6 +224,8 @@ pub enum CoreError {
          be written anew"
     )]
     NotText,
+    #[error("the line goes around nothing: an outline needs 3 to 10000 corners around an area")]
+    OutlineEmpty,
     #[error("the last step is not a {0}")]
     NotAdjustable(&'static str),
     #[error("not a command: {0}")]
@@ -382,6 +384,7 @@ impl CoreError {
                 "error.object.nameTooLong",
                 vec![("max", Count(max as u64))],
             ),
+            Self::OutlineEmpty => ("outline.empty", "error.outline.empty", vec![]),
             Self::TextEmpty => ("text.empty", "error.text.empty", vec![]),
             Self::TextTooLong { max } => (
                 "text.tooLong",

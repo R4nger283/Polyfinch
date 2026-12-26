@@ -39,7 +39,7 @@ export type AreaTool = 'lassoSelect' | 'brushSelect';
 export const isAreaTool = (tool: ViewTool | null): tool is AreaTool =>
   tool === 'lassoSelect' || tool === 'brushSelect';
 /** What a drag with the left button does; without a tool it selects. */
-export type ViewTool = DragTool | AreaTool | 'weld' | 'measure' | 'bisect' | 'knife';
+export type ViewTool = DragTool | AreaTool | 'weld' | 'measure' | 'bisect' | 'knife' | 'sketch';
 
 /**
  * Along which axes the tools work, and what stays in place: the middle of everything, its base
@@ -151,6 +151,43 @@ export interface KnifeInfo {
   } | null;
 }
 
+/** What a drawn line becomes: something with straight walls, or something turned like a vase. */
+export type SketchBody = 'thick' | 'turned';
+
+type ScreenLine = readonly [ScreenPoint, ScreenPoint];
+
+/** A line that is being drawn on a flat sheet in the scene, to become a body. */
+export interface SketchInfo {
+  body: SketchBody;
+  /** All of it so far, from place to place. */
+  line: readonly ScreenPoint[];
+  /** Its end follows the pointer right now, with the button held. */
+  byHand: boolean;
+  /** Those of its places that were clicked. */
+  corners: readonly ScreenPoint[];
+  /** Where the next click goes; null while the pointer is over nothing to draw on. */
+  next: {
+    at: ScreenPoint;
+    /** The click finishes the line. */
+    closes: boolean;
+    /** It has found a corner, the axis or the grid. */
+    snaps: boolean;
+    /** From the last place, in metres; null before the first one. */
+    length: number | null;
+    /** From earlier places that it is level with, or straight above or below. */
+    guides: readonly ScreenLine[];
+  } | null;
+  /** The length as it is being typed, also with a unit; `next` already follows it. */
+  typed: string | null;
+  /** A small square that lies around the pointer as the sheet does; empty after the first place. */
+  patch: readonly ScreenPoint[];
+  /** Around which a line is turned, from the ground upwards; null for all others. */
+  axis: ScreenLine | null;
+  floor: ScreenLine | null;
+  /** The other half of what is turned. */
+  mirrored: readonly ScreenPoint[];
+}
+
 export interface ViewportOptions {
   /** Must be sized by CSS (e.g. `width: 100%; height: 100%`), never by its own pixel buffer. */
   canvas: HTMLCanvasElement;
@@ -168,12 +205,13 @@ export interface ViewportOptions {
   /** The wheel has changed how wide the selecting brush is, in whole CSS pixels. */
   onBrushSize?(size: number): void;
   /**
-   * `missed`: a click with the knife has met no surface. `held`: the user wants to turn the view,
-   * but it stands still while a path is open.
+   * Why nothing has happened. A click with the knife or with the pencil has met nothing to draw
+   * on; a drawing that was begun is seen from its edge; or the user wants to turn the view, which
+   * stands still while the path of a cut is open.
    */
-  onKnifeHint?(hint: 'missed' | 'held'): void;
-  /** The user has put the knife away with Esc. */
-  onKnifeLeft?(): void;
+  onHint?(hint: 'knifeMissed' | 'sketchMissed' | 'sketchEdgeOn' | 'viewHeld'): void;
+  /** The knife or the pencil is out of the hand: after Esc, or because the shape is drawn. */
+  onToolLeft?(): void;
 }
 
 export interface Viewport {
@@ -211,6 +249,8 @@ export interface Viewport {
   setSoft(soft: Soft | null): void;
   /** How wide the selecting brush is, in CSS pixels. */
   setBrushSize(size: number): void;
+  /** What the pencil makes of a line. */
+  setSketchBody(body: SketchBody): void;
   /** What a number means that is typed while an object is moved or resized: 0.01 for centimetres. */
   setTypedLength(metres: number): void;
   /** Re-reads colours from the CSS theme variables. */
@@ -243,7 +283,11 @@ export interface Viewport {
   subscribeKnife(listener: (knife: KnifeInfo | null) => void): () => void;
   /** Whether a path of the knife is open; the view does not turn then. */
   isCutOpen(): boolean;
-  /** Takes back the last place of an open path; false without one. */
+  /** Whether any line is open, also that of the pencil. */
+  isLineOpen(): boolean;
+  /** Called with what there is immediately; null while the pencil is not in use. */
+  subscribeSketch(listener: (sketch: SketchInfo | null) => void): () => void;
+  /** Takes back the last place of a line that is being drawn; false without one. */
   stepBack(): boolean;
   /** Null when no object is being dragged. */
   subscribeDrag(listener: (drag: DragInfo | null) => void): () => void;

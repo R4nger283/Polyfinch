@@ -145,6 +145,13 @@ export async function createSession(log?: (message: string) => void): Promise<Co
       ),
     placeFor: (shape, [x, y]) => ask(() => core.placeFor(JSON.stringify(shape), x, y)),
     placeForText: (text, [x, y]) => ask(() => core.placeForText(JSON.stringify(text), x, y)),
+    placeForOutline: (outline, position, degrees) =>
+      ask(() =>
+        core.placeForOutline(
+          ...([JSON.stringify(outline), JSON.stringify(position)] as const),
+          JSON.stringify(degrees),
+        ),
+      ),
     offsetForCopies: (objects) => ask(() => core.offsetForCopies(JSON.stringify(objects))),
     execute: (command) => send('execute', command),
     preview: (command) => send('preview', command),

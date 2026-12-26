@@ -47,7 +47,7 @@ const UNSAID: f64 = 1.0;
 /// How thick the lowest colour becomes, as a part of the longer side of all of them.
 const THICKNESS: f64 = 0.1;
 /// By how much of this each colour is thicker than the one that comes before it in the file.
-const RISE: f64 = 0.1;
+const RISE: f64 = 0.25;
 /// By how much the last one is thicker than the first one at most.
 const HIGHEST: f64 = 1.0;
 

@@ -21,6 +21,7 @@ import type { MeshData } from "./MeshData";
 import type { Modifier } from "./Modifier";
 import type { ObjectId } from "./ObjectId";
 import type { OriginAt } from "./OriginAt";
+import type { Outline } from "./Outline";
 import type { SelectBy } from "./SelectBy";
 import type { SelectHow } from "./SelectHow";
 import type { Shape } from "./Shape";
@@ -59,7 +60,18 @@ depth?: number,
 /**
  * How several lines stand to each other.
  */
-align?: TextAlign, } } | { "name": "object.import", "params": { 
+align?: TextAlign, } } | { "name": "outline.add", "params": { outline: Outline, 
+/**
+ * Where the origin of the sheet lies, in metres. X goes to the right on it and Y to the
+ * back.
+ */
+position: [number, number, number], 
+/**
+ * Turns the sheet around its origin: around the X, then the Y, then the Z axis of the
+ * world. With `[90, 0, 0]` it stands and is seen from the front. Left out it lies on the
+ * ground, seen from above.
+ */
+degrees?: [number, number, number], } } | { "name": "object.import", "params": { 
 /**
  * Points and faces, each mesh once. At least one; no coordinate beyond 1 000 000 m.
  */

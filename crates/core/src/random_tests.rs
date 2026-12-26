@@ -37,6 +37,7 @@ use crate::journal::Patch;
 use crate::magnet::{SnapRest, SnapTo};
 use crate::mesh::{Look, MeshData, sides};
 use crate::modifiers::{Beside, End, Modifier, WallSide};
+use crate::outline::{Outline, OutlineBody};
 use crate::picking::Ray;
 use crate::screen::{ScreenArea, ScreenView};
 use crate::session::Session;
@@ -436,6 +437,14 @@ impl Chance {
             Command::AddText { .. } => Command::AddText {
                 text: self.words(),
                 position: self.lengths(),
+            },
+            Command::AddOutline { .. } => Command::AddOutline {
+                outline: self.outline(),
+                position: self.lengths(),
+                degrees: match self.one_in(2) {
+                    true => [0.0; 3],
+                    false => self.numbers().map(|number| number * 90.0),
+                },
             },
             Command::SetText { .. } => {
                 let infos = document.object_infos().unwrap();
@@ -1091,6 +1100,22 @@ impl Chance {
             size: self.positive() * self.size,
             depth: self.positive() * self.size,
             align: self.pick(&[TextAlign::Left, TextAlign::Center, TextAlign::Right]),
+        }
+    }
+
+    fn outline(&mut self) -> Outline {
+        let count = 2 + self.below(8);
+        Outline {
+            corners: (0..count).map(|_| [self.length(), self.length()]).collect(),
+            body: match self.one_in(2) {
+                true => OutlineBody::Thick {
+                    height: self.positive() * self.size,
+                },
+                false => OutlineBody::Turned {
+                    segments: self.count(12),
+                    wall: self.one_in(2).then(|| self.positive() * self.size / 4.0),
+                },
+            },
         }
     }
 

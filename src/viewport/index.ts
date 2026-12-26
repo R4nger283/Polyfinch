@@ -11,3 +11,4 @@ export {
   type ScreenSize,
 } from './camera';
 export { graphicsCard } from './graphicsCard';
+export { roundLength } from './roundLength';

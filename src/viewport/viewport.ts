@@ -19,6 +19,7 @@ import {
   clipPlanes,
   eyePosition,
   frameBounds,
+  exactSide,
   isUncovered,
   metresPerPixel,
   normalizeCamera,
@@ -35,7 +36,8 @@ import { createElementOverlay } from './elements';
 import { attachGestures, type Drag } from './gestures';
 import { createGrid } from './grid';
 import { createHintLayer, focusBounds } from './hints';
-import { attachKnife, createKnife, keepsPlaces } from './knife';
+import { createKnife, keepsPlaces } from './knife';
+import { attachLineKeys } from './lineKeys';
 import { createMeasurer } from './measurer';
 import { attachMenuPress } from './menuPress';
 import { asEdited, boundsOf, createSceneMirror } from './mirror';
@@ -44,6 +46,8 @@ import { createSelectionOutline } from './outline';
 import { placeForPicture } from './picture-place';
 import { createPictureCards } from './pictures';
 import { createElementPicker } from './picker';
+import { looksAt, pictureToFollow, viewOf } from './sheet';
+import { createSketcher } from './sketcher';
 import { createSlicer } from './slicer';
 import { boxBetween, boxMode, clickMode, combineSelection, type SelectionMode } from './selection';
 import { createSceneShading } from './surface';
@@ -62,6 +66,8 @@ import {
   type ScreenPoint,
   type SelectionArea,
   type Shading,
+  type SketchBody,
+  type SketchInfo,
   type Viewport,
   type ViewportOptions,
 } from './types';
@@ -124,6 +130,7 @@ export function createViewport(options: ViewportOptions): Viewport {
   const measurementListeners = new Set<(measurement: Measurement | null) => void>();
   const menuListeners = new Set<(press: MenuPress) => void>();
   const knifeListeners = new Set<(knife: KnifeInfo | null) => void>();
+  const sketchListeners = new Set<(sketch: SketchInfo | null) => void>();
 
   const cssSize = { width: 0, height: 0 };
   let pixelRatio = 1;
@@ -213,12 +220,33 @@ export function createViewport(options: ViewportOptions): Viewport {
       knifeListeners.forEach((listener) => listener(info));
     },
     onProblem: (error) => options.onProblem?.(error),
-    onMissed: () => options.onKnifeHint?.('missed'),
+    onMissed: () => options.onHint?.('knifeMissed'),
   });
+
+  let sketchBody: SketchBody = 'thick';
+  let sketchInfo: SketchInfo | null = null;
+  const sketcher = createSketcher({
+    ...{ session, size: cssSize },
+    camera: () => camera,
+    middle: () => pan(camera, -aside(), 0, cssSize.height).target,
+    onChange: (info) => {
+      sketchInfo = info;
+      sketchListeners.forEach((listener) => listener(info));
+    },
+    onProblem: (error) => options.onProblem?.(error),
+    onMissed: (isOpen) => options.onHint?.(isOpen ? 'sketchEdgeOn' : 'sketchMissed'),
+    onMade() {
+      sketcher.setOn(false);
+      turnBack();
+      viewport.bringIntoView();
+      options.onToolLeft?.();
+    },
+  });
+
   /** For every wish of the user to look from somewhere else. */
   function mayTurn(): boolean {
     if (!knife.isOpen()) return true;
-    options.onKnifeHint?.('held');
+    options.onHint?.('viewHeld');
     return false;
   }
 
@@ -348,6 +376,7 @@ export function createViewport(options: ViewportOptions): Viewport {
     cameraListeners.forEach((listener) => listener(camera));
     measurer.refresh();
     knife.refresh();
+    sketcher.refresh();
   }
 
   /** Direct movement always wins over a running transition. */
@@ -370,9 +399,50 @@ export function createViewport(options: ViewportOptions): Viewport {
     requestDraw();
   }
 
+  /** Where the view has turned for drawing, and where it was before. */
+  let turned: { from: CameraState; to: CameraState } | null = null;
+
+  /**
+   * A line is drawn best from above, and one that is turned around an axis from the side. With a
+   * reference picture in the scene its outline is what will be followed, so from its front.
+   */
+  function turnToSheet() {
+    const now = transition?.to ?? camera;
+    const isOurs = turned !== null && sameCamera(now, turned.to);
+    const isUpright = sketchBody === 'turned';
+    const picture = pictureToFollow(session, isUpright);
+    // Whoever looks at something straight from the front has chosen where to draw.
+    const isChosen = exactSide(now) || (picture && looksAt(now, picture.sheet));
+    if (!isOurs && isChosen && !(isUpright && now.pitch !== 0)) return;
+    const from = isOurs && turned ? turned.from : now;
+    const to = picture
+      ? framed(viewOf(from, picture.sheet), picture.bounds)
+      : viewFrom(from, isUpright ? 'front' : 'top');
+    if (isUpright && !picture) {
+      // The ground is in the lower part of the view: what stands on it needs the rest.
+      const height = metresPerPixel(to.distance, cssSize) * cssSize.height;
+      to.target = [to.target[0], to.target[1], height / 4];
+    }
+    glide(() => to);
+    turned = { from, to };
+  }
+
+  function turnBack() {
+    if (!turned) return;
+    const { from, to } = turned;
+    turned = null;
+    const now = transition?.to ?? camera;
+    // Whoever has turned the view since then wants to look from there.
+    if (now.yaw !== to.yaw || now.pitch !== to.pitch) return;
+    glide(() => (sameCamera(now, to) ? from : { ...now, yaw: from.yaw, pitch: from.pitch }));
+  }
+
   const frame = (objects: readonly ObjectInfo[]) => {
     frameBox(boundsOf(objects));
   };
+
+  /** Pixels that the middle of what can be seen lies to the right of the middle of the view. */
+  const aside = () => (Math.max(coveredLeft, coveredWidth) - coveredWidth) / 2;
 
   /**
    * The same margin on both sides, so that the model stays in the middle, where it turns. With
@@ -383,7 +453,7 @@ export function createViewport(options: ViewportOptions): Viewport {
     // Beside the lesson panel only little is left in a small window.
     const width = Math.max(cssSize.width - left - coveredWidth, cssSize.width / 4);
     const aspect = cssSize.height > 0 ? width / cssSize.height : 1;
-    return pan(frameBounds(from, bounds, aspect), (left - coveredWidth) / 2, 0, cssSize.height);
+    return pan(frameBounds(from, bounds, aspect), aside(), 0, cssSize.height);
   }
 
   function frameBox(bounds: Bounds | null) {
@@ -417,6 +487,7 @@ export function createViewport(options: ViewportOptions): Viewport {
     renderer.setSize(columns, rows, false);
     measurer.refresh();
     knife.refresh();
+    sketcher.refresh();
     return true;
   }
 
@@ -529,6 +600,7 @@ export function createViewport(options: ViewportOptions): Viewport {
       if (isSlicing) return slicer.start(point);
       if (areaSelector.tool() === 'brushSelect') return areaSelector.brush(point, modifiers);
       if (knife.isOn()) return knife.start(point);
+      if (sketcher.isOn()) return sketcher.start(point, modifiers);
       const cut = isCutting() ? picker.cut(point) : null;
       if (cut) return transformer.cut(cut, point);
       const handle = transformer.handleAt(point);
@@ -546,6 +618,11 @@ export function createViewport(options: ViewportOptions): Viewport {
         knife.click(point);
         return;
       }
+      if (sketcher.isOn()) {
+        sketcher.click(point, modifiers);
+        return;
+      }
+      if (sketcher.isAfterLast(point)) return;
       if (isEditing()) {
         picker.click(point, modifiers);
         return;
@@ -561,6 +638,11 @@ export function createViewport(options: ViewportOptions): Viewport {
         knife.doubleClick();
         return;
       }
+      if (sketcher.isOn()) {
+        sketcher.doubleClick();
+        return;
+      }
+      if (sketcher.isAfterLast(point)) return;
       if (isEditing()) {
         picker.loop(point, modifiers);
         return;
@@ -569,11 +651,12 @@ export function createViewport(options: ViewportOptions): Viewport {
       // The way to one object of a group without going through the scene list.
       if (hit) select([hit.object], 'replace');
     },
-    hover: (point) => {
+    hover: (point, modifiers) => {
       pointer = point;
       transformer.hover(point);
       areaSelector.hover(point);
       if (knife.isOn()) knife.hover(point);
+      if (sketcher.isOn()) sketcher.hover(point, modifiers);
       const next = isCutting() ? point : null;
       if (next ?? cutPlace) requestDraw();
       cutPlace = next;
@@ -585,7 +668,9 @@ export function createViewport(options: ViewportOptions): Viewport {
     menuListeners.forEach((listener) => listener(press));
   });
 
-  const detachKnife = attachKnife(canvas, { knife, leave: () => options.onKnifeLeft?.() });
+  const leave = () => options.onToolLeft?.();
+  const detachKnife = attachLineKeys(canvas, { tool: knife, leave });
+  const detachSketcher = attachLineKeys(canvas, { tool: sketcher, leave });
 
   const unsubscribe = session.subscribe((event) => {
     event.changedMeshes.forEach((id) => changedMeshes.add(id));
@@ -593,6 +678,8 @@ export function createViewport(options: ViewportOptions): Viewport {
     measurer.clear(); // What was measured may be gone or somewhere else.
     if (keepsPlaces(event)) knife.recheck();
     else knife.clear();
+    if (event.kind === 'reset') sketcher.clear();
+    else sketcher.refresh();
     sceneIsStale = true;
     requestDraw();
   });
@@ -672,8 +759,11 @@ export function createViewport(options: ViewportOptions): Viewport {
       const isArea = isAreaTool(tool);
       areaSelector.setTool(isArea ? tool : null);
       knife.setOn(tool === 'knife');
+      sketcher.setOn(tool === 'sketch');
+      if (tool === 'sketch') turnToSheet();
+      else turnBack();
       const isOwn = tool === 'measure' || tool === 'bisect' || tool === 'weld' || tool === 'knife';
-      transformer.setTool(isArea || isOwn ? null : tool);
+      transformer.setTool(isArea || isOwn || tool === 'sketch' ? null : tool);
       cutPlace = null;
       measurer.clear();
       sceneIsStale = true; // Only some tools take the surroundings along.
@@ -681,6 +771,7 @@ export function createViewport(options: ViewportOptions): Viewport {
     setSnapping(snapping, target) {
       transformer.setSnapping(snapping, target);
       slicer.setSnapping(snapping);
+      sketcher.setSnapping(snapping && target === 'grid');
     },
     setFrames(frames) {
       transformer.setFrames(frames);
@@ -693,8 +784,15 @@ export function createViewport(options: ViewportOptions): Viewport {
     setBrushSize(size) {
       areaSelector.setBrushSize(size);
     },
+    setSketchBody(body) {
+      if (sketchBody === body) return;
+      sketchBody = body;
+      sketcher.setBody(body);
+      if (sketcher.isOn()) turnToSheet();
+    },
     setTypedLength(metres) {
       transformer.setTypedLength(metres);
+      sketcher.setTypedLength(metres);
     },
     setHints(hints) {
       hintLayer.set(hints);
@@ -754,7 +852,13 @@ export function createViewport(options: ViewportOptions): Viewport {
       return () => knifeListeners.delete(listener);
     },
     isCutOpen: () => knife.isOpen(),
-    stepBack: () => knife.stepBack(),
+    isLineOpen: () => knife.isOpen() || sketcher.isOpen(),
+    subscribeSketch(listener) {
+      sketchListeners.add(listener);
+      listener(sketchInfo);
+      return () => sketchListeners.delete(listener);
+    },
+    stepBack: () => knife.stepBack() || sketcher.stepBack(),
     subscribeDrag(listener) {
       dragListeners.add(listener);
       return () => dragListeners.delete(listener);
@@ -791,6 +895,7 @@ export function createViewport(options: ViewportOptions): Viewport {
       gestures.detach();
       detachMenuPress();
       detachKnife();
+      detachSketcher();
       sizeObserver.disconnect();
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
@@ -801,6 +906,7 @@ export function createViewport(options: ViewportOptions): Viewport {
       measurementListeners.clear();
       menuListeners.clear();
       knifeListeners.clear();
+      sketchListeners.clear();
       mirror.clear();
       pictures.clear();
       grid.dispose();

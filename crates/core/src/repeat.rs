@@ -22,6 +22,11 @@ impl Command {
                 let [x, y, _] = now.place_for_text(text, [x, y])?;
                 *position = [x, y, z];
             }
+            Self::AddOutline {
+                outline,
+                position,
+                degrees,
+            } => *position = now.place_for_outline(outline, *position, *degrees)?,
             Self::PasteObjects { clip, offset } => *offset = now.offset_for_clip(clip)?,
             Self::RotateObjects {
                 objects,

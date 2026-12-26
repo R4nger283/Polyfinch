@@ -169,6 +169,10 @@
   .tool-row > svg {
     @apply shrink-0;
   }
+  /* As low as the heading that it stands beside. */
+  .heading-button {
+    @apply -my-1 flex flex-row-reverse items-center gap-0.5 rounded-md py-0.5 pr-0.5 pl-1.5 text-small text-ink hover:bg-raised;
+  }
   .dense-tiles .tool-tile {
     @apply min-h-10 gap-0 px-0 py-0.5;
     line-height: 1.15;
@@ -265,29 +269,55 @@
   }
 
   /* The cut that is being drawn with the knife. */
-  .knife-line {
+  /* With the knife or with the pencil. */
+  .drawn-line {
     @apply pointer-events-none absolute inset-0 size-full;
     stroke: var(--accent);
     stroke-width: 2.5;
     stroke-linecap: round;
     fill: none;
   }
-  .knife-line .rim {
+  .drawn-line .rim {
     stroke: var(--panel);
     stroke-width: 6;
   }
-  .knife-line .next {
+  .drawn-line .next {
     stroke-dasharray: 1 6;
   }
   /* In the colour of everything that is wrong with a model. */
-  .knife-line .refused {
+  .drawn-line .refused {
     stroke: var(--viewport-backface);
     stroke-dasharray: 7 6;
   }
-  .knife-line .place {
+  .drawn-line .place {
     stroke: var(--panel);
     stroke-width: 1.5;
     fill: var(--accent);
+  }
+  /* Everything that is not drawn yet, or only there to hold on to. */
+  .drawn-line .area,
+  .drawn-line .patch {
+    stroke: none;
+    fill: var(--accent);
+    fill-opacity: 0.14;
+  }
+  .drawn-line .patch {
+    stroke: var(--accent);
+    stroke-width: 1.5;
+  }
+  .drawn-line .mirrored {
+    stroke-opacity: 0.55;
+    stroke-width: 2;
+  }
+  .drawn-line .axis,
+  .drawn-line .floor,
+  .drawn-line .guide {
+    stroke-width: 1.5;
+    stroke-dasharray: 7 6;
+  }
+  .drawn-line .floor,
+  .drawn-line .guide {
+    stroke-opacity: 0.5;
   }
 
   .key {

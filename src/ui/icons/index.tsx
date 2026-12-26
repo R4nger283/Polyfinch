@@ -129,6 +129,14 @@ export const TextIcon = icon(
     <path d="M3 7.5L6.5 4H19l-3.5 3.5M19 4v3.5L15.5 11M11.25 20l3.5-3.5v-5" />
   </>,
 );
+/** A line that has come almost all the way round, and the pencil that draws it. */
+export const SketchIcon = icon(
+  'SketchIcon',
+  <>
+    <path d="M9.5 20H4V8l6-4 7 3.5" />
+    <path d="M18.5 9l3 3-7.5 7.5-4 1 1-4z" fill="currentColor" fillOpacity={0.35} />
+  </>,
+);
 /** A plate with a hole in it. */
 export const HoleIcon = icon(
   'HoleIcon',

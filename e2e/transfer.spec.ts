@@ -110,7 +110,7 @@ test('a drawing becomes one thick part for each colour', async ({ app }) => {
   await importFile(app, 'rozet.svg', Buffer.from(badge));
   await expect(byId(app, 'dialog.import')).toContainText('"rozet" eklendi');
   await expect(byId(app, 'import.size')).toHaveText(
-    'Modelin 1 m genişliğinde, 50 cm derinliğinde ve 11 cm yüksekliğinde.',
+    'Modelin 1 m genişliğinde, 50 cm derinliğinde ve 12,5 cm yüksekliğinde.',
   );
   await expect(byId(app, 'import.warnings').getByRole('listitem')).toHaveText([
     /renkler alınmadı: 2/,
@@ -123,7 +123,7 @@ test('a drawing becomes one thick part for each colour', async ({ app }) => {
   expect(await sizes(app)).toEqual([
     [1, 1, 1],
     [1, 0.5, 0.1],
-    [0.8, 0.3, 0.11],
+    [0.8, 0.3, 0.125],
   ]);
   // They belong together: one click takes both.
   expect(plate?.group).not.toBeNull();

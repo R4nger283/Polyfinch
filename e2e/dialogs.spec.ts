@@ -120,13 +120,13 @@ test('shortcuts can be changed in advanced mode, but not to a key that is taken'
   await app.keyboard.press('Escape');
   await expect(byId(app, 'dialog.shortcuts')).toBeVisible();
   await keys.click();
-  await app.keyboard.press('Shift+Digit9');
-  await expect(keys).toHaveText('Shift + 9');
+  await app.keyboard.press('Control+Shift+Digit9');
+  await expect(keys).toHaveText('Ctrl + Shift + 9');
   await app.keyboard.press('Escape');
 
   await app.keyboard.press('Shift+1');
   expect(await getObjects(app)).toHaveLength(1);
-  await app.keyboard.press('Shift+Digit9');
+  await app.keyboard.press('Control+Shift+Digit9');
   expect(await getObjects(app)).toHaveLength(2);
 
   await app.keyboard.press('F1');

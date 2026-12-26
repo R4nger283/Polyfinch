@@ -136,8 +136,8 @@ fn colours_stand_on_steps_and_belong_together() {
 
     let height = |all: &[Found], number: usize| all[number].size[2] / all[0].size[2];
     let few = taken(&squares(3));
-    assert_near(height(&few, 1), 1.1);
-    assert_near(height(&few, 2), 1.2);
+    assert_near(height(&few, 1), 1.25);
+    assert_near(height(&few, 2), 1.5);
     // Many of them do not become a tower.
     let many = taken(&squares(50));
     assert_near(height(&many, 49), 1.98);

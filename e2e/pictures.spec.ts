@@ -8,6 +8,7 @@ import {
   type Color,
   colorDistance,
   execute,
+  getCamera,
   getObjects,
   pagePoint,
   settle,
@@ -472,6 +473,62 @@ test('a locked picture is only selected in the list', async ({ app }) => {
   await expect.poll(isSelected).toBe(true);
   await byId(app, 'picture.locked').uncheck();
   expect((await card(app)).look.locked).toBe(false);
+});
+
+test('the pencil looks at a picture from its front and draws on it', async ({ app }) => {
+  const drawAround = async (...places: (readonly number[])[]) => {
+    for (const place of places) {
+      const { x, y } = await pagePoint(app, place);
+      await app.mouse.move(Math.round(x), Math.round(y));
+      await settle(app);
+      await app.mouse.click(Math.round(x), Math.round(y));
+    }
+    await settle(app);
+    const drawn = (await getObjects(app)).at(-1);
+    expect(drawn?.name.key).toBe('shape.drawn');
+    return [...(drawn?.boundsMin ?? []), ...(drawn?.boundsMax ?? [])];
+  };
+  const near = (found: number[], wanted: number[]) => {
+    wanted.forEach((value, index) => {
+      expect(Math.abs((found[index] ?? Infinity) - value), String(found)).toBeLessThan(0.02);
+    });
+  };
+  // Beside the cube.
+  await addCard(app, await pictureFile(app), { position: [3, -1, 1] });
+  const { yaw, pitch } = await getCamera(app);
+  await byId(app, 'tool.sketch').click();
+  await settle(app);
+  expect(await getCamera(app)).toMatchObject({ yaw: 0, pitch: 0 });
+
+  // Also a locked one, which no click finds.
+  for (const locked of [false, true]) {
+    await setLook(app, { locked });
+    if (locked) await byId(app, 'tool.sketch').click();
+    await settle(app);
+    const quarter = [
+      [2, -1, 1],
+      [3, -1, 1],
+      [3, -1, 1.6],
+      [2, -1, 1.6],
+      [2, -1, 1],
+    ];
+    near(await drawAround(...quarter), [2, -1.2, 1, 3, -1, 1.6]);
+    // Afterwards the user looks again from where they did before.
+    expect(await getCamera(app)).toMatchObject({ yaw, pitch });
+    await undo(app);
+  }
+
+  // The axis of a vase is in the middle of the picture.
+  await byId(app, 'tool.sketch').click();
+  await app.getByText('Vazo gibi').click();
+  await settle(app);
+  const half = [
+    [3, -1, 0.5],
+    [3.5, -1, 0.5],
+    [3.5, -1, 1.5],
+    [3, -1, 1.5],
+  ];
+  near(await drawAround(...half), [2.5, -1.5, 0, 3.5, -0.5, 1]);
 });
 
 test('its look is set in the properties, one step each', async ({ app }) => {

@@ -6,6 +6,7 @@ use crate::document::{Document, ObjectId};
 use crate::error::CoreError;
 use crate::io::Imported;
 use crate::mesh::{Bounds, MeshData};
+use crate::outline::Outline;
 use crate::shapes::Shape;
 use crate::text::Text;
 
@@ -21,6 +22,20 @@ impl Document {
     /// The same for the middle of a new text.
     pub fn place_for_text(&self, text: &Text, near: [f32; 2]) -> Result<[f32; 3], CoreError> {
         Ok(self.place_for_mesh(&text.mesh()?, near))
+    }
+
+    /// Where to put the sheet of an outline so that what is made of it does not end up inside
+    /// something else: where it is, if there is room.
+    pub fn place_for_outline(
+        &self,
+        outline: &Outline,
+        position: [f32; 3],
+        degrees: [f32; 3],
+    ) -> Result<[f32; 3], CoreError> {
+        let (mesh, transform) = outline.build(position, degrees)?;
+        let bounds = transform.apply_to_bounds(mesh.bounds().unwrap_or_default());
+        let [x, y] = self.free_shift(bounds, true);
+        Ok([position[0] + x, position[1] + y, position[2]])
     }
 
     fn place_for_mesh(&self, mesh: &MeshData, near: [f32; 2]) -> [f32; 3] {

@@ -151,5 +151,30 @@ for (const language of ['tr', 'en'] as const) {
         expect(await stripEnd(app), tool).toBeLessThanOrEqual(1280);
       }
     });
+
+    test('what the pencil says fits into the strip at every step', async ({ app }) => {
+      const canvas = byId(app, 'viewport.canvas');
+      const fits = async (step: string) => {
+        await settle(app);
+        expect(await stripEnd(app), step).toBeLessThanOrEqual(1280);
+      };
+      await byId(app, 'tool.sketch').click();
+      for (const body of ['thick', 'turned']) {
+        await byId(app, `sketchBody.${body}`).click({ force: true });
+        await fits(`${body}: nothing yet`);
+        for (const [x, y] of [
+          [500, 300],
+          [600, 300],
+          [600, 200],
+          [540, 150],
+        ] as const) {
+          await canvas.click({ position: { x, y } });
+          await canvas.hover({ position: { x: x - 30, y: y - 30 } });
+          await fits(`${body}: a corner at ${String(x)}, ${String(y)}`);
+        }
+        await app.keyboard.type('12');
+        await fits(`${body}: a length`);
+      }
+    });
   });
 }

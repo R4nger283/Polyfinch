@@ -25,6 +25,7 @@ import type { MeshId } from './generated/MeshId';
 import type { NewImage } from './generated/NewImage';
 import type { ObjectId } from './generated/ObjectId';
 import type { ObjectInfo } from './generated/ObjectInfo';
+import type { Outline } from './generated/Outline';
 import type { PointRails } from './generated/PointRails';
 import type { Ray } from './generated/Ray';
 import type { RayHit } from './generated/RayHit';
@@ -45,7 +46,8 @@ export type { Change, Command, HistoryInfo, MeshId, ObjectId, ObjectInfo, Ray, R
 export type { GroupId, GroupInfo, HistorySteps, Recovery, Shape, Text };
 export type { ExportMeasures, ExportOptions, FormatInfo, ImportOptions, ImportWarning };
 export type { CutHit, EditInfo, ElementHit, ElementKind, Elements, Sight, SlideRail };
-export type { PointRails };
+export type { Outline, PointRails };
+export type { OutlineBody } from './generated/OutlineBody';
 export type { ScreenArea, ScreenView };
 export type { Axes, SnapRest, SnapTo, Soft };
 export type { ImageId, ImageInfo, NewImage };
@@ -231,6 +233,12 @@ export interface CoreSession {
   /** A free place on the ground for a new shape, close to `near` (x, y). */
   placeFor(shape: Shape, near: readonly [number, number]): [number, number, number];
   placeForText(text: Text, near: readonly [number, number]): [number, number, number];
+  /** Where to put the sheet of an outline: where it is, if there is room for its body. */
+  placeForOutline(
+    outline: Outline,
+    position: readonly [number, number, number],
+    degrees: readonly [number, number, number],
+  ): [number, number, number];
   /** How far to move copies of these objects so that they stand beside everything else. */
   offsetForCopies(objects: readonly ObjectId[]): [number, number, number];
 

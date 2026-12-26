@@ -14,7 +14,7 @@ import { softSelection } from '../state/settings';
 import { useUi } from '../state/store';
 import { useSessionValue } from '../scene/useSessionValue';
 import { exposeTestHook } from '../testHook';
-import { SnapIcon, SoftIcon } from '../icons';
+import { SketchIcon, SnapIcon, SoftIcon } from '../icons';
 import { fitReach, tools, type ToolContext, type ToolDefinition } from '../tools/registry';
 import { ToolButton } from '../tools/ToolButton';
 import { useActiveTool, useEditState, useEditing } from '../tools/useEditing';
@@ -29,6 +29,7 @@ import { RoundMenu } from './RoundMenu';
 import { SceneStatistics } from './SceneStatistics';
 import { SoftSettings, hasOwnSoftness } from './SoftSettings';
 import { SelectionArea } from './SelectionArea';
+import { SketchBack, SketchLine } from './SketchLine';
 import { ViewControls } from './ViewControls';
 import { ViewSettings, hasOwnView } from './ViewSettings';
 
@@ -54,6 +55,7 @@ export function ViewportPane({ session, viewport, context, onViewport }: Viewpor
   const activeTool = useActiveTool(session);
   const shading = useUi((state) => state.shading);
   const flatView = useUi((state) => state.flatView);
+  const sketchBody = useUi((state) => state.sketchBody);
 
   // A ref callback, not an effect: it ties the viewport to its canvas. In development StrictMode
   // runs it twice on the same canvas, which `Viewport.dispose` allows for.
@@ -72,10 +74,10 @@ export function ViewportPane({ session, viewport, context, onViewport }: Viewpor
           onBrushSize(size) {
             useUi.getState().changeSettings({ brushSize: size });
           },
-          onKnifeHint(hint) {
-            useUi.getState().notify({ kind: hint === 'held' ? 'viewHeld' : 'knifeMissed' });
+          onHint(kind) {
+            useUi.getState().notify({ kind });
           },
-          onKnifeLeft() {
+          onToolLeft() {
             useUi.getState().activateTool('move');
           },
         });
@@ -101,6 +103,10 @@ export function ViewportPane({ session, viewport, context, onViewport }: Viewpor
   useEffect(() => {
     viewport?.setNavigation(navigation);
   }, [viewport, navigation]);
+  // Before the tool: with that the view turns to where the shape will be drawn.
+  useEffect(() => {
+    viewport?.setSketchBody(sketchBody);
+  }, [viewport, sketchBody]);
   useEffect(() => {
     viewport?.setTool(activeTool);
   }, [viewport, activeTool]);
@@ -146,6 +152,7 @@ export function ViewportPane({ session, viewport, context, onViewport }: Viewpor
       />
       {/* Below the buttons, because it runs across the whole view. */}
       {viewport && <CutLine viewport={viewport} />}
+      {viewport && <SketchBack viewport={viewport} />}
       {viewport && <SelectionArea viewport={viewport} />}
       <ViewChips session={session} context={context} />
       {showStatistics && <SceneStatistics session={session} />}
@@ -155,6 +162,7 @@ export function ViewportPane({ session, viewport, context, onViewport }: Viewpor
       {viewport && <MeasureLine viewport={viewport} />}
       {context && <RoundMenu context={context} />}
       {viewport && <KnifeLine viewport={viewport} />}
+      {viewport && <SketchLine viewport={viewport} />}
     </main>
   );
 }
@@ -221,6 +229,7 @@ function ViewChips({ session, context }: { session: CoreSession; context: ToolCo
         )}
         {soft && mode === 'edit' && <SoftChip />}
         {activeTool === 'brushSelect' && <BrushSize />}
+        {activeTool === 'sketch' && <SketchChoice />}
         <FrameChoices session={session} />
       </div>
     </div>
@@ -270,6 +279,30 @@ function SnapChoice() {
         }}
       />
     </div>
+  );
+}
+
+/** What the line becomes that is being drawn; only while the pencil is in the hand. */
+function SketchChoice() {
+  const { t } = useTranslation();
+  const sketchBody = useUi((state) => state.sketchBody);
+  return (
+    <Chip>
+      <SketchIcon size={18} aria-hidden className="ml-1.5" />
+      <div role="radiogroup" aria-label={t('sketchBody.label')}>
+        <Segments
+          tutorialId="sketchBody"
+          value={sketchBody}
+          choices={(['thick', 'turned'] as const).map((value) => ({
+            value,
+            text: t(`sketchBody.${value}`),
+          }))}
+          onChange={(value) => {
+            useUi.getState().chooseSketchBody(value);
+          }}
+        />
+      </div>
+    </Chip>
   );
 }
 
