@@ -22,6 +22,24 @@ It opens and saves glTF, OBJ and STL, so you can take your model to a game engin
 
 It's still an early version and something will break. When it does, [tell me here](../../issues). If you also attach the file you get from Help > Save Problem Report, I'll find the problem a lot faster.
 
+### What's new
+
+- 0.1.3: If you have animations turned off in Windows, the box you drag to select things used to stand still until you stopped moving the mouse. Now it follows the mouse.
+- 0.1.2: The first click on an object used to freeze the program for a moment. That's gone.
+
+[All versions](../../releases)
+
+### What I'm working on
+
+The next bigger version is 0.2. These things already work on my computer:
+
+- Effects you can change later, like mirror, repeat, smooth, bend and twist
+- Cutting holes and joining shapes
+- 3D text
+- Scenes with hundreds of objects run a lot smoother
+
+I still want to add a way to turn an SVG drawing into a shape, a check that tells you if your model is ready to 3D print, and three more lessons. Linux comes after that, then colours and materials.
+
 ### What you need
 
 I haven't tried it on a slow computer yet, so these are guesses.
