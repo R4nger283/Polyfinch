@@ -11,6 +11,7 @@ import {
   eyePosition,
   exactSide,
   atLeast,
+  facing,
   frameBounds,
   gridSpacing,
   isUncovered,
@@ -71,6 +72,53 @@ describe('cameraBasis', () => {
         );
       }
     }
+  });
+});
+
+describe('facing', () => {
+  const seenFrom = (camera: CameraState) => cameraBasis(camera).back;
+  const along = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+  it('leaves a camera alone that sees the side already, and one without a side', () => {
+    const front = viewFrom(DEFAULT_CAMERA, 'front');
+    expect(facing(front, [0, -1, 0])).toBe(front);
+    expect(facing(front, [0.5, -Math.sqrt(0.75), 0])).toBe(front);
+    expect(facing(front, null)).toBe(front);
+  });
+
+  it('turns until the side is seen well, but not straight at it', () => {
+    const cameras = [DEFAULT_CAMERA, ...SIDES.map((side) => viewFrom(DEFAULT_CAMERA, side))];
+    const directions: Vec3[] = [
+      ...([
+        [0, 0, -1],
+        [0, 0, 1],
+        [0, 1, 0],
+        [-1, 0, 0],
+      ] as Vec3[]),
+      ...([
+        [0.6, 0.8, 0],
+        [-0.48, 0.6, -0.64],
+      ] as Vec3[]),
+    ];
+    for (const camera of cameras) {
+      for (const direction of directions) {
+        const turned = facing(camera, direction);
+        expect(along(seenFrom(turned), direction)).toBeGreaterThan(0.33);
+        expect([turned.target, turned.distance]).toEqual([camera.target, camera.distance]);
+        if (turned === camera) continue;
+        // From an angle one sees where on the model it is.
+        expect(along(seenFrom(turned), direction)).toBeCloseTo(Math.cos(Math.PI / 5), 5);
+      }
+    }
+  });
+
+  it('goes the short way', () => {
+    const front = viewFrom(DEFAULT_CAMERA, 'front');
+    const [x, , z] = seenFrom(facing(front, [1, 0, 0]));
+    expect(z).toBeCloseTo(0, 6);
+    expect(x).toBeGreaterThan(0);
+    // Between where it was and the side, not beyond it.
+    expect(seenFrom(facing(front, [1, 0, 0]))[1]).toBeLessThan(0);
   });
 });
 

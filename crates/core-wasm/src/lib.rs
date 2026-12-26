@@ -8,7 +8,7 @@ use polyfinch_core::io::{self, ExportOptions, ImportWarning, Imported};
 use polyfinch_core::{
     Change, Clip, Command, CoreError, Counter, Document, Drawing, Drawn, EditBuffers, EditUpdate,
     FaceDirections, HistoryInfo, Image, ImageId, KnifePlace, Listed, MeshId, NewImage, ObjectId,
-    Packing, RenderBuffers, RenderPart, SoftArea, repack, thumbnail,
+    Packing, PrintCheck, PrintOptions, RenderBuffers, RenderPart, SoftArea, repack, thumbnail,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -86,7 +86,7 @@ impl Calculator {
     }
 }
 
-// The next four need no session: bytes in, bytes out. A worker can do them with a core of its own
+// The next five need no session: bytes in, bytes out. A worker can do them with a core of its own
 // while the window stays responsive.
 
 /// Reads a file of another program. `options` is JSON of `ImportOptions`; the answer is for
@@ -111,6 +111,43 @@ pub fn convert_file(file: &[u8], options: &str) -> Result<Vec<u8>, JsValue> {
     let options: ExportOptions = from_json(options)?;
     let document = Document::from_file(file).map_err(throw)?;
     document.export(&options).map_err(throw)
+}
+
+/// Looks whether everything in a `.polyfinch` file can be printed in 3D. `options` is JSON of
+/// `PrintOptions`; `on_progress` hears now and then how much is done, from 0 to 1.
+///
+/// The answer begins with three `u32`: the length of the report in bytes, how many lines there are
+/// and how many triangles. Then come the report, JSON of `PrintReport` with spaces up to a multiple
+/// of four, and as `f32` the ends of the lines and the corners of the triangles, in the world. All
+/// numbers are little-endian.
+#[wasm_bindgen(js_name = checkPrint)]
+pub fn check_print(
+    file: &[u8],
+    options: &str,
+    on_progress: &OnProgress,
+) -> Result<Vec<u8>, JsValue> {
+    let options: PrintOptions = from_json(options)?;
+    let document = Document::from_file(file).map_err(throw)?;
+    let tell = |part: f32| on_progress.tell(&JsValue::NULL, part);
+    let check = document.check_print(&options, &tell).map_err(throw)?;
+    let PrintCheck {
+        report,
+        lines,
+        triangles,
+    } = &check;
+    let mut report = to_json(report)?.into_bytes();
+    report.resize(report.len().next_multiple_of(4), b' ');
+    let numbers = lines.iter().flatten().chain(triangles.iter().flatten());
+    let counts = [report.len(), lines.len(), triangles.len()];
+    let mut bytes = Vec::with_capacity(12 + report.len() + 24 * lines.len() + 36 * triangles.len());
+    bytes.extend(
+        counts
+            .into_iter()
+            .flat_map(|count| (count as u32).to_le_bytes()),
+    );
+    bytes.extend(report);
+    bytes.extend(numbers.flatten().flat_map(|number| number.to_le_bytes()));
+    Ok(bytes)
 }
 
 /// A `.polyfinch` file with the same content, small for the disk.

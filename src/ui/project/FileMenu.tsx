@@ -17,7 +17,8 @@ import { documentName } from './project';
 const groups = [
   ['newFile', 'openFile'],
   ['save', 'saveAs'],
-  ['importFile', 'addPicture', 'exportFile'],
+  ['importFile', 'addPicture'],
+  ['printCheck', 'exportFile'],
 ];
 
 export function FileMenu({ context }: { context: ToolContext | null }) {

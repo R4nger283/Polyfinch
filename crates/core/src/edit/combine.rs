@@ -13,13 +13,12 @@ use manifold_rust::manifold::Manifold;
 use manifold_rust::types::{BooleanEngine, Error, MeshGL64, OpType};
 use serde::{Deserialize, Serialize};
 
+use super::body::Body;
 use super::space::{Space, area_normal, exact};
-use super::topology::{Sets, Topology};
-use super::{ElementKind, Elements, Work, facing};
+use super::topology::Sets;
 use crate::mesh::{Look, MeshData, sides};
 use crate::modifiers::MAX_PARTS;
 use crate::transform::Transform;
-use crate::triangulate::triangulate;
 
 /// What becomes of bodies that stand in each other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -146,6 +145,21 @@ pub(crate) fn combine(
     mesh.map(Some).ok_or(Flaw::Failed)
 }
 
+/// A mesh whose pieces stand in each other, as one body without the walls inside. `None` if it has
+/// no such pieces, is not closed, or cannot be made one.
+pub(crate) fn joined(mesh: &MeshData) -> Option<MeshData> {
+    let own = Space::of(Transform::default());
+    let body = Body::of(mesh, |point| own.to_world(point));
+    let triangles = match body.wrong_triangles() {
+        Some(wrong) => body.turned(&wrong).into(),
+        None => Cow::from(&body.triangles),
+    };
+    let whole = body.joined_pieces(0, &triangles).ok()??;
+    let is_other = whole.num_tri() != triangles.len();
+    let new = is_other.then(|| Assembly::of(&whole, &[body], own))??;
+    new.into_mesh(mesh)
+}
+
 /// One body out of several that lie in a row. Neighbours first and then their unions: one after the
 /// other, a thousand of them would take a thousand times as long as one. `None` if it fails.
 ///
@@ -171,58 +185,7 @@ fn whole_of(mut solids: Vec<Manifold>, most: usize) -> Result<Option<Manifold>, 
     Ok(whole.filter(|whole| whole.status() == Error::NoError && !whole.is_empty()))
 }
 
-/// A mesh as triangles, for calculating with it.
-struct Body<'a> {
-    mesh: &'a MeshData,
-    /// Points in the same place are one.
-    points: Vec<DVec3>,
-    /// The point here for each one of the mesh.
-    point_of: Vec<u32>,
-    triangles: Vec<[u32; 3]>,
-    /// For every triangle the face that it is a part of.
-    faces: Vec<u32>,
-}
-
-impl<'a> Body<'a> {
-    fn of(mesh: &'a MeshData, place: impl Fn([f32; 3]) -> DVec3) -> Self {
-        let mut points = vec![];
-        let mut known = HashMap::with_capacity(mesh.point_count());
-        let point_of: Vec<u32> = mesh
-            .points()
-            .iter()
-            .map(|&point| {
-                // Zero has two signs.
-                let key = point.map(|value| (value + 0.0).to_bits());
-                *known.entry(key).or_insert_with(|| {
-                    points.push(place(point));
-                    points.len() as u32 - 1
-                })
-            })
-            .collect();
-        let mut triangles = Vec::with_capacity(mesh.triangle_count());
-        let mut faces = Vec::with_capacity(mesh.triangle_count());
-        for (face, corners) in (0..).zip(mesh.faces()) {
-            let places = corners.iter().map(|&point| mesh.points()[point as usize]);
-            let places: Vec<_> = places.collect();
-            let exact: Vec<_> = places.iter().map(|&place| exact(place)).collect();
-            triangulate(&places, area_normal(&exact).to_array(), |part| {
-                let part = part.map(|corner| point_of[corners[corner as usize] as usize]);
-                let [a, b, c] = part;
-                if a != b && b != c && a != c {
-                    triangles.push(part);
-                    faces.push(face);
-                }
-            });
-        }
-        Self {
-            mesh,
-            points,
-            point_of,
-            triangles,
-            faces,
-        }
-    }
-
+impl Body<'_> {
     fn corners(&self) -> [DVec3; 2] {
         let start = [DVec3::INFINITY, DVec3::NEG_INFINITY];
         let used = self.triangles.as_flattened().iter();
@@ -268,10 +231,10 @@ impl<'a> Body<'a> {
         let mut solid = self.imported(number, &triangles, &self.faces);
         if !is_fine(&solid) {
             // Perhaps only some of its faces look the wrong way.
-            let Some(turned) = self.with_faces_put_right() else {
+            let Some(wrong) = self.wrong_triangles() else {
                 return Ok(None);
             };
-            triangles = turned.into();
+            triangles = self.turned(&wrong).into();
             solid = self.imported(number, &triangles, &self.faces);
         }
         if !is_fine(&solid) {
@@ -356,20 +319,6 @@ impl<'a> Body<'a> {
             run_original_id: vec![number],
             ..MeshGL64::default()
         })
-    }
-
-    /// The triangles, turned so that neighbours agree.
-    fn with_faces_put_right(&self) -> Option<Vec<[u32; 3]>> {
-        let points = self.points.iter().map(|point| point.as_vec3().to_array());
-        let corners = self.triangles.as_flattened().to_vec();
-        let starts = (0..=self.triangles.len() as u32).map(|it| 3 * it).collect();
-        let mesh = MeshData::new(points.collect(), starts, corners).ok()?;
-        let topology = Topology::of(&mesh);
-        let nothing = Elements::none(ElementKind::Faces);
-        let work = Work::on_all(&topology, [1.0; 3], &nothing);
-        let turned = facing::fix_facing(&work).ok()?;
-        let faces = turned.mesh.faces();
-        faces.map(|corners| corners.try_into().ok()).collect()
     }
 
     /// Whether one of its pieces has its front inside. That may also be a hollow, which is right.

@@ -208,6 +208,16 @@ export function adjustableValues(
         ...command,
         params: { ...command.params, factor: next },
       }));
+    case 'object.resizeWhole': {
+      const { params } = command;
+      return [
+        {
+          ...{ id: 'factor', label: 'field.factor', value: params.factor },
+          quantity: factor(language),
+          with: (next) => ({ ...command, params: { ...params, factor: next } }),
+        },
+      ];
+    }
     case 'mesh.move': {
       const { params } = command;
       const { offset } = params;

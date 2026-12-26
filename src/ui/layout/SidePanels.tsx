@@ -3,6 +3,7 @@ import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CoreSession } from '../../session';
 import { Panel } from '../components/Panel';
+import { PrintPanel } from '../printing/PrintPanel';
 import { EditProperties } from '../scene/EditProperties';
 import { HistoryList } from '../scene/HistoryList';
 import { LastOperation } from '../scene/LastOperation';
@@ -43,9 +44,11 @@ export function SidePanels({ session, context }: SidePanelsProps) {
     useUi.getState().openToolMenu(null);
   }, [editedId]);
   const historyIsOpen = useUi((state) => !state.closedPanels.includes('history'));
+  const isCheckingPrint = useUi((state) => state.isCheckingPrint);
   return (
     <aside aria-label={t('panel.label')} className="flex w-72 shrink-0 flex-col gap-2">
       <div className="flex min-h-0 grow flex-col gap-2 overflow-y-auto">
+        {isCheckingPrint && context && <PrintPanel context={context} />}
         <Panel
           id="scene"
           nameKey="panel.scene.name"

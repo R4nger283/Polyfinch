@@ -333,6 +333,22 @@ export const tools: readonly ToolDefinition[] = [
     'image.add',
   ),
   {
+    id: 'printCheck',
+    command: null,
+    icon: icons.PrintCheckIcon,
+    shortcut: { code: 'F3' },
+    i18nKey: 'tool.printCheck',
+    tutorialId: 'tool.printCheck',
+    alsoAt: ['export.checkPrint'],
+    level: 'basic',
+    group: 'file',
+    isOn: ({ isCheckingPrint }) => isCheckingPrint,
+    run() {
+      const { isCheckingPrint, checkPrint } = useUi.getState();
+      checkPrint(!isCheckingPrint);
+    },
+  },
+  {
     ...dialogTool('exportFile', 'export', 'KeyE', Upload),
     shortcut: { code: 'KeyE', ctrl: true },
     group: 'file',

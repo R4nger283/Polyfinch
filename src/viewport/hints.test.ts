@@ -273,7 +273,7 @@ describe('createHintLayer', () => {
   const theme = Object.fromEntries(
     [
       ...['background', 'grid', 'gridMajor', 'axisX', 'axisY', 'axisZ', 'surface', 'backface'],
-      ...['edge', 'meshLine', 'sharp', 'selection', 'handle', 'highlight', 'guide'],
+      ...['edge', 'meshLine', 'sharp', 'selection', 'handle', 'highlight', 'guide', 'mark'],
     ].map((name) => [name, new Color()]),
   ) as HintTheme;
   const eye = eyeFor(DEFAULT_CAMERA);

@@ -1,6 +1,7 @@
 import { carryOut, type Answer, type Job } from './job';
+import { parsePrintCheck, type PrintCheck } from './printCheck';
 import { callCore, toCoreError } from './problems';
-import { CoreError, type ExportOptions, type ImportOptions } from './types';
+import { CoreError, type ExportOptions, type ImportOptions, type PrintOptions } from './types';
 
 /** Thrown when the user has called a job off. Nothing has to be said about it. */
 export class JobCancelled extends Error {
@@ -41,6 +42,12 @@ export interface Jobs {
     triangles: number,
     control?: JobControl,
   ): Promise<Uint8Array>;
+  /** Looks whether what `CoreSession.snapshot` gives can be printed in 3D as it is. */
+  checkPrint(
+    snapshot: Uint8Array,
+    options: PrintOptions,
+    control?: JobControl,
+  ): Promise<PrintCheck>;
   /**
    * Answers a question of the core about effects. Empty when it builds on an earlier question
    * that another worker got.
@@ -180,6 +187,11 @@ export function createJobs(
         { name: 'convertFile', file, options: JSON.stringify(options) },
         isLargeFile(file) || triangles > MANY_TRIANGLES,
         control,
+      ),
+    // How long it takes cannot be told from the size: effects and repairs are tried as well.
+    checkPrint: async (file, options, control) =>
+      parsePrintCheck(
+        await run({ name: 'checkPrint', file, options: JSON.stringify(options) }, true, control),
       ),
     // The core has already decided that it takes too long for the window.
     calculate: (file, control) => run({ name: 'calculate', file, options: '' }, true, control),

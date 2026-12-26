@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod arrange;
+mod boxes;
 #[cfg(feature = "catalog")]
 mod catalog;
 mod clip;
@@ -35,6 +36,7 @@ mod outline;
 mod pen;
 mod picking;
 mod placement;
+mod printing;
 #[cfg(test)]
 mod random_tests;
 mod relations;
@@ -65,7 +67,7 @@ pub use drawing::{Drawing, Drawn, EditUpdate, RenderPart};
 pub use edit::{
     AxisSide, BisectKeep, Combining, CutHit, Edit, EditBuffers, EditInfo, EditPart, ElementHit,
     ElementKind, Elements, ExtrudeWay, Falloff, KnifeHit, KnifePlace, MergeAt, OriginAt, PartName,
-    PointRails, SelectBy, SelectHow, Sight, SlideRail, Soft, SoftArea,
+    PointRails, Repair, SelectBy, SelectHow, Sight, SlideRail, Soft, SoftArea,
 };
 pub use errands::Calculator;
 pub use error::{CoreError, ErrorParam, ErrorReport};
@@ -83,6 +85,7 @@ pub use mesh::{Bounds, EdgeLook, Look, MeshData, MeshError};
 pub use modifiers::{Beside, End, Modifier, ModifierProblem, StackedModifier, WallSide};
 pub use outline::{Outline, OutlineBody};
 pub use picking::{Ray, RayHit};
+pub use printing::{PrintCheck, PrintFinding, PrintFlaw, PrintOptions, PrintPlace, PrintReport};
 pub use relations::{Group, GroupInfo};
 pub use render::RenderBuffers;
 pub use screen::{ScreenArea, ScreenView};

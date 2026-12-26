@@ -12,6 +12,9 @@ import { selectedIds, type ToolContext } from '../tools/registry';
 import { exportTo } from './exporting';
 import { units } from './units';
 
+/** The format for 3D printers. */
+const PRINTING = 'stl';
+
 /** Writes the scene for another program or a 3D printer, and says beforehand how large it is. */
 export function ExportDialog({ context }: { context: ToolContext }) {
   const { session } = context;
@@ -22,7 +25,11 @@ export function ExportDialog({ context }: { context: ToolContext }) {
   const [formats] = useState(() => session.formats().filter(({ canExport }) => canExport));
   const [selected] = useState(() => selectedIds(session));
   const [scope, setScope] = useState<'all' | 'selected'>('all');
-  const [chosen, setChosen] = useState(formats[0]);
+  // Whoever looks whether the model can be printed is about to print it.
+  const isPrinting = useUi((state) => state.isCheckingPrint);
+  const [chosen, setChosen] = useState(
+    () => formats.find(({ id }) => isPrinting && id === PRINTING) ?? formats[0],
+  );
   /** Kept per format: what suits a printer does not suit another program. */
   const [settings, setSettings] = useState<Partial<Record<string, Partial<FormatInfo>>>>({});
   if (!chosen) return null;
@@ -142,6 +149,19 @@ export function ExportDialog({ context }: { context: ToolContext }) {
           ? t('transfer.size', { ...size })
           : t(hasPictures ? 'export.onlyPictures' : 'error.export.empty')}
       </p>
+      {size && chosen.id === PRINTING && !isPrinting && (
+        <button
+          type="button"
+          data-tutorial-id="export.checkPrint"
+          onClick={() => {
+            openDialog(null);
+            useUi.getState().checkPrint(true);
+          }}
+          className="button mt-2 w-full"
+        >
+          {t('tool.printCheck.name')}
+        </button>
+      )}
       {size && hasPictures && (
         <p data-tutorial-id="export.withoutPictures" className="mt-2 text-small text-soft">
           {t('export.withoutPictures')}

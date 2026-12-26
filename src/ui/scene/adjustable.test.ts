@@ -92,6 +92,16 @@ describe('values of the last command that can be changed', () => {
     });
   });
 
+  it('have one number for a new size as a whole', () => {
+    const shrink: Command = {
+      name: 'object.resizeWhole',
+      params: { objects: [1], factor: 0.25, pivot: [0, 0, 0] },
+    };
+    const [value, ...others] = adjustableValues(shrink, settings);
+    expect([value?.id, value?.value, others]).toEqual(['factor', 0.25, []]);
+    expect(value?.with(0.5)).toEqual({ ...shrink, params: { ...shrink.params, factor: 0.5 } });
+  });
+
   it('are degrees for a rotation and factors for a new size', () => {
     const pivot: [number, number, number] = [0, 0, 0];
     const rotate: Command = {

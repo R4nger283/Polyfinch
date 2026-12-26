@@ -4,7 +4,7 @@
  */
 import type { CameraState, ViewSide } from './types';
 // With its ending, so that Node can run this file directly.
-import { dot, moved, subtract, type Vec3 } from './vectors.ts';
+import { dot, moved, normalized, subtract, type Vec3 } from './vectors.ts';
 
 export type { Vec3 };
 
@@ -174,6 +174,27 @@ export function zoom(camera: CameraState, pixels: number): CameraState {
 
 export function viewFrom(camera: CameraState, side: ViewSide): CameraState {
   return { ...camera, ...SIDES[side] };
+}
+
+/** How far to the side the eye may be of what is still seen well: 70 degrees, as the cosine. */
+const SEEN_WELL = 0.34;
+/** After turning it is seen from the side as well, not flat like a picture. */
+const TURNED_ANGLE = Math.PI / 5;
+
+/** Turns as little as needed to see something from its front. Null looks the same from anywhere. */
+export function facing(camera: CameraState, front: Vec3 | null): CameraState {
+  const { back, up } = cameraBasis(camera);
+  if (!front || dot(back, front) >= SEEN_WELL) return camera;
+  // Towards the front on the shortest way; from exactly behind over the top.
+  const beside = subtract(back, moved([0, 0, 0], front, dot(back, front)));
+  const isBehind = Math.hypot(...beside) < 1e-3;
+  const way = normalized(isBehind ? up : beside);
+  const eye = moved(moved([0, 0, 0], front, Math.cos(TURNED_ANGLE)), way, Math.sin(TURNED_ANGLE));
+  return normalizeCamera({
+    ...camera,
+    yaw: Math.atan2(eye[0], -eye[1]),
+    pitch: Math.asin(clamp(eye[2], -1, 1)),
+  });
 }
 
 /** Grows around its middle until every side has at least this length. */

@@ -108,6 +108,8 @@ export interface UiState {
   isAttaching: boolean;
   /** The id of the tool whose menu is open. */
   toolMenu: string | null;
+  /** The panel that says whether the model can be printed in 3D is open. */
+  isCheckingPrint: boolean;
   /** What is being dragged in the 3D view right now. */
   dragging: DragInfo['kind'] | null;
   /** What is done is written down as the draft of a lesson; for authors. */
@@ -135,6 +137,7 @@ export interface UiState {
   startAttaching: () => void;
   record: (isRecording: boolean) => void;
   openToolMenu: (tool: string | null) => void;
+  checkPrint: (isCheckingPrint: boolean) => void;
   notify: (notice: Notice) => void;
   /** For when the notice no longer applies, e.g. because the next attempt worked. */
   clearNotice: () => void;
@@ -169,6 +172,7 @@ export const useUi = create<UiState>()((set) => ({
   renaming: null,
   isAttaching: false,
   toolMenu: null,
+  isCheckingPrint: false,
   dragging: null,
   isRecording: false,
   notice: null,
@@ -231,6 +235,9 @@ export const useUi = create<UiState>()((set) => ({
   },
   openToolMenu: (toolMenu) => {
     set({ toolMenu });
+  },
+  checkPrint: (isCheckingPrint) => {
+    set({ isCheckingPrint });
   },
   notify: (notice) => {
     clearTimeout(noticeTimer);

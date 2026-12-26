@@ -9,8 +9,8 @@ use std::process::ExitCode;
 
 use polyfinch_cli::mcp::Server;
 use polyfinch_cli::{
-    Answer, ExportInput, Language, OpenInput, PictureInput, Problem, RunInput, SaveInput, Step,
-    View, Workshop,
+    Answer, CheckInput, ExportInput, Language, OpenInput, PictureInput, Problem, RunInput,
+    SaveInput, Step, View, Workshop,
 };
 use serde_json::{Value, json};
 
@@ -30,6 +30,7 @@ Polyfinch without a window, for scripts and AI programs.
       standard input. Then, in this order:
         --open FILE       begin with this .polyfinch file instead of an empty scene
         --dry-run         only tell what would happen
+        --check           look whether it can be printed in 3D
         --save FILE       save as .polyfinch
         --export FILE     write .glb, .gltf, .obj or .stl; can be given several times
         --picture VIEW    write VIEW.png; several times or \"all\". Views: perspective,
@@ -66,6 +67,7 @@ struct Options {
     exports: Vec<String>,
     views: Vec<View>,
     is_dry_run: bool,
+    is_checked: bool,
     may_replace: bool,
 }
 
@@ -85,6 +87,7 @@ impl Options {
                 "--save" => options.save = Some(value()?),
                 "--export" => options.exports.push(value()?),
                 "--dry-run" => options.is_dry_run = true,
+                "--check" => options.is_checked = true,
                 "--replace" => options.may_replace = true,
                 "--language" => {
                     let code = value()?;
@@ -198,6 +201,9 @@ fn run(options: &Options, steps: &str) -> Result<(), Failure> {
     if !dry_run {
         let mut note = |answer: Answer| answers.push(answer.value);
         let replace = options.may_replace;
+        if options.is_checked {
+            note(workshop.check(CheckInput::default())?);
+        }
         if let Some(file) = options.save.clone() {
             let file = Some(file);
             note(workshop.save(SaveInput { file, replace })?);

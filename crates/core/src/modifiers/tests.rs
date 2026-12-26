@@ -697,6 +697,104 @@ fn pictures_have_no_effects() {
     );
 }
 
+/// Everything that is seen, in the world.
+fn seen(document: &Document) -> Vec<[f32; 3]> {
+    let points = document.object_ids().flat_map(|id| {
+        let transform = document.object(id).unwrap().transform;
+        let mesh = document.evaluated(id).unwrap().mesh;
+        mesh.points()
+            .iter()
+            .map(move |&point| transform.apply(point))
+    });
+    points.collect()
+}
+
+/// Whatever effects an object has: all of it looks the same afterwards, only larger or smaller.
+#[test]
+fn resized_as_a_whole_it_looks_the_same() {
+    let (_, ids, group) = crate::examples::scene().unwrap();
+    let mut count = 0;
+    for command in crate::examples::commands(ids, group).unwrap() {
+        let Command::AddModifier { modifier, .. } = &command else {
+            continue;
+        };
+        count += 1;
+        let (before, ..) = crate::examples::scene().unwrap();
+        let mut session = Session::new(before);
+        session.execute(command.clone()).unwrap();
+        // One of them stands askew, and is stretched.
+        let transform = Transform {
+            scale: [1.5, 0.5, 1.0],
+            ..Transform::at([0.3, 0.1, 0.0])
+        };
+        let turn = Command::SetTransform {
+            object: ids[0],
+            transform: transform.with_degrees([10.0, -20.0, 30.0]).unwrap(),
+        };
+        session.execute(turn).unwrap();
+        let old = seen(session.document());
+        for (factor, pivot) in [
+            (0.001_f32, [0.0; 3]),
+            (0.05, [1.0, 2.0, -3.0]),
+            (4.0, [-1.0; 3]),
+        ] {
+            let resize = Command::ResizeWhole {
+                objects: ids.to_vec(),
+                factor,
+                pivot,
+            };
+            session.execute(resize).unwrap();
+            let new = seen(session.document());
+            assert_eq!(new.len(), old.len(), "{modifier:?}");
+            for (new, old) in new.iter().zip(&old) {
+                for axis in 0..3 {
+                    let expected = pivot[axis] + (old[axis] - pivot[axis]) * factor;
+                    let reach = 1e-4 * factor.max(0.01);
+                    let is_near = (new[axis] - expected).abs() < reach;
+                    assert!(is_near, "{modifier:?}: {new:?} is not {expected} at {axis}");
+                }
+            }
+            session.undo().unwrap();
+        }
+    }
+    assert!(count > 10);
+}
+
+/// What is attached goes along, but only once.
+#[test]
+fn followers_are_resized_as_a_whole_with_their_leader() {
+    let (mut session, ids) = scene(3);
+    let wall = |thickness| Modifier::Thicken {
+        thickness,
+        side: WallSide::Inside,
+    };
+    add(&mut session, &ids, wall(0.2));
+    let attach = Command::AttachObjects {
+        objects: vec![ids[1]],
+        to: ids[0],
+    };
+    session.execute(attach).unwrap();
+    let resize = |factor| Command::ResizeWhole {
+        objects: ids[..2].to_vec(),
+        factor,
+        pivot: [0.0; 3],
+    };
+    session.execute(resize(0.5)).unwrap();
+    let step = |id| steps(&session, id)[0].0;
+    assert_eq!(
+        [step(ids[0]), step(ids[1]), step(ids[2])],
+        [wall(0.1), wall(0.1), wall(0.2)]
+    );
+    let height = |id| session.document().object(id).unwrap().transform.position[2];
+    assert_eq!(
+        [height(ids[0]), height(ids[1]), height(ids[2])],
+        [0.0, 5.0, 20.0]
+    );
+    for factor in [0.0, -1.0, f32::NAN, 1e30] {
+        assert!(session.execute(resize(factor)).is_err(), "{factor}");
+    }
+}
+
 /// Without the check that saving does.
 fn opened(document: &Document) -> Result<Document, FileError> {
     let patch = crate::journal::Patch::between(&Document::default(), document);

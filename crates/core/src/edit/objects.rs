@@ -64,8 +64,16 @@ pub(crate) fn join(
         }
     }
     let mut mesh = all.into_mesh()?;
+    // Its parts keep their numbers if they come first, and just as they are.
+    let source = document.mesh(document.object(into)?.mesh)?;
+    let is_itself = Arc::ptr_eq(source, document.mesh_of(into)?);
+    let mut keeps_numbers = is_itself && parts.first() == Some(&into);
     if !has_solid {
-        return replace_by_one(document, ids, into, mesh);
+        replace_by_one(document, ids, into, mesh)?;
+        if !keeps_numbers {
+            document.forget_elements(into);
+        }
+        return Ok(());
     }
 
     // Those that are in a group with all of the others are cut out of them already.
@@ -81,12 +89,17 @@ pub(crate) fn join(
     let missing: Vec<_> = holes.copied().filter(|hole| !is_cut(hole)).collect();
     if let Some(cut) = combined(document, (&mesh, into), &missing, Combining::Cut)? {
         mesh = cut;
+        keeps_numbers = false;
     }
     // What gives others their shape as well is still needed.
     let is_done = |id: &ObjectId| *id == into || !document.is_needed_outside(*id, ids);
     let ids: BTreeSet<_> = ids.iter().copied().filter(is_done).collect();
     document.object_mut(into)?.hole = false;
-    replace_by_one(document, &ids, into, mesh)
+    replace_by_one(document, &ids, into, mesh)?;
+    if !keeps_numbers {
+        document.forget_elements(into);
+    }
+    Ok(())
 }
 
 /// `None` if nothing changes. `first` is a mesh and the object that it belongs to.
@@ -167,12 +180,9 @@ fn replace_by_one(
     let object = document.object_mut(into)?;
     object.mesh = mesh;
     // They are part of the geometry now.
-    let effects = std::mem::take(&mut object.modifiers);
+    object.modifiers = Vec::new();
     document.remove_objects(&others);
     document.select([into].into());
-    if effects.iter().any(|it| it.enabled) {
-        document.forget_elements(into);
-    }
     Ok(())
 }
 

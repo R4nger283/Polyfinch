@@ -86,16 +86,17 @@ impl Names {
         }
     }
 
-    /// The opposite direction. Ids are unique over objects and groups.
+    /// The opposite direction, `None` for a name that could mean something else as well. Ids are
+    /// unique over objects and groups.
     pub fn name_of(&self, id: u64) -> Option<&str> {
         let objects = self
             .objects
             .iter()
-            .filter(|(_, ids)| ids.contains(&ObjectId(id)));
+            .filter(|(name, ids)| ids[..] == [ObjectId(id)] && !self.groups.contains_key(*name));
         let groups = self
             .groups
             .iter()
-            .filter(|(_, ids)| ids.contains(&GroupId(id)));
+            .filter(|(name, ids)| ids[..] == [GroupId(id)] && !self.objects.contains_key(*name));
         let names = objects
             .map(|(name, _)| name)
             .chain(groups.map(|(name, _)| name));

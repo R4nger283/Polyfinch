@@ -39,9 +39,10 @@ The next bigger version is 0.2. These things already work on my computer:
 - Saving what you made as a shape of your own, so you can add it again with one click
 - 3D text
 - Turning an SVG drawing, like a logo, into a 3D shape
+- A check that shows what would go wrong if you 3D printed your model, and fixes most of it with one click
 - Scenes with hundreds of objects run a lot smoother
 
-I still want to add a check that tells you if your model is ready to 3D print, and three more lessons. Linux comes after that, then colours and materials.
+I still want to add ready-made stars and gears, the 3MF format for 3D printing, and three more lessons. Linux comes after that, then colours and materials.
 
 ### What you need
 

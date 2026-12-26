@@ -29,6 +29,7 @@ import { createHintLayer, focusBounds } from './hints';
 import { createKnife, keepsPlaces } from './knife';
 import { attachLineKeys } from './lineKeys';
 import { createMeasurer } from './measurer';
+import { createMarkLayer, lookAtMarks } from './marks';
 import { attachMenuPress } from './menuPress';
 import { asEdited, boundsOf, createSceneMirror } from './mirror';
 import { attachNavigation } from './navigation';
@@ -90,6 +91,7 @@ export function createViewport(options: ViewportOptions): Viewport {
   const overlay = createElementOverlay(theme);
   const directions = createDirectionLines(theme);
   const hintLayer = createHintLayer(theme, requestDraw);
+  const markLayer = createMarkLayer(theme, requestDraw);
   const mirror = createSceneMirror(look.materials);
   const pictures = createPictureCards({
     ...{ theme, limits: renderer.capabilities },
@@ -282,6 +284,7 @@ export function createViewport(options: ViewportOptions): Viewport {
     if (session.editInfo()) overlay.draw(renderer, eye, cssSize, pixelRatio, { through, isCage });
     else if (mirror.showsSelection()) outline.draw(renderer, scene, eye, pixelRatio);
     directions.draw(renderer, eye, cssSize, through);
+    markLayer.draw(renderer, eye, cssSize);
     hintLayer.draw(renderer, eye, cssSize, pixelRatio);
     transformer.draw(renderer, eye);
   }
@@ -676,6 +679,7 @@ export function createViewport(options: ViewportOptions): Viewport {
     overlay.clear();
     directions.clear();
     hintLayer.clear();
+    markLayer.clear();
   };
   const onContextRestored = () => {
     sceneIsStale = true;
@@ -789,6 +793,18 @@ export function createViewport(options: ViewportOptions): Viewport {
       knife.clear();
       frameBox(bounds);
     },
+    setMarks(marks) {
+      markLayer.set(marks);
+      requestDraw();
+    },
+    focusOnMarks(marks, objects) {
+      const whole = boundsOf(session.objects().filter(({ id }) => objects.includes(id)));
+      if (!whole) return;
+      glide((from) => {
+        const { camera: turned, bounds } = lookAtMarks(from, marks, whole);
+        return framed(turned, bounds);
+      });
+    },
     refreshTheme() {
       const next = readTheme(canvas);
       look.setTheme(next);
@@ -798,6 +814,7 @@ export function createViewport(options: ViewportOptions): Viewport {
       overlay.setTheme(next);
       directions.setTheme(next);
       hintLayer.setTheme(next);
+      markLayer.setTheme(next);
       transformer.setTheme(next);
       setBackground(next.background);
       requestDraw();
@@ -924,6 +941,7 @@ export function createViewport(options: ViewportOptions): Viewport {
       overlay.dispose();
       directions.dispose();
       hintLayer.dispose();
+      markLayer.dispose();
       transformer.dispose();
       // The context stays alive on purpose: React's strict mode creates a second viewport on the
       // same canvas, and a canvas never gets a new context. It must find default GL state.

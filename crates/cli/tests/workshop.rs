@@ -303,6 +303,56 @@ fn files_go_out_and_come_back() {
 
 /// A scene from the window with a plan on the wall, five times as large as the model.
 #[test]
+fn somebody_who_cannot_see_it_makes_it_printable() {
+    let mut bench = Bench::new("print");
+    assert_eq!(bench.refused("check", json!({})).code, "export.empty");
+    // A box without a lid, and a second object that shares its name with a group.
+    bench.run(json!([
+        cube("Box", [0.0; 3]),
+        { "name": "edit.start", "params": { "object": "Box", "kind": "faces" } },
+        { "name": "edit.select", "params": { "elements": { "faces": [5] } } },
+        { "name": "mesh.delete", "params": {} },
+        { "name": "edit.stop", "params": {} },
+    ]));
+    let found = bench.done("check", json!({ "thinnest": 0.002 }));
+    assert_eq!(found["canBePrinted"], false);
+    assert_eq!(found["size"], json!([1.0, 1.0, 1.0]));
+    assert_eq!(found["notMeasured"], json!(["Box"]));
+    let flaws = |found: &Value| -> Vec<String> {
+        let findings = found["findings"].as_array().unwrap().iter();
+        let names = findings.map(|finding| finding["flaw"].as_str().unwrap().to_owned());
+        names.collect()
+    };
+    assert_eq!(flaws(&found), ["tooLarge", "open"]);
+    let open = &found["findings"][1];
+    assert_eq!(
+        (&open["count"], &open["mustBeRepaired"]),
+        (&json!(1), &json!(true))
+    );
+    let place = &open["places"][0];
+    assert_eq!(place["object"], "Box");
+    let sides = place["size"].as_array().unwrap().iter();
+    assert_eq!(sides.filter(|side| **side == json!(1.0)).count(), 2);
+
+    // It is enough to hand back the first repair until nothing is left to repair.
+    for _ in 0..5 {
+        let found = bench.done("check", json!({}));
+        let findings = found["findings"].as_array().unwrap().iter();
+        let mut repairs = findings.filter_map(|finding| finding["repairs"].get(0));
+        let Some(repair) = repairs.next() else {
+            assert_eq!(found["canBePrinted"], true);
+            assert!(found["thinnest"].as_f64().unwrap() >= 0.001);
+            assert!(found.get("notMeasured").is_none());
+            assert!(flaws(&found).iter().all(|flaw| flaw == "hanging"));
+            return;
+        };
+        assert_eq!(repair["params"]["objects"], json!(["Box"]));
+        bench.run(json!([repair]));
+    }
+    panic!("five repairs were not enough");
+}
+
+#[test]
 fn a_reference_picture_is_no_part_of_the_model() {
     let mut png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR".to_vec();
     png.extend([0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0]);

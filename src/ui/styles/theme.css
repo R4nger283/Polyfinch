@@ -41,6 +41,7 @@
   --viewport-handle: #adbdb6;
   --viewport-direction: #9a6bff;
   --viewport-highlight: #ffffff;
+  --viewport-mark: #ff4757;
 }
 
 :root[data-theme='light'] {
@@ -74,6 +75,7 @@
   --viewport-handle: #485a52;
   --viewport-direction: #5b32c4;
   --viewport-highlight: #15211d;
+  --viewport-mark: #c8102e;
 }
 
 /* Tailwind's own colours and small text sizes are removed, so only the tokens below can be used. */
@@ -91,6 +93,7 @@
   --color-on-accent: var(--on-accent);
   --color-selection: var(--selection);
   --color-guide: var(--guide);
+  --color-mark: var(--viewport-mark);
 
   --font-sans: 'Inter Variable', 'Segoe UI', sans-serif;
   --text-*: initial;

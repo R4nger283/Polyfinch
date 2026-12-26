@@ -6,7 +6,7 @@ use crate::command::{Command, ImportedObject};
 use crate::document::{Document, GroupId, ObjectId};
 use crate::edit::{
     AxisSide, BisectKeep, Combining, ElementKind, ElementTrait, Elements, ExtrudeWay, Falloff,
-    KnifePlace, MergeAt, OriginAt, SelectBy, SelectHow, SimilarBy, Soft, TriangleWay,
+    KnifePlace, MergeAt, OriginAt, Repair, SelectBy, SelectHow, SimilarBy, Soft, TriangleWay,
 };
 use crate::error::CoreError;
 use crate::frames::Around;
@@ -198,6 +198,10 @@ pub(crate) fn before(command: &Command, ids: [ObjectId; 5]) -> Vec<Command> {
             vec![start, select(Elements::Points(vec![6])), pull]
         }
         Command::CloseHoles { .. } => vec![start, top(), Command::DeleteElements {}],
+        Command::RepairObjects { .. } => {
+            let open = Command::DeleteElements {};
+            vec![start, top(), open, Command::StopEditing {}]
+        }
         Command::DissolveFlat { .. } => {
             vec![start, top(), Command::SubdivideElements { cuts: 2 }]
         }
@@ -342,6 +346,11 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
             axes: None,
             axes_of: None,
         },
+        Command::ResizeWhole {
+            objects: objects.clone(),
+            factor: 0.1,
+            pivot: [0.0; 3],
+        },
         Command::SetPosition {
             object,
             position: [1.0, -2.0, 0.5],
@@ -394,6 +403,10 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
         Command::SmoothByAngle {
             objects: objects.clone(),
             angle: 0.52,
+        },
+        Command::RepairObjects {
+            objects: vec![table],
+            repair: Repair::CloseHoles,
         },
         Command::AddModifier {
             objects: objects.clone(),

@@ -29,7 +29,7 @@ const RULES: [&str; 8] = [
     "Objects are called by the name that the scene shows, or by their id. In a list the name of a group stands for everything in it.",
     "A run is a list of steps, each with the name of a command and its params. A step can have \"as\": the new object gets this name, and later steps can use it.",
     "To change parts of an object: edit.start, then ask for the scene, which lists its faces, edges or points with their numbers and places. Choose with edit.select, then use mesh.* commands: they work on what is selected, and what they make stays selected. The numbers change with every mesh.* command. edit.stop at the end.",
-    "Commands only change the scene. Pictures, files and undo are no commands but tools of their own, or options of the command line.",
+    "Commands only change the scene. Pictures, files, undo and the check for 3D printing are no commands but tools of their own, or options of the command line.",
 ];
 
 const MORE: &str = "This is only the overview. Ask the catalog about one or more subjects or commands to get their parameters and working examples, best about everything you need at once.";
@@ -118,6 +118,7 @@ impl Catalog {
             let name = name.unwrap_or_default().to_owned();
             let mut params = described["properties"]["params"].take();
             simplify(&mut params);
+            share_vectors(&mut params);
             let (mut before, mut shown) = (vec![], Value::Null);
             if let Some(example) = examples.get(name.as_str()) {
                 shown = printed(&example.command)?;
@@ -147,6 +148,7 @@ impl Catalog {
                 "GroupId" => json!({ "description": "A group: its name or its id." }),
                 _ => {
                     simplify(described);
+                    share_vectors(described);
                     described.take()
                 }
             };
@@ -267,6 +269,11 @@ impl Catalog {
         })
     }
 
+    /// The way in which `run` wants a command, with names where it is clear what they mean.
+    pub fn step(&self, command: &Command, names: &Names) -> Result<Value, Problem> {
+        with_names(command, &self.entry(command.name())?.ids, names)
+    }
+
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.entries.iter().map(|entry| entry.name.as_str())
     }
@@ -350,7 +357,7 @@ fn look_up(value: &mut Value, meaning: Meaning, names: &Names) -> Result<(), Pro
     Ok(())
 }
 
-/// The other way round, for the examples.
+/// The other way round.
 fn with_names(
     command: &Command,
     ids: &[(String, Meaning)],
@@ -393,20 +400,29 @@ fn shorten_numbers(value: &mut Value) {
 
 /// Leaves out what only repeats something, because whoever reads this pays for every word.
 pub fn simplify(schema: &mut Value) {
-    let is_vector = schema["maxItems"] == 3 && schema["items"]["type"] == "number";
     match schema {
         Value::Object(map) => {
             map.remove("format");
-            if is_vector {
-                let about = map.remove("description");
-                map.clear();
-                map.insert("$ref".into(), format!("{TYPES}Vector").into());
-                map.extend(about.map(|about| ("description".to_owned(), about)));
-            }
             tidy_texts(map);
             map.values_mut().for_each(simplify);
         }
         Value::Array(list) => list.iter_mut().for_each(simplify),
+        _ => {}
+    }
+}
+
+/// Lists of three numbers are nearly everywhere, so they only name the type that explains them.
+fn share_vectors(schema: &mut Value) {
+    let is_vector = schema["maxItems"] == 3 && schema["items"]["type"] == "number";
+    match schema {
+        Value::Object(map) if is_vector => {
+            let about = map.remove("description");
+            map.clear();
+            map.insert("$ref".into(), format!("{TYPES}Vector").into());
+            map.extend(about.map(|about| ("description".to_owned(), about)));
+        }
+        Value::Object(map) => map.values_mut().for_each(share_vectors),
+        Value::Array(list) => list.iter_mut().for_each(share_vectors),
         _ => {}
     }
 }

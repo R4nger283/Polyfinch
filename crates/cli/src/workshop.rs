@@ -5,13 +5,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use polyfinch_core::io::{self, ExportOptions, FormatInfo, ImportOptions, Unit, UpAxis};
-use polyfinch_core::{Command, Document, HistoryLimits, ObjectId, Packing, Session, repack};
+use polyfinch_core::{
+    Command, Document, HistoryLimits, ObjectId, Packing, PrintOptions, Session, repack,
+};
 use polyfinch_files::disk::PROJECT_EXTENSION;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::catalog::Catalog;
+use crate::check::CheckView;
 use crate::folder::{Folder, extension};
 use crate::names::Names;
 use crate::picture::{Picture, Studio, View};
@@ -104,6 +107,20 @@ pub struct PictureInput {
     pub plain: bool,
 }
 
+/// Looks whether everything visible can be printed in 3D as it is: whether it fits on the printer,
+/// is closed, inside out somewhere, passes through itself, is too thin or hangs in the air. Says
+/// where, and gives steps for run that put it right. Use it before you export for a printer, and
+/// again after every repair.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CheckInput {
+    /// Width, depth and height of what the printer has room for, in metres. Without it: 0.22, 0.22
+    /// and 0.25.
+    pub plate: Option<[f32; 3]>,
+    /// Thinner walls than this are reported, in metres. Without it: 0.001.
+    pub thinnest: Option<f32>,
+}
+
 /// Takes back whole runs or imports.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -170,7 +187,7 @@ pub struct SaveInput {
 }
 
 /// Writes the model for other programs: `.glb` or `.gltf` (Blender, games, the web), `.obj`, or
-/// `.stl` (3D printing).
+/// `.stl` (3D printing; use check first).
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExportInput {
@@ -460,6 +477,19 @@ impl Workshop {
             },
             pictures: pictures.collect(),
         })
+    }
+
+    pub fn check(&mut self, input: CheckInput) -> Result<Answer, Problem> {
+        let usual = PrintOptions::default();
+        let options = PrintOptions {
+            plate: input.plate.unwrap_or(usual.plate),
+            thinnest: input.thinnest.unwrap_or(usual.thinnest),
+        };
+        let check = self.document().check_print(&options, &|_| {})?;
+        let reader = Reader::new(self.document(), &self.texts);
+        let names = Names::of(self.document(), &self.texts);
+        let step = |command: &Command| self.catalog.step(command, &names);
+        Answer::new(&CheckView::of(&check, &reader, step)?)
     }
 
     pub fn begin_new(&mut self, input: NewInput) -> Result<Answer, Problem> {

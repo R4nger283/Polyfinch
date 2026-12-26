@@ -61,6 +61,11 @@ export const TorusIcon = icon(
     <path d="M8 11.5c.8 1.3 2.3 2 4 2s3.2-.7 4-2M9 12.7c.7-.8 1.7-1.2 3-1.2s2.3.4 3 1.2" />
   </>,
 );
+/** A nozzle above the layers that it has laid down. */
+export const PrintCheckIcon = icon(
+  'PrintCheckIcon',
+  <path d="M7 3h10v4.5L13.5 11h-3L7 7.5zM12 11v2.5M7.5 13.5h9M5.5 17h13M3.5 20.5h17" />,
+);
 export const SelectIcon = icon('SelectIcon', <path d="M6 3l13 9-6 1.2L9.8 19z" />);
 export const LassoSelectIcon = icon(
   'LassoSelectIcon',

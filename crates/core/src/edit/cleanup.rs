@@ -47,6 +47,16 @@ pub(crate) fn merge_all_near(
     Ok(merge_near(&work, distance)?.mesh)
 }
 
+/// Makes one point out of those of these that lie no farther apart than `distance`.
+pub(super) fn stitch(
+    work: &Work,
+    points: &[u32],
+    distance: f64,
+) -> Option<Result<Outcome, CoreError>> {
+    let target = near_ones(work, points, distance)?;
+    Some(collapse(work, points, &target, false))
+}
+
 /// For every point the one that it becomes; `None` if all stay what they are. With a mirror the
 /// points of one side look for theirs, and their images become the images of those.
 fn near_ones(work: &Work, points: &[u32], reach: f64) -> Option<Vec<u32>> {

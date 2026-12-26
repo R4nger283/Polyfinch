@@ -20,6 +20,14 @@ export interface CameraState {
 /** `wireframe` shows only the edges, `xray` also the surfaces but transparent. */
 export type Shading = 'solid' | 'wireframe' | 'xray';
 
+/** Places on the model, in the world and in metres. */
+export interface Marks {
+  /** Two ends each. */
+  lines: Float32Array;
+  /** Three corners each. */
+  triangles: Float32Array;
+}
+
 /** What can be seen besides the model. */
 export interface ViewExtras {
   grid: boolean;
@@ -259,6 +267,10 @@ export interface Viewport {
   setHints(hints: Hints | null): void;
   /** Turns to what the hints are about. Once per step: after that the view is the user's again. */
   focusOnHint(hints: Hints): void;
+  /** Lets places glow until others are given, or null. They do not follow the model. */
+  setMarks(marks: Marks | null): void;
+  /** Turns to these places as far as needed to see them. `objects` are those in which they lie. */
+  focusOnMarks(marks: Marks, objects: readonly ObjectId[]): void;
   /** Same object until the camera changes; treat it as read-only. */
   getCamera(): CameraState;
   /** Jumps without animation. */

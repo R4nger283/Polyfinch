@@ -55,6 +55,16 @@ impl Command {
                 }
                 *objects = selected;
             }
+            Self::ResizeWhole { objects, pivot, .. } => {
+                let (old, new) = (sorted(objects), sorted(&selected));
+                if old != new
+                    && let Some(old) = before.box_around(old)?
+                    && let Some(new) = now.box_around(new)?
+                {
+                    shift_pivot(pivot, old, new);
+                }
+                *objects = selected;
+            }
             Self::AttachObjects { objects, to } => {
                 *objects = selected.into_iter().filter(|id| id != to).collect();
             }
@@ -130,6 +140,7 @@ impl Command {
             | Self::MakeUnique { objects }
             | Self::SetObjectsSmooth { objects, .. }
             | Self::SmoothByAngle { objects, .. }
+            | Self::RepairObjects { objects, .. }
             | Self::AddModifier { objects, .. }
             | Self::SetModifier { objects, .. }
             | Self::SetModifierEnabled { objects, .. }

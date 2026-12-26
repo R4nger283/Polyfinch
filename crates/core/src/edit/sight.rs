@@ -10,6 +10,7 @@ use super::beam::Beam;
 use super::space::{Space, exact};
 use super::topology::Topology;
 use super::{ElementKind, Elements};
+use crate::boxes::{BoxTree, around};
 use crate::document::Document;
 use crate::error::CoreError;
 use crate::mesh::{MeshData, sides};
@@ -284,7 +285,7 @@ impl Shade {
             Own::Face(own) => face == own,
         };
         let (line, range) = line_to_eye(self.space, self.sight, place, self.touching);
-        !tree.is_hit(mesh, &line, range, is_own)
+        !tree.is_hit(mesh, &line, &range, is_own)
     }
 }
 
@@ -318,73 +319,14 @@ pub(super) fn line_to_eye(
     (line, start..end)
 }
 
-/// Boxes around boxes around faces, so that a line only has to be compared with a few of them.
-struct Tree {
-    nodes: Vec<Node>,
-    faces: Vec<u32>,
-}
-
-struct Node {
-    min: DVec3,
-    max: DVec3,
-    /// Of a leaf: its faces. Of others: empty, and the second child is at `start`; the first one
-    /// is the next node.
-    start: usize,
-    count: usize,
-}
-
-const LEAF: usize = 4;
+/// The faces of a mesh, for lines that look for them.
+struct Tree(BoxTree);
 
 impl Tree {
     fn new(mesh: &MeshData) -> Self {
-        let boxes: Vec<_> = mesh
-            .faces()
-            .map(|face| {
-                let places = face
-                    .iter()
-                    .map(|&point| exact(mesh.points()[point as usize]));
-                places.fold(
-                    (DVec3::INFINITY, DVec3::NEG_INFINITY),
-                    |(min, max), place| (min.min(place), max.max(place)),
-                )
-            })
-            .collect();
-        let mut tree = Self {
-            nodes: Vec::with_capacity(boxes.len()),
-            faces: (0..boxes.len() as u32).collect(),
-        };
-        if !boxes.is_empty() {
-            tree.divide(&boxes, 0, boxes.len());
-        }
-        tree
-    }
-
-    fn divide(&mut self, boxes: &[(DVec3, DVec3)], start: usize, end: usize) {
-        let faces = &mut self.faces[start..end];
-        let around = faces.iter().map(|&face| boxes[face as usize]);
-        let around = around.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
-        let (min, max) = around.unwrap_or_default();
-        let number = self.nodes.len();
-        self.nodes.push(Node {
-            min,
-            max,
-            start,
-            count: end - start,
-        });
-        if end - start <= LEAF {
-            return;
-        }
-        let axis = (max - min).max_position();
-        let middle = |face: &u32| {
-            let (min, max) = boxes[*face as usize];
-            min[axis] + max[axis]
-        };
-        let half = faces.len() / 2;
-        faces.select_nth_unstable_by(half, |a, b| middle(a).total_cmp(&middle(b)));
-        self.divide(boxes, start, start + half);
-        self.nodes[number].start = self.nodes.len();
-        self.nodes[number].count = 0;
-        self.divide(boxes, start + half, end);
+        let place = |&point: &u32| exact(mesh.points()[point as usize]);
+        let boxes = mesh.faces().map(|face| around(face.iter().map(place)));
+        Self(BoxTree::of(&boxes.collect::<Vec<_>>()))
     }
 
     /// Whether the line meets a face that does not count as its own.
@@ -392,7 +334,7 @@ impl Tree {
         &self,
         mesh: &MeshData,
         line: &Line,
-        range: Range<f64>,
+        range: &Range<f64>,
         is_own: impl Fn(u32) -> bool,
     ) -> bool {
         let Some(direction) = line.direction.try_normalize() else {
@@ -400,50 +342,13 @@ impl Tree {
         };
         let across = direction.any_orthonormal_pair();
         let mut corners = vec![];
-        let mut waiting = vec![0];
-        while let Some(number) = waiting.pop() {
-            let Some(node) = self.nodes.get(number) else {
-                continue;
-            };
-            if !node.is_met(line, &range) {
-                continue;
-            }
-            if node.count == 0 {
-                waiting.extend([node.start, number + 1]);
-                continue;
-            }
-            for &face in &self.faces[node.start..node.start + node.count] {
-                corners.clear();
-                let points = mesh.face(face as usize).unwrap_or_default().iter();
-                corners.extend(points.map(|&p| exact(mesh.points()[p as usize]) - line.origin));
-                let distance = face_distance(&corners, line.direction, across);
-                if distance.is_some_and(|distance| range.contains(&distance)) && !is_own(face) {
-                    return true;
-                }
-            }
-        }
-        false
-    }
-}
-
-impl Node {
-    fn is_met(&self, line: &Line, range: &Range<f64>) -> bool {
-        let slack = (self.max - self.min).max_element() * 1e-9 + 1e-12;
-        let (mut start, mut end) = (range.start, range.end);
-        for axis in 0..3 {
-            let (origin, direction) = (line.origin[axis], line.direction[axis]);
-            let (min, max) = (self.min[axis] - slack, self.max[axis] + slack);
-            if direction == 0.0 {
-                if origin < min || origin > max {
-                    return false;
-                }
-                continue;
-            }
-            let (a, b) = ((min - origin) / direction, (max - origin) / direction);
-            start = start.max(a.min(b));
-            end = end.min(a.max(b));
-        }
-        start <= end
+        self.0.any_along(line, range, |face| {
+            corners.clear();
+            let points = mesh.face(face as usize).unwrap_or_default().iter();
+            corners.extend(points.map(|&p| exact(mesh.points()[p as usize]) - line.origin));
+            let distance = face_distance(&corners, line.direction, across);
+            distance.is_some_and(|distance| range.contains(&distance)) && !is_own(face)
+        })
     }
 }
 

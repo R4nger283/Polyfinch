@@ -72,6 +72,7 @@ impl Tool {
             Self::new("run", Writes, Workshop::run),
             Self::new("scene", Reads, Workshop::scene),
             Self::new("picture", Reads, Workshop::picture),
+            Self::new("check", Reads, Workshop::check),
             Self::new("undo", Writes, Workshop::undo),
             Self::new("redo", Writes, Workshop::redo),
             Self::new("files", Reads, Workshop::files),

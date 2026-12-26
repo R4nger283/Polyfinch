@@ -20,7 +20,7 @@ import {
   GreaterDepth,
   Group,
   InstancedBufferAttribute,
-  InstancedBufferGeometry,
+  type InstancedBufferGeometry,
   Mesh,
   Scene,
   ShaderMaterial,
@@ -35,15 +35,22 @@ import type { CoreSession, MeshId, ObjectId, ObjectInfo } from '../session';
 import type { ScreenSize } from './camera';
 import type { Eye } from './gizmo';
 import {
+  FACE_VERTEX,
+  LINE_VERTEX,
+  PLAIN_FRAGMENT,
+  createPulse,
+  prefersCalm,
+  thickLines,
+  whole,
+} from './glow';
+import {
   arrowShape,
   dotShape,
   faceShape,
   ghostScale,
   hasArrived,
-  isPulsing,
   placeArrow,
   plateShape,
-  pulseAt,
   type ArrowPlace,
   type Hints,
 } from './hintShapes';
@@ -86,8 +93,6 @@ const FACE_OPACITY = 0.6;
 // CSS pixels.
 const LINE_WIDTH = 4;
 const RIM = 2.5;
-/** Slow enough that a laptop does not notice, fast enough for a pulse this slow. */
-const FRAME_MS = 50;
 
 /**
  * Where a ghost touches its object both have the same depth, and which one is in front would
@@ -123,49 +128,6 @@ const GHOST_FRAGMENT = /* glsl */ `
   }
 `;
 
-const FACE_VERTEX = /* glsl */ `
-  void main() {
-    vec3 fromEye = (modelViewMatrix * vec4(position, 1.0)).xyz;
-    vec3 sight = isOrthographic ? vec3(0.0, 0.0, -2.7 / projectionMatrix[1][1]) : fromEye;
-    gl_Position = projectionMatrix * vec4(fromEye - sight * 0.002, 1.0);
-  }
-`;
-
-const PLAIN_FRAGMENT = /* glsl */ `
-  uniform vec3 color;
-  uniform float opacity;
-  uniform float pulse;
-  void main() {
-    gl_FragColor = vec4(color, opacity * pulse);
-  }
-`;
-
-/** The thick lines of `elements.ts`, without their depth: these are never hidden. */
-const LINE_VERTEX = /* glsl */ `
-  attribute vec3 start;
-  attribute vec3 end;
-  uniform vec2 halfView;
-  uniform float width;
-  void main() {
-    vec3 a = (modelViewMatrix * vec4(start, 1.0)).xyz;
-    vec3 b = (modelViewMatrix * vec4(end, 1.0)).xyz;
-    if (!isOrthographic) {
-      float front = -projectionMatrix[3][2] / (projectionMatrix[2][2] - 1.0);
-      if (a.z > front && b.z < front) a = mix(a, b, (a.z - front) / (a.z - b.z));
-      else if (b.z > front && a.z < front) b = mix(b, a, (b.z - front) / (b.z - a.z));
-    }
-    vec4 from = projectionMatrix * vec4(a, 1.0);
-    vec4 to = projectionMatrix * vec4(b, 1.0);
-    vec2 along = (to.xy / to.w - from.xy / from.w) * halfView;
-    float size = length(along);
-    along = size > 0.0 ? along / size : vec2(1.0, 0.0);
-    vec2 across = vec2(-along.y, along.x);
-    gl_Position = position.y < 0.5 ? from : to;
-    vec2 aside = across * position.x + along * (position.y - 0.5);
-    gl_Position.xy += aside * width * 0.5 / halfView * gl_Position.w;
-  }
-`;
-
 /** Already in pixels of the screen; see `arrowShape` for the three numbers. */
 const ARROW_VERTEX = /* glsl */ `
   uniform vec2 halfView;
@@ -185,25 +147,18 @@ const sameHints = (a: Hints | null, b: Hints | null) => JSON.stringify(a) === JS
 const subjectOf = (hints: Hints | null) =>
   JSON.stringify([hints?.ghost?.object, hints?.arrow?.direction, hints?.pick]);
 
-/**
- * The view draws on demand only, so the pulse has to ask for its frames with `requestDraw`. It
- * does so with a timer: between two of them the view counts as idle, and `whenIdle` can answer.
- * After a few beats, without any hint and when the system asks for reduced motion no timer runs.
- */
 export function createHintLayer(
   theme: HintTheme,
   requestDraw: () => void,
-  isCalm = () => matchMedia('(prefers-reduced-motion: reduce)').matches,
+  isCalm = prefersCalm,
 ): HintLayer {
   let hints: Hints | null = null;
   let colors = theme;
-  let appeared = 0;
-  let isStill = false;
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  const beat = createPulse(requestDraw, isCalm);
 
   const color = { value: theme.guide };
   const rimColor = { value: theme.background };
-  const pulse = { value: 1 };
+  const pulse = beat.strength;
   const steady = { value: 1 };
   const halfView = { value: new Vector2(1, 1) };
   const tail = { value: new Vector2() };
@@ -410,27 +365,8 @@ export function createHintLayer(
     return true;
   }
 
-  // --- Motion -----------------------------------------------------------------------------------
-
-  function stopPulse() {
-    if (timer !== null) clearTimeout(timer);
-    timer = null;
-  }
-
-  function followPulse() {
-    const age = performance.now() - appeared;
-    pulse.value = isStill ? 1 : pulseAt(age);
-    // The arrow does not pulse, so an arrow alone needs no frames.
-    const moves = !isStill && isPulsing(age) && (ghost.visible || picked !== null);
-    if (!moves || timer !== null) return;
-    timer = setTimeout(() => {
-      timer = null;
-      requestDraw();
-    }, FRAME_MS);
-  }
-
   function clear() {
-    stopPulse();
+    beat.stop();
     dropGhost();
     dropFace();
   }
@@ -438,10 +374,7 @@ export function createHintLayer(
   return {
     set(next) {
       if (sameHints(hints, next)) return;
-      if (subjectOf(hints) !== subjectOf(next)) {
-        appeared = performance.now();
-        isStill = isCalm();
-      }
+      if (subjectOf(hints) !== subjectOf(next)) beat.begin();
       hints = next;
       if (!next) clear();
     },
@@ -451,7 +384,8 @@ export function createHintLayer(
     },
     draw(renderer, eye, size, pixelRatio) {
       if (!hints) return;
-      followPulse();
+      // The arrow does not pulse, so an arrow alone needs no frames.
+      beat.follow(ghost.visible || picked !== null);
       halfView.value.set(size.width / 2, size.height / 2);
       const show = (scene: Scene) => {
         eye.layers.set(0);
@@ -488,13 +422,6 @@ export function createHintLayer(
   };
 }
 
-/** Three.js could not work it out from arrays that are gone, and nothing here is left out. */
-function whole<T extends Mesh>(mesh: T, order: number): T {
-  mesh.renderOrder = order;
-  mesh.frustumCulled = false;
-  return mesh;
-}
-
 /** Its own copy: the one of the mirror may be disposed at any time. */
 function ghostGeometry(session: CoreSession, mesh: MeshId): BufferGeometry {
   const geometry = new BufferGeometry();
@@ -520,13 +447,6 @@ function loopGeometry(points: Float32Array): InstancedBufferGeometry {
   const ends = new Float32Array(points.length);
   ends.set(points.subarray(3));
   ends.set(points.subarray(0, 3), points.length - 3);
-  const geometry = new InstancedBufferGeometry();
-  const corners = new Float32Array([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0]);
-  geometry.setAttribute('position', new BufferAttribute(corners, 3));
-  geometry.setIndex([0, 1, 2, 0, 2, 3]);
-  geometry.setAttribute('start', new InstancedBufferAttribute(points, 3));
-  geometry.setAttribute('end', new InstancedBufferAttribute(ends, 3));
-  geometry.instanceCount = points.length / 3;
-  geometry.boundingSphere = new Sphere();
-  return geometry;
+  const starts = new InstancedBufferAttribute(points, 3);
+  return thickLines(starts, new InstancedBufferAttribute(ends, 3));
 }

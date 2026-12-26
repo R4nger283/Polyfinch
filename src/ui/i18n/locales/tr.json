@@ -222,6 +222,11 @@
       "description": "Başka bir programda yapılmış modeli (glTF, OBJ, STL) ya da çizimi (SVG) sahneye ekler.",
       "blender": "Import"
     },
+    "printCheck": {
+      "name": "Baskıya Hazır mı?",
+      "description": "Modelin 3D yazıcıda basılabilir mi diye bakar, sorunlu yerleri gösterir ve çoğunu bir tıkla düzeltir.",
+      "blender": "3D Print Toolbox"
+    },
     "exportFile": {
       "name": "Dışa Aktar",
       "description": "Modelini başka bir program ya da 3D yazıcı için dosyaya yazar.",
@@ -883,6 +888,7 @@
       "move": "Taşıma",
       "rotate": "Döndürme",
       "resize": "Boyutlandırma",
+      "resizeWhole": "Bütünüyle boyutlandırma",
       "setPosition": "Yer değiştirme",
       "setRotation": "Açı değiştirme",
       "setTransform": "Konum ve açı değiştirme",
@@ -899,6 +905,7 @@
       "detach": "Bağı kaldırma",
       "join": "Tek nesne yapma",
       "combine": "Şekil birleştirme",
+      "repair": "Baskı için onarma",
       "setHole": "Delik yapma",
       "setOrigin": "Merkez noktasını değiştirme",
       "applyTransform": "Dönüşümü sabitleme",
@@ -1917,6 +1924,70 @@
     "up": "Yukarı bakan eksen",
     "withoutPictures": "Referans resimler dosyaya yazılmaz.",
     "onlyPictures": "Burada yalnızca referans resim var, o da dosyaya yazılmaz. Yazılacak bir nesne ekle ya da seç."
+  },
+  "print": {
+    "checking": "Denetleniyor…",
+    "empty": "Basılacak bir şey yok. Sahneye bir şekil ekle ya da gizli olanları göster.",
+    "failed": "Denetim yarıda kaldı. Modelde bir şey değişince yeniden bakılır.",
+    "close": "Denetimi kapat",
+    "verdict": {
+      "ready": "Baskıya hazır",
+      "look": "Basılır, ama şunlara bir bak",
+      "notYet": "Henüz hazır değil"
+    },
+    "fine": {
+      "tooLarge": "Tablaya sığıyor",
+      "open": "Açık yeri yok",
+      "turned": "Yüzleri doğru yöne bakıyor",
+      "crossing": "Kendi içinden geçmiyor",
+      "thin": "Duvarları yeterince kalın",
+      "hanging": "Havada duran yeri yok"
+    },
+    "found": {
+      "tooLarge": "Tablaya sığmıyor",
+      "open_one": "{{count}} açık yeri var",
+      "open_other": "{{count}} açık yeri var",
+      "turned_one": "{{count}} yerinde yüzler ters",
+      "turned_other": "{{count}} yerinde yüzler ters",
+      "crossing_one": "{{count}} yerinde kendi içinden geçiyor",
+      "crossing_other": "{{count}} yerinde kendi içinden geçiyor",
+      "thin_one": "{{count}} yeri çok ince",
+      "thin_other": "{{count}} yeri çok ince",
+      "hanging_one": "{{count}} yeri havada duruyor",
+      "hanging_other": "{{count}} yeri havada duruyor"
+    },
+    "help": {
+      "tooLarge": "Model {{size}}, yazıcının tablası {{plate}}.",
+      "open": "Yazıcı, modelin içini dışından ayıramaz.",
+      "turned": "Yazıcı orayı boşluk sanabilir.",
+      "crossing": "Çoğu yazıcı programı bunu çözer, ama tek gövde daha güvenli.",
+      "thin": "En ince yeri {{thinnest, length}}. {{limit, length}} altındaki duvar kırılabilir ya da hiç basılmaz: kalınlaştır ya da modeli büyüt.",
+      "hanging": "Yazıcı programında destekleri aç ya da modeli başka bir yüzüne yatır."
+    },
+    "unknown": {
+      "thin": "Duvar kalınlığı: önce açık yerleri kapat",
+      "hanging": "Havada duran yerler: önce açık yerleri kapat"
+    },
+    "thinnest": "en ince {{thinnest, length}}",
+    "show": "Göster",
+    "next": "Sıradaki",
+    "hide": "Gizle",
+    "place": "{{place}} / {{count}}",
+    "repair": {
+      "shrink": "Sığacak Kadar Küçült",
+      "thicken": "Kalınlık Ver",
+      "closeHoles": "Delikleri Kapat",
+      "fixFacing": "Yönü Düzelt",
+      "joinPieces": "Tek Gövde Yap"
+    },
+    "plate": {
+      "label": "Yazıcının tablası",
+      "now": "Yazıcın: {{plate}}",
+      "change": "Değiştir",
+      "done": "Tamam"
+    },
+    "thinnestAllowed": "En ince duvar",
+    "export": "Dışa Aktar…"
   },
   "choice": {
     "around": {

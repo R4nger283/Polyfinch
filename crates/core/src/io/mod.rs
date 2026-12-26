@@ -300,38 +300,49 @@ impl Document {
         })
     }
 
+    /// Which of these objects are part of the model, or of all visible ones without a list. An
+    /// error if there is none.
+    pub(crate) fn exported(
+        &self,
+        objects: Option<&[ObjectId]>,
+    ) -> Result<Vec<ObjectId>, CoreError> {
+        let ids: BTreeSet<ObjectId> = match objects {
+            Some([]) => return Err(CoreError::NothingSelected),
+            Some(objects) => objects.iter().copied().collect(),
+            None => self.visible_objects().map(|(id, _)| id).collect(),
+        };
+        let is_solid = self.solids();
+        let mut found = Vec::with_capacity(ids.len());
+        for id in ids {
+            // Reference pictures are for modelling along them, not part of the model. What holes
+            // do is seen in the others.
+            let is_card = self.object(id)?.image.is_some();
+            if self.evaluated(id)?.mesh.face_count() > 0 && !is_card && is_solid(id) {
+                found.push(id);
+            }
+        }
+        match found.is_empty() {
+            true => Err(CoreError::NothingToExport),
+            false => Ok(found),
+        }
+    }
+
     fn pieces(
         &self,
         objects: Option<&[ObjectId]>,
         names: &BTreeMap<ObjectId, String>,
     ) -> Result<Vec<Piece<'_>>, CoreError> {
-        let ids: Vec<ObjectId> = match objects {
-            Some([]) => return Err(CoreError::NothingSelected),
-            Some(objects) => objects.to_vec(),
-            None => self.visible_objects().map(|(id, _)| id).collect(),
-        };
-        let is_solid = self.solids();
-        let mut pieces = Vec::with_capacity(ids.len());
-        for id in ids.into_iter().collect::<BTreeSet<_>>() {
-            let object = self.object(id)?;
+        let piece = |id: ObjectId| {
             let Evaluated { id: mesh_id, mesh } = self.evaluated(id)?;
-            // Reference pictures are for modelling along them, not part of the model. What holes
-            // do is seen in the others.
-            if mesh.face_count() == 0 || object.image.is_some() || !is_solid(id) {
-                continue;
-            }
             let name = names.get(&id).cloned();
-            pieces.push(Piece {
+            Ok(Piece {
                 name: name.unwrap_or_else(|| format!("Object {}", id.0)),
-                transform: object.transform,
+                transform: self.object(id)?.transform,
                 mesh_id,
                 mesh,
-            });
-        }
-        if pieces.is_empty() {
-            return Err(CoreError::NothingToExport);
-        }
-        Ok(pieces)
+            })
+        };
+        self.exported(objects)?.into_iter().map(piece).collect()
     }
 }
 

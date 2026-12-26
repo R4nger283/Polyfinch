@@ -16,7 +16,7 @@ use crate::clip::{Clip, Geometry};
 use crate::document::{Document, GroupId, MAX_NAME_LENGTH, Object, ObjectId, ObjectName};
 use crate::edit::{
     self, AxisSide, BisectKeep, Combining, ElementKind, ElementTrait, Elements, ExtrudeWay,
-    KnifePlace, MergeAt, OriginAt, SelectBy, SelectHow, SimilarBy, Soft, TriangleWay,
+    KnifePlace, MergeAt, OriginAt, Repair, SelectBy, SelectHow, SimilarBy, Soft, TriangleWay,
 };
 use crate::error::CoreError;
 use crate::frames::{self, Around, Axes};
@@ -293,6 +293,18 @@ pub enum Command {
         #[cfg_attr(test, ts(optional))]
         axes_of: Option<ObjectId>,
     },
+    /// Makes objects larger or smaller as a whole, like a picture of them, together with what is
+    /// attached to them. Unlike after `object.resize`, the lengths in their effects have changed as
+    /// well, such as the thickness of a wall.
+    #[serde(rename = "object.resizeWhole")]
+    ResizeWhole {
+        /// At least one.
+        objects: Vec<ObjectId>,
+        /// Greater than 0; 1 changes nothing, 2 doubles.
+        factor: f32,
+        /// The point that stays in place, in metres.
+        pivot: [f32; 3],
+    },
     /// Puts an object at a place, keeping its rotation and size.
     #[serde(rename = "object.setPosition")]
     SetPosition {
@@ -489,6 +501,14 @@ pub enum Command {
         /// In radians, 0 (every bend is sharp) to half a turn (none is). 0.52 (30 degrees) suits
         /// most shapes.
         angle: f32,
+    },
+    /// Repairs whole objects that are to be solid bodies, for example to be printed. Works on
+    /// their own geometry, below effects; linked copies change along.
+    #[serde(rename = "object.repair")]
+    RepairObjects {
+        /// At least one. Those that need nothing stay as they are.
+        objects: Vec<ObjectId>,
+        repair: Repair,
     },
     /// Puts an effect on objects, after those that they have. An effect is calculated on top of
     /// the geometry and never changes it: editing goes on below, and the result follows. Every
@@ -1023,8 +1043,9 @@ pub enum Command {
     /// Turns the front of the selected faces to the back.
     #[serde(rename = "mesh.flip")]
     FlipFaces {},
-    /// Turns faces that are inside out, so that all face outwards. Looks at everything that hangs
-    /// together with the selected faces, or at the whole object if none is selected.
+    /// Turns faces that are inside out, so that all face outwards; a hollow in a closed body stays
+    /// one. Looks at everything that hangs together with the selected faces, or at the whole
+    /// object if none is selected.
     #[serde(rename = "mesh.fixFacing")]
     FixFacing {},
     /// Shows the selected faces, or all if none is selected, as parts of a smooth surface or flat.
@@ -1070,6 +1091,7 @@ impl Command {
             Self::MoveObjects { .. } => "object.move",
             Self::RotateObjects { .. } => "object.rotate",
             Self::ResizeObjects { .. } => "object.resize",
+            Self::ResizeWhole { .. } => "object.resizeWhole",
             Self::SetPosition { .. } => "object.setPosition",
             Self::SetRotation { .. } => "object.setRotation",
             Self::SetTransform { .. } => "object.setTransform",
@@ -1092,6 +1114,7 @@ impl Command {
             Self::MakeUnique { .. } => "object.makeUnique",
             Self::SetObjectsSmooth { .. } => "object.setSmooth",
             Self::SmoothByAngle { .. } => "object.smoothByAngle",
+            Self::RepairObjects { .. } => "object.repair",
             Self::AddModifier { .. } => "modifier.add",
             Self::SetModifier { .. } => "modifier.set",
             Self::SetModifierEnabled { .. } => "modifier.setEnabled",
@@ -1435,6 +1458,18 @@ impl Command {
                     (*axes, *axes_of),
                 )?;
             }
+            Self::ResizeWhole {
+                objects,
+                factor,
+                pivot,
+            } => {
+                let ids = targets(document, objects)?;
+                for id in document.with_followers(ids) {
+                    let transform = document.object(id)?.transform;
+                    document.transform_object(id, transform.resized([*factor; 3], *pivot)?)?;
+                    modifiers::magnify(document.object_mut(id)?, *factor);
+                }
+            }
             Self::SetPosition { object, position } => {
                 let transform = Transform {
                     position: *position,
@@ -1551,6 +1586,10 @@ impl Command {
             Self::SmoothByAngle { objects, angle } => {
                 let ids = document.without_cards(targets(document, objects)?)?;
                 reshape_each(document, &ids, |mesh| edit::smooth_by_angle(mesh, *angle))?;
+            }
+            Self::RepairObjects { objects, repair } => {
+                let ids = document.without_cards(targets(document, objects)?)?;
+                edit::repair(document, &ids, *repair)?;
             }
             Self::AddModifier { objects, modifier } => {
                 let ids = document.without_cards(targets(document, objects)?)?;

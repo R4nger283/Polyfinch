@@ -222,6 +222,11 @@
       "description": "Adds a model (glTF, OBJ, STL) or a drawing (SVG) made in another program to the scene.",
       "blender": "Import"
     },
+    "printCheck": {
+      "name": "Ready to Print?",
+      "description": "Looks whether your model can be printed in 3D, shows where it cannot, and puts most of it right with one click.",
+      "blender": "3D Print Toolbox"
+    },
     "exportFile": {
       "name": "Export",
       "description": "Writes your model to a file for another program or a 3D printer.",
@@ -883,6 +888,7 @@
       "move": "Moving",
       "rotate": "Rotating",
       "resize": "Resizing",
+      "resizeWhole": "Resizing as a whole",
       "setPosition": "Changing the position",
       "setRotation": "Changing the angle",
       "setTransform": "Changing position and angle",
@@ -899,6 +905,7 @@
       "detach": "Detaching",
       "join": "Joining",
       "combine": "Combining shapes",
+      "repair": "Repairing for printing",
       "setHole": "Making a hole",
       "setOrigin": "Moving the center point",
       "applyTransform": "Applying the transform",
@@ -1917,6 +1924,70 @@
     "up": "Axis that points up",
     "withoutPictures": "Reference pictures are not written to the file.",
     "onlyPictures": "There is only a reference picture here, and it is not written to the file. Add or select an object to write."
+  },
+  "print": {
+    "checking": "Checking…",
+    "empty": "There is nothing to print. Add a shape to the scene or show the hidden ones.",
+    "failed": "The check stopped halfway. It starts again when something changes in the model.",
+    "close": "Close the check",
+    "verdict": {
+      "ready": "Ready to print",
+      "look": "Can be printed, but take a look at this",
+      "notYet": "Not ready yet"
+    },
+    "fine": {
+      "tooLarge": "Fits on the plate",
+      "open": "Has no openings",
+      "turned": "Faces point the right way",
+      "crossing": "Does not pass through itself",
+      "thin": "Walls are thick enough",
+      "hanging": "Nothing hangs in the air"
+    },
+    "found": {
+      "tooLarge": "Does not fit on the plate",
+      "open_one": "Has {{count}} opening",
+      "open_other": "Has {{count}} openings",
+      "turned_one": "Inside out in {{count}} place",
+      "turned_other": "Inside out in {{count}} places",
+      "crossing_one": "Passes through itself in {{count}} place",
+      "crossing_other": "Passes through itself in {{count}} places",
+      "thin_one": "Too thin in {{count}} place",
+      "thin_other": "Too thin in {{count}} places",
+      "hanging_one": "Hangs in the air in {{count}} place",
+      "hanging_other": "Hangs in the air in {{count}} places"
+    },
+    "help": {
+      "tooLarge": "The model is {{size}}, the plate of the printer {{plate}}.",
+      "open": "The printer cannot tell the inside from the outside.",
+      "turned": "The printer may take that part for a hole.",
+      "crossing": "Most printer programs cope with that, but one solid body is safer.",
+      "thin": "The thinnest wall is {{thinnest, length}}. Below {{limit, length}} it may break or not be printed at all: make it thicker, or the model larger.",
+      "hanging": "Turn on supports in the printer program, or lay the model on another side."
+    },
+    "unknown": {
+      "thin": "Wall thickness: close the openings first",
+      "hanging": "Parts in the air: close the openings first"
+    },
+    "thinnest": "thinnest {{thinnest, length}}",
+    "show": "Show",
+    "next": "Next",
+    "hide": "Hide",
+    "place": "{{place}} / {{count}}",
+    "repair": {
+      "shrink": "Shrink to Fit",
+      "thicken": "Add Thickness",
+      "closeHoles": "Close Holes",
+      "fixFacing": "Fix Direction",
+      "joinPieces": "Make One Body"
+    },
+    "plate": {
+      "label": "Plate of the printer",
+      "now": "Your printer: {{plate}}",
+      "change": "Change",
+      "done": "Done"
+    },
+    "thinnestAllowed": "Thinnest wall",
+    "export": "Export…"
   },
   "choice": {
     "around": {

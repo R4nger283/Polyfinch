@@ -22,6 +22,7 @@ import type { Modifier } from "./Modifier";
 import type { ObjectId } from "./ObjectId";
 import type { OriginAt } from "./OriginAt";
 import type { Outline } from "./Outline";
+import type { Repair } from "./Repair";
 import type { SelectBy } from "./SelectBy";
 import type { SelectHow } from "./SelectHow";
 import type { Shape } from "./Shape";
@@ -235,7 +236,19 @@ axes?: Axes,
 /**
  * Along the axes of this object instead of `axes`. It need not be in the list.
  */
-axesOf?: ObjectId, } } | { "name": "object.setPosition", "params": { object: ObjectId, 
+axesOf?: ObjectId, } } | { "name": "object.resizeWhole", "params": { 
+/**
+ * At least one.
+ */
+objects: Array<ObjectId>, 
+/**
+ * Greater than 0; 1 changes nothing, 2 doubles.
+ */
+factor: number, 
+/**
+ * The point that stays in place, in metres.
+ */
+pivot: [number, number, number], } } | { "name": "object.setPosition", "params": { object: ObjectId, 
 /**
  * Of the object's origin, in metres. The origin of a shape is the middle of its base.
  */
@@ -378,7 +391,11 @@ objects: Array<ObjectId>,
  * In radians, 0 (every bend is sharp) to half a turn (none is). 0.52 (30 degrees) suits
  * most shapes.
  */
-angle: number, } } | { "name": "modifier.add", "params": { 
+angle: number, } } | { "name": "object.repair", "params": { 
+/**
+ * At least one. Those that need nothing stay as they are.
+ */
+objects: Array<ObjectId>, repair: Repair, } } | { "name": "modifier.add", "params": { 
 /**
  * At least one. An object can have at most 32 effects.
  */

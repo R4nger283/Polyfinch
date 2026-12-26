@@ -45,6 +45,10 @@ export interface Settings {
   resizeAxes: ToolFrames['resize']['axes'];
   /** `auto` takes the unit in which a length reads naturally. */
   lengthUnit: UnitChoice;
+  /** Width, depth and height of what the user's 3D printer has room for, in metres. */
+  printPlate: readonly [number, number, number];
+  /** Thinner walls than this are pointed out before printing, in metres. */
+  printThinnest: number;
   /** Only what differs from the registry. */
   shortcuts: ShortcutChoices;
   /** Tips that the user does not want to see again. */
@@ -57,7 +61,10 @@ export interface Settings {
   automaticUpdates: boolean;
 }
 
-type ChoiceKey = Exclude<keyof Settings, 'shortcuts' | 'softRadius' | 'brushSize' | 'quietTips'>;
+type ChoiceKey = Exclude<
+  keyof Settings,
+  'shortcuts' | 'softRadius' | 'brushSize' | 'quietTips' | 'printPlate' | 'printThinnest'
+>;
 
 const allowed: { [K in ChoiceKey]: readonly Settings[K][] } = {
   language: languages,
@@ -94,6 +101,8 @@ export function defaultSettings(systemLanguage: Language): Settings {
     ...{ resizeAround: 'base', resizeAxes: 'own' },
     ...{ showGrid: true, showAxes: true, showDirections: false, showStatistics: false },
     ...{ brushSize: BRUSH_SIZES.usual, lengthUnit: 'auto', shortcuts: {} },
+    // What most printers at home can do.
+    ...{ printPlate: [0.22, 0.22, 0.25], printThinnest: 0.001 },
     ...{ quietTips: [], introduced: false, showWelcome: true },
     automaticUpdates: true,
   };
@@ -101,6 +110,13 @@ export function defaultSettings(systemLanguage: Language): Settings {
 
 export const fittingBrush = (size: number): number =>
   Math.round(Math.min(Math.max(size, BRUSH_SIZES.smallest), BRUSH_SIZES.largest));
+
+/** From a printer for jewellery to one for houses, in metres. */
+export const PLATE_SIDES = { smallest: 0.01, largest: 100 };
+export const THINNEST_WALLS = { smallest: 0.0001, largest: 0.1 };
+
+const isWithin = (value: unknown, { smallest, largest }: typeof PLATE_SIDES): value is number =>
+  typeof value === 'number' && value >= smallest && value <= largest;
 
 /**
  * Never fails: a missing file, broken JSON or an unknown value only costs the affected field.
@@ -140,6 +156,13 @@ export function parseSettings(contents: string | null, systemLanguage: Language)
   read('resizeAround');
   read('resizeAxes');
   read('lengthUnit');
+  const { printPlate, printThinnest } = stored;
+  if (Array.isArray(printPlate) && printPlate.length === 3) {
+    const [width, depth, height] = printPlate as unknown[];
+    const isPlate = [width, depth, height].every((side) => isWithin(side, PLATE_SIDES));
+    if (isPlate) settings.printPlate = [width, depth, height] as [number, number, number];
+  }
+  if (isWithin(printThinnest, THINNEST_WALLS)) settings.printThinnest = printThinnest;
   read('introduced');
   read('showWelcome');
   read('automaticUpdates');
@@ -186,14 +209,14 @@ export function serializeSettings(settings: Settings): string {
   const { showGrid, showAxes, showDirections, showStatistics } = settings;
   const { brushSize, lengthUnit, shortcuts, quietTips, introduced, showWelcome } = settings;
   const { moveAxes, rotateAround, rotateAxes, resizeAround, resizeAxes } = settings;
-  const { automaticUpdates } = settings;
+  const { automaticUpdates, printPlate, printThinnest } = settings;
   const known = {
     ...{ language, theme, level, navigation, snapping, snapTo, soft, softRadius },
     ...{ moveAxes, rotateAround, rotateAxes, resizeAround, resizeAxes },
     ...{ softFalloff, softConnected },
     ...{ showGrid, showAxes, showDirections, showStatistics },
     ...{ brushSize, lengthUnit, shortcuts, quietTips, introduced, showWelcome },
-    automaticUpdates,
+    ...{ automaticUpdates, printPlate, printThinnest },
   };
   return JSON.stringify({ version: 1, ...known }, null, 2);
 }

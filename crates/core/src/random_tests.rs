@@ -25,7 +25,7 @@ use crate::document::{Document, ObjectId};
 use crate::drawing::tests::Window;
 use crate::edit::{
     AxisSide, BisectKeep, Combining, ElementKind, ElementTrait, Elements, ExtrudeWay, Falloff,
-    KnifePlace, MergeAt, OriginAt, SelectBy, SelectHow, Sight, SimilarBy, Soft, Topology,
+    KnifePlace, MergeAt, OriginAt, Repair, SelectBy, SelectHow, Sight, SimilarBy, Soft, Topology,
     TriangleWay,
 };
 use crate::errands::Calculator;
@@ -39,6 +39,7 @@ use crate::mesh::{Look, MeshData, sides};
 use crate::modifiers::{Beside, End, Modifier, WallSide};
 use crate::outline::{Outline, OutlineBody};
 use crate::picking::Ray;
+use crate::printing::PrintOptions;
 use crate::screen::{ScreenArea, ScreenView};
 use crate::session::Session;
 use crate::shapes::{Shape, cube, plane_grid};
@@ -553,6 +554,15 @@ impl Chance {
                     axes_of,
                 }
             }
+            Command::ResizeWhole { .. } => Command::ResizeWhole {
+                objects: self.objects(document),
+                factor: self.positive() * 2.0,
+                pivot: self.lengths(),
+            },
+            Command::RepairObjects { .. } => Command::RepairObjects {
+                objects: self.objects(document),
+                repair: self.pick(&[Repair::CloseHoles, Repair::FixFacing, Repair::JoinPieces]),
+            },
             Command::SetPosition { .. } => Command::SetPosition {
                 object: self.object(document),
                 position: self.lengths(),
@@ -1854,8 +1864,42 @@ fn look(document: &Document, seed: u64) {
         });
     }
     let _ = document.export_measures(None);
+    look_at_print(document);
     let ids: Vec<_> = document.object_ids().collect();
     let _ = document.offset_for_copies(&ids);
+}
+
+/// Whatever is found points at something, and whatever is offered can be done.
+fn look_at_print(document: &Document) {
+    let Ok(found) = document.check_print(&PrintOptions::default(), &|_| {}) else {
+        return;
+    };
+    let report = &found.report;
+    let numbers = report.size.into_iter().chain(report.thinnest);
+    let numbers = numbers.chain(report.findings.iter().filter_map(|finding| finding.amount));
+    assert!(
+        numbers
+            .clone()
+            .all(|number| number >= 0.0 && number.is_finite())
+    );
+    let (mut lines, mut triangles) = (0, 0);
+    for finding in &report.findings {
+        assert!(!finding.objects.is_empty());
+        for place in &finding.places {
+            assert_eq!([place.lines[0], place.triangles[0]], [lines, triangles]);
+            assert!(place.lines[1] + place.triangles[1] > 0);
+            assert!(finding.objects.contains(&place.object));
+            lines += place.lines[1];
+            triangles += place.triangles[1];
+        }
+        for repair in &finding.repairs {
+            let mut document = document.clone();
+            repair.apply(&mut document).unwrap();
+            check(&document);
+        }
+    }
+    let marks = [found.lines.len(), found.triangles.len()];
+    assert_eq!(marks, [lines, triangles].map(|count| count as usize));
 }
 
 fn next_actions(chance: &mut Chance, session: &Session, examples: &[Command]) -> Vec<Action> {

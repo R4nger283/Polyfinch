@@ -506,6 +506,32 @@ fn joining_cuts_the_holes_for_good() {
 }
 
 #[test]
+fn joining_what_is_being_edited_keeps_only_numbers_that_still_mean_the_same() {
+    let chosen = Elements::Faces([1, 2, 3].into());
+    let nothing = Elements::none(ElementKind::Faces);
+    let join_while_editing = |session: &mut Session, objects: [ObjectId; 2], into| {
+        let kind = ElementKind::Faces;
+        run(session, Command::StartEditing { object: into, kind });
+        let (elements, how) = (chosen.clone(), SelectHow::Replace);
+        run(session, Command::SelectElements { elements, how });
+        let objects = objects.to_vec();
+        run(session, Command::JoinObjects { objects, into });
+        Elements::clone(&session.document().edit().unwrap().elements)
+    };
+    let mut session = Session::default();
+    let blocks = [0.0, 3.0].map(|x| cube(&mut session, 1.0, [x, 0.0, 0.0]));
+    let kept = join_while_editing(&mut session, blocks, blocks[1]);
+    assert_eq!(kept, chosen);
+    // The hole itself is gone, and what it has cut has other parts.
+    for of_block in [false, true] {
+        let (mut session, block, hole) = pierced();
+        let into = if of_block { block } else { hole };
+        let kept = join_while_editing(&mut session, [block, hole], into);
+        assert_eq!(kept, nothing, "into the block: {of_block}");
+    }
+}
+
+#[test]
 fn joining_leaves_what_others_still_need() {
     let mut session = Session::default();
     let blocks = [0.0, 1.0, 2.0].map(|x| cube(&mut session, 1.0, [x, 0.0, 0.0]));

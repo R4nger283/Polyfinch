@@ -29,6 +29,8 @@ const stored = {
   resizeAround: 'middle',
   resizeAxes: 'world',
   lengthUnit: 'cm',
+  printPlate: [0.18, 0.18, 0.18],
+  printThinnest: 0.0008,
   shortcuts: { move: { code: 'KeyM', shift: true } },
   quietTips: ['drag', 'huge'],
   introduced: true,
@@ -60,6 +62,8 @@ describe('parseSettings', () => {
       resizeAround: 'base',
       resizeAxes: 'own',
       lengthUnit: 'auto',
+      printPlate: [0.22, 0.22, 0.25],
+      printThinnest: 0.001,
       shortcuts: {},
       quietTips: [],
       introduced: false,
@@ -104,6 +108,11 @@ describe('parseSettings', () => {
     for (const softRadius of [0, -1, '1', null]) {
       const broken = JSON.stringify({ ...stored, softRadius });
       expect(parseSettings(broken, 'tr')).toEqual({ ...stored, softRadius: 0.5 });
+    }
+    for (const printPlate of [0.2, [0.2, 0.2], [0.2, 0.2, 0], [0.2, 0.2, '1'], null]) {
+      const broken = JSON.stringify({ ...stored, printPlate, printThinnest: printPlate });
+      const usual = { printPlate: [0.22, 0.22, 0.25], printThinnest: 0.001 };
+      expect(parseSettings(broken, 'tr')).toEqual({ ...stored, ...usual });
     }
     for (const brushSize of [0, 9999, 20.5, '30', null]) {
       const broken = JSON.stringify({ ...stored, brushSize });

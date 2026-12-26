@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 mod catalog;
+mod check;
 mod folder;
 pub mod mcp;
 mod names;
@@ -32,7 +33,8 @@ pub use picture::{Picture, View};
 pub use problem::Problem;
 pub use texts::Language;
 pub use workshop::{
-    Answer, ExportInput, OpenInput, PictureInput, RunInput, SaveInput, SceneInput, Step, Workshop,
+    Answer, CheckInput, ExportInput, OpenInput, PictureInput, RunInput, SaveInput, SceneInput,
+    Step, Workshop,
 };
 
 /// The overview of the catalogue, or everything about the subjects and commands in `about`. Needs

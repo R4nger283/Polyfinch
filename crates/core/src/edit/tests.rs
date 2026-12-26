@@ -13,6 +13,7 @@ mod inside;
 mod knife;
 mod loops;
 mod mirror;
+mod repair;
 mod review;
 mod rip;
 mod select;
@@ -863,6 +864,79 @@ fn faces_that_are_inside_out_are_found() {
             .collect();
         assert!(space::area_normal(&corners).z > 0.0);
     }
+}
+
+/// Cubes with the same middle, all of them looking outwards.
+fn nested_cubes(sizes: &[f32]) -> MeshData {
+    let cube = cube(1.0).unwrap();
+    let points = sizes.iter().flat_map(|size| {
+        let place = move |[x, y, z]: [f32; 3]| [x * size, y * size, (z - 0.5) * size];
+        cube.points().iter().map(move |&point| place(point))
+    });
+    let corners = (0..sizes.len() as u32)
+        .flat_map(|it| cube.corners().iter().map(move |&corner| 8 * it + corner));
+    let starts = (0..=6 * sizes.len() as u32).map(|it| 4 * it).collect();
+    MeshData::new(points.collect(), starts, corners.collect()).unwrap()
+}
+
+#[test]
+fn what_is_hollow_stays_hollow() {
+    // How large the cubes are, and which of them look inwards before and afterwards.
+    let sizes = [4.0_f32, 3.0, 2.0, 1.0];
+    let cases = [
+        // A hollow cube with one of its faces turned, also in the inner skin.
+        (2, vec![0], vec![1], vec![1]),
+        (2, vec![6], vec![1], vec![1]),
+        (2, vec![6, 7], vec![1], vec![1]),
+        // Two bodies in each other, which are no hollow one.
+        (2, vec![0], vec![], vec![]),
+        // All of it inside out.
+        (2, vec![], vec![0], vec![1]),
+        // A cube in the hollow, inside out.
+        (3, vec![], vec![1, 2], vec![1]),
+        // The hollow in it goes with it.
+        (4, vec![], vec![1, 2], vec![1, 3]),
+        (4, vec![1, 8, 13, 20], vec![1, 3], vec![1, 3]),
+        (4, vec![], vec![0, 2], vec![1, 3]),
+    ];
+    for (count, faces, before, after) in cases {
+        let mut session = edit(nested_cubes(&sizes[..count]), Transform::default());
+        let inwards = before.iter().flat_map(|it| 6 * it..6 * it + 6);
+        // Twice turned is not turned.
+        let wrong: Vec<u32> = (0..6 * count as u32)
+            .filter(|face| inwards.clone().any(|it| it == *face) != faces.contains(face))
+            .collect();
+        if !wrong.is_empty() {
+            select(&mut session, Elements::Faces(wrong));
+            run(&mut session, Command::FlipFaces {});
+        }
+        let nothing = SelectBy::Nothing;
+        run(&mut session, Command::SelectBy { by: nothing });
+        if before == after && faces.is_empty() {
+            fails(&mut session, Command::FixFacing {});
+        } else {
+            run(&mut session, Command::FixFacing {});
+        }
+        let sign = |it: usize| {
+            if after.contains(&(it as u32)) {
+                -1.0
+            } else {
+                1.0
+            }
+        };
+        let sizes = sizes[..count].iter().enumerate();
+        let expected = sizes.map(|(it, size)| sign(it) * f64::from(size.powi(3)));
+        assert_near(volume(mesh(&session)), expected.sum());
+    }
+    // Only what is selected is turned, but the rest says where it lies.
+    let mut session = edit(nested_cubes(&[2.0, 1.0]), Transform::default());
+    select(&mut session, Elements::Faces((6..12).collect()));
+    run(&mut session, Command::FlipFaces {});
+    fails(&mut session, Command::FixFacing {});
+    select(&mut session, Elements::Faces(vec![7]));
+    run(&mut session, Command::FlipFaces {});
+    run(&mut session, Command::FixFacing {});
+    assert_near(volume(mesh(&session)), 7.0);
 }
 
 #[test]

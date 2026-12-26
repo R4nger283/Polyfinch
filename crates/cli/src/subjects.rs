@@ -46,6 +46,7 @@ pub const SUBJECTS: [Subject; 8] = [
             "object.makeUnique",
             "object.setSmooth",
             "object.smoothByAngle",
+            "object.repair",
         ],
     },
     Subject {

@@ -1,5 +1,6 @@
 import {
   Calculator,
+  checkPrint,
   convertFile,
   loosen,
   readFile,
@@ -9,9 +10,9 @@ import type { ErrorReport } from './problems';
 
 /** Bytes in, bytes out: nothing here knows a document, so it can run beside any of them. */
 export interface Job {
-  name: 'tighten' | 'loosen' | 'readFile' | 'convertFile' | 'calculate';
+  name: 'tighten' | 'loosen' | 'readFile' | 'convertFile' | 'calculate' | 'checkPrint';
   file: Uint8Array;
-  /** JSON; only reading and converting have some. */
+  /** JSON; only reading, converting and checking have some. */
   options: string;
 }
 
@@ -39,6 +40,8 @@ export function carryOut({ name, file, options }: Job, onProgress: (part: number
       return readFile(file, options, onProgress);
     case 'convertFile':
       return convertFile(file, options);
+    case 'checkPrint':
+      return checkPrint(file, options, onProgress);
     case 'calculate':
       calculator ??= new Calculator();
       return calculator.answer(file) ?? new Uint8Array();

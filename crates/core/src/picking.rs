@@ -213,20 +213,39 @@ pub(crate) fn first_face_of(
 pub(crate) fn face_distance(
     corners: &[DVec3],
     direction: DVec3,
-    (right, up): (DVec3, DVec3),
+    across: (DVec3, DVec3),
 ) -> Option<f64> {
+    crossing(corners, direction, across).map(|(distance, _)| distance)
+}
+
+/// The same, and 1 if the line comes out at the front of the face there, or -1 if it goes in. All
+/// of these along a line through a closed body add up to 0, and those ahead of a place in it to 1.
+/// For that `across` has to be a pair that glam makes from the direction.
+pub(crate) fn crossing(
+    corners: &[DVec3],
+    direction: DVec3,
+    (right, up): (DVec3, DVec3),
+) -> Option<(f64, i32)> {
     // Looking along the line, every point has a place in the plane across it, and the line is
     // at (0, 0). Neighbouring faces see their common edge at exactly the same place, so the
     // line never slips through between them.
     let place = |point: DVec3| DVec2::new(point.dot(right), point.dot(up));
-    if winding_number(corners.iter().map(|&corner| place(corner))) == 0 {
+    let turns = winding_number(corners.iter().map(|&corner| place(corner)));
+    if turns == 0 {
         return None;
     }
     let normal = area_vector(corners);
     let middle = corners.iter().sum::<DVec3>() / corners.len() as f64;
     let distance = normal.dot(middle) / normal.dot(direction);
-    // A face without area has none.
-    distance.is_finite().then_some(distance)
+    // A face that the line only grazes has none that can be calculated, but it is met: to leave it
+    // out would open the body.
+    let along = |corner: &DVec3| corner.dot(direction) / direction.length_squared();
+    let ends = corners.iter().map(along);
+    let ends = ends.fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], it| {
+        [low.min(it), high.max(it)]
+    });
+    let distance = distance.max(ends[0]).min(ends[1]);
+    distance.is_finite().then_some((distance, turns))
 }
 
 /// How often the outline runs around (0, 0); right for outlines that bend inwards, too.

@@ -23,6 +23,8 @@ const THEME_VARIABLES = {
   direction: ['--viewport-direction', '#9a6bff'],
   highlight: ['--viewport-highlight', '#ffffff'],
   guide: ['--guide', '#62aeff'],
+  /** Places that are pointed out, for example because they cannot be printed. */
+  mark: ['--viewport-mark', '#ff4757'],
 } as const;
 
 export type ViewportTheme = Record<keyof typeof THEME_VARIABLES, Color>;
@@ -56,5 +58,6 @@ export function readTheme(element: Element): ViewportTheme {
     direction: read(THEME_VARIABLES.direction),
     highlight: read(THEME_VARIABLES.highlight),
     guide: read(THEME_VARIABLES.guide),
+    mark: read(THEME_VARIABLES.mark),
   };
 }

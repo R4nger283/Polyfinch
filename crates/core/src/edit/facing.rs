@@ -1,12 +1,17 @@
 //! Which side of a face is its front, and how its surface is shown.
 
+use std::collections::HashMap;
+
 use glam::DVec3;
 
 use super::draft::Draft;
 use super::space::exact;
-use super::{Outcome, Work};
+use super::topology::Topology;
+use super::{ElementKind, Elements, Outcome, Work};
+use crate::boxes::around;
 use crate::error::CoreError;
 use crate::mesh::MeshData;
+use crate::picking::crossing;
 
 /// Turns the front of the selected faces to the back.
 pub(crate) fn flip(work: &Work) -> Result<Outcome, CoreError> {
@@ -17,8 +22,8 @@ pub(crate) fn flip(work: &Work) -> Result<Outcome, CoreError> {
     with_turned(work, &work.marks.faces)
 }
 
-/// Makes neighbouring faces agree and closed bodies face outwards. Looks at the pieces to which
-/// the selected faces belong, or at all if none is.
+/// Makes neighbouring faces agree and closed bodies face outwards; hollows in them stay hollow.
+/// Looks at the pieces to which the selected faces belong, or at all if none is.
 pub(crate) fn fix_facing(work: &Work) -> Result<Outcome, CoreError> {
     let turned = wrong_faces(work);
     match turned.contains(&true) {
@@ -51,7 +56,8 @@ fn unchanged(work: &Work, mesh: MeshData) -> Outcome {
     }
 }
 
-fn with_turned(work: &Work, turned: &[bool]) -> Result<Outcome, CoreError> {
+/// Turns these faces around.
+pub(super) fn with_turned(work: &Work, turned: &[bool]) -> Result<Outcome, CoreError> {
     let topology = work.topology;
     let mut draft = Draft::with_edges(topology);
     for (face, &turned) in (0..).zip(turned) {
@@ -69,19 +75,70 @@ fn with_turned(work: &Work, turned: &[bool]) -> Result<Outcome, CoreError> {
     Ok(unchanged(work, draft.finish()?.mesh))
 }
 
+/// The same as [`wrong_faces`] for a whole mesh.
+pub(crate) fn wrong_faces_of(topology: &Topology) -> Vec<bool> {
+    let nothing = Elements::none(ElementKind::Faces);
+    wrong_faces(&Work::on_all(topology, [1.0; 3], &nothing))
+}
+
+/// Which faces show their back to the outside. A piece inside of a closed one may look inwards: it
+/// is the skin of a hollow, and in there is the outside.
 fn wrong_faces(work: &Work) -> Vec<bool> {
-    let topology = work.topology;
-    let count = topology.mesh.face_count();
-    let some = work.marks.faces.contains(&true);
-    let is_in = |face: u32| !some || work.marks.has_face(face);
+    let count = work.topology.mesh.face_count();
     let mut turned = vec![false; count];
-    let mut is_done = vec![false; count];
-    for start in (0..count as u32).filter(|&face| is_in(face)) {
+    let pieces = pieces(work, &mut turned);
+    let is_turned = pieces_to_turn(work, &pieces, &turned);
+    let mut is_known = vec![false; count];
+    for (piece, is_turned) in pieces.iter().zip(is_turned) {
+        for &face in &piece.faces {
+            turned[face as usize] = piece.is_meant && turned[face as usize] != is_turned;
+            is_known[face as usize] = piece.is_meant;
+        }
+    }
+    // Where either way is as good as the other one, the first face has decided, and that is
+    // another one on each side of a mirror. Nothing is known of those not looked at.
+    if let Some(mirror) = &work.mirror {
+        for (face, (image, leads)) in (0..).zip(work.face_images()) {
+            let image = image.filter(|&image| leads && image != face && is_known[face as usize]);
+            if let Some(image) = image.filter(|&image| is_known[image as usize]) {
+                let is_alike = mirror.looks_alike(face, image);
+                turned[image as usize] = turned[face as usize] == is_alike;
+            }
+        }
+    }
+    turned
+}
+
+/// Faces that hang together by edges at which only two of them meet.
+struct Piece {
+    faces: Vec<u32>,
+    is_closed: bool,
+    /// Whether a face of it is selected, or none at all is.
+    is_meant: bool,
+    /// Whether it shows its inside once all of its faces agree with the first one.
+    is_inside_out: bool,
+}
+
+impl Piece {
+    /// Whether most of its faces look inwards as they are.
+    fn looks_inwards(&self, turned: &[bool]) -> bool {
+        let turned = self.faces.iter().filter(|&&face| turned[face as usize]);
+        (turned.count() * 2 > self.faces.len()) != self.is_inside_out
+    }
+}
+
+/// Also says in `turned` which faces have to be turned to agree with the first one of their piece.
+fn pieces(work: &Work, turned: &mut [bool]) -> Vec<Piece> {
+    let topology = work.topology;
+    let some = work.marks.faces.contains(&true);
+    let mut is_done = vec![false; turned.len()];
+    let mut pieces = vec![];
+    for start in 0..turned.len() as u32 {
         if std::mem::replace(&mut is_done[start as usize], true) {
             continue;
         }
-        let (mut piece, mut next, mut is_closed) = (vec![start], 0, true);
-        while let Some(&face) = piece.get(next) {
+        let (mut faces, mut next, mut is_closed) = (vec![start], 0, true);
+        while let Some(&face) = faces.get(next) {
             next += 1;
             for corner in topology.corners(face) {
                 let &[a, b] = topology.sides(topology.edge(corner)) else {
@@ -93,28 +150,121 @@ fn wrong_faces(work: &Work) -> Vec<bool> {
                 if !std::mem::replace(&mut is_done[neighbour as usize], true) {
                     let agrees = topology.point(a) != topology.point(b);
                     turned[neighbour as usize] = turned[face as usize] == agrees;
-                    piece.push(neighbour);
+                    faces.push(neighbour);
                 }
             }
         }
-        if faces_wrong_way(work, &piece, &turned, is_closed) {
-            for face in piece {
-                turned[face as usize] ^= true;
-            }
-        }
+        pieces.push(Piece {
+            is_meant: !some || faces.iter().any(|&face| work.marks.has_face(face)),
+            is_inside_out: faces_wrong_way(work, &faces, turned, is_closed),
+            faces,
+            is_closed,
+        });
     }
-    // Where either way is as good as the other one, the first face has decided, and that is
-    // another one on each side of a mirror. Nothing is known of those not looked at.
-    if let Some(mirror) = &work.mirror {
-        for (face, (image, leads)) in (0..).zip(work.face_images()) {
-            let image = image.filter(|&image| leads && image != face && is_done[face as usize]);
-            if let Some(image) = image.filter(|&image| is_done[image as usize]) {
-                let is_alike = mirror.looks_alike(face, image);
-                turned[image as usize] = turned[face as usize] == is_alike;
-            }
-        }
+    pieces
+}
+
+/// For every piece whether all of its faces have to be turned once more after they agree.
+fn pieces_to_turn(work: &Work, pieces: &[Piece], turned: &[bool]) -> Vec<bool> {
+    let mut is_turned: Vec<bool> = pieces.iter().map(|piece| piece.is_inside_out).collect();
+    let closed = (0..pieces.len()).filter(|&piece| pieces[piece].is_closed);
+    let closed: Vec<usize> = closed.collect();
+    let looks_inwards = |piece: usize| pieces[piece].looks_inwards(turned);
+    if !closed.iter().any(|&piece| looks_inwards(piece)) {
+        return is_turned;
     }
-    turned
+    let mut ends: HashMap<usize, End> = HashMap::with_capacity(closed.len());
+    for (piece, bodies) in bodies_around(work, pieces, &closed) {
+        let own = if looks_inwards(piece) { -1 } else { 1 };
+        let bodies: Vec<&End> = bodies.iter().filter_map(|body| ends.get(body)).collect();
+        let sign = match pieces[piece].is_meant {
+            true => {
+                // When a body is turned, so is what was made to go with it.
+                let nearest = bodies.iter().max_by_key(|body| body.depth);
+                let is_led = nearest.is_some_and(|body| body.is_new);
+                let wish = if is_led { -own } else { own };
+                let layers: i32 = bodies.iter().map(|body| body.sign).sum();
+                // There is no less than nothing.
+                if layers + wish < 0 { -wish } else { wish }
+            }
+            false => own,
+        };
+        is_turned[piece] = pieces[piece].is_inside_out != (sign < 0);
+        let end = End {
+            sign,
+            is_new: sign != own,
+            depth: bodies.len(),
+        };
+        ends.insert(piece, end);
+    }
+    is_turned
+}
+
+/// How a closed piece looks in the end.
+struct End {
+    /// 1 outwards, -1 inwards.
+    sign: i32,
+    is_new: bool,
+    /// In how many others it lies.
+    depth: usize,
+}
+
+/// Looking for bodies in bodies ends after so many faces, a second or so; what is left then counts
+/// as if it stood alone.
+const MOST_LOOKS: usize = 100_000_000;
+
+/// All closed pieces with those in which they lie, which come before them.
+fn bodies_around(work: &Work, pieces: &[Piece], closed: &[usize]) -> Vec<(usize, Vec<usize>)> {
+    let topology = work.topology;
+    let place = |&point: &u32| exact(topology.mesh.points()[point as usize]);
+    let corners = |face: u32| topology.points(face).iter().map(place);
+    let middle = |face: u32| corners(face).sum::<DVec3>() / topology.points(face).len() as f64;
+    // In no direction along which a model is likely to be built.
+    let direction = DVec3::new(0.352_1, 0.247_9, 0.902_5);
+    let across = direction.normalize().any_orthonormal_pair();
+    let is_in = |place: DVec3, body: usize| {
+        let mut outline = vec![];
+        let is_ahead = |&&face: &&u32| {
+            outline.clear();
+            outline.extend(corners(face).map(|corner| corner - place));
+            let crossing = crossing(&outline, direction, across);
+            crossing.is_some_and(|(distance, _)| distance > 0.0)
+        };
+        pieces[body].faces.iter().filter(is_ahead).count() % 2 == 1
+    };
+
+    let boxed = |&piece: &usize| {
+        let faces = pieces[piece].faces.iter();
+        (piece, around(faces.flat_map(|&face| corners(face))))
+    };
+    let mut boxes: Vec<_> = closed.iter().map(boxed).collect();
+    // From left to right, and of two that begin together the longer one first.
+    boxes.sort_by(|(_, a), (_, b)| {
+        let begin = a.0.x.total_cmp(&b.0.x);
+        begin.then_with(|| b.1.x.total_cmp(&a.1.x))
+    });
+    let mut looks = 0;
+    // Those that have not ended yet.
+    let mut open: Vec<usize> = vec![];
+    let mut found = Vec::with_capacity(closed.len());
+    for (number, &(piece, (min, max))) in boxes.iter().enumerate() {
+        open.retain(|&other| boxes[other].1.1.x >= min.x);
+        let is_around = |&&other: &&usize| {
+            let (body, (low, high)) = boxes[other];
+            if looks > MOST_LOOKS || !(low.cmple(min).all() && high.cmpge(max).all()) {
+                return false;
+            }
+            looks += pieces[body].faces.len();
+            // One place could lie where the two touch: two of three decide.
+            let faces = &pieces[piece].faces;
+            let places = [0, faces.len() / 3, faces.len() * 2 / 3].map(|it| middle(faces[it]));
+            places.iter().filter(|&&place| is_in(place, body)).count() > 1
+        };
+        let bodies = open.iter().filter(is_around).map(|&other| boxes[other].0);
+        found.push((piece, bodies.collect()));
+        open.push(number);
+    }
+    found
 }
 
 /// Whether a piece whose faces agree with each other is inside out as a whole.

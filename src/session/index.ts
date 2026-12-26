@@ -25,6 +25,7 @@ import {
 } from './types';
 
 export { JobCancelled, type JobControl, type Jobs } from './jobs';
+export type { PrintCheck } from './printCheck';
 export * from './types';
 
 /**

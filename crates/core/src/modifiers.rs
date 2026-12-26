@@ -693,6 +693,34 @@ impl Modifier {
         }
     }
 
+    /// With the values that look the same on an object `factor` times as large. Only lengths that
+    /// do not follow the scale of the object have to change.
+    fn magnified(self, factor: f32) -> Self {
+        let change = |length: f32| {
+            let new = length * factor;
+            new.clamp(*SIZE_RANGE.start(), *SIZE_RANGE.end())
+        };
+        let mut new = self;
+        match &mut new {
+            Self::Thicken {
+                thickness: length, ..
+            }
+            | Self::RoundEdges { width: length, .. }
+            | Self::MergeNear { distance: length } => *length = change(*length),
+            Self::Mirror { .. }
+            | Self::Repeat { .. }
+            | Self::RepeatAround { .. }
+            | Self::SmoothSurface { .. }
+            | Self::Bend { .. }
+            | Self::Twist { .. }
+            | Self::Taper { .. }
+            | Self::Simplify { .. }
+            | Self::Triangulate
+            | Self::Combine { .. } => {}
+        }
+        new
+    }
+
     /// The values with which the result moves along when the geometry below is moved; `None` if
     /// there are none. `input` is the box around what it gets before that.
     fn moved(self, by: Moved, input: Bounds) -> Option<Self> {
@@ -1323,6 +1351,13 @@ pub(crate) fn add(
         });
     }
     document.check_partner(ids, modifier)
+}
+
+/// For an object that becomes `factor` times as large and is to look the same.
+pub(crate) fn magnify(object: &mut Object, factor: f32) {
+    for step in &mut object.modifiers {
+        step.modifier = step.modifier.magnified(factor);
+    }
 }
 
 pub(crate) fn remove(
