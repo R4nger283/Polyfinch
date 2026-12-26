@@ -243,6 +243,8 @@ export interface Viewport {
   setFlat(flat: boolean): void;
   setShading(shading: Shading): void;
   setExtras(extras: ViewExtras): void;
+  /** Width and depth of what the user prints on, which then lies on the ground; null for none. */
+  setPlate(sides: readonly [number, number] | null): void;
   setNavigation(navigation: Navigation): void;
   /** Shows the handles of a tool; null for selecting only. */
   setTool(tool: ViewTool | null): void;

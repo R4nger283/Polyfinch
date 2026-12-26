@@ -5,6 +5,8 @@ const THEME_VARIABLES = {
   background: ['--viewport-bg', '#24262b'],
   grid: ['--viewport-grid', '#3a3d45'],
   gridMajor: ['--viewport-grid-major', '#565b66'],
+  /** What a 3D printer prints on. */
+  plate: ['--viewport-plate', '#8fdcb8'],
   axisX: ['--viewport-axis-x', '#d8504d'],
   axisY: ['--viewport-axis-y', '#63a63a'],
   axisZ: ['--viewport-axis-z', '#4f86d9'],
@@ -44,6 +46,7 @@ export function readTheme(element: Element): ViewportTheme {
     background: read(THEME_VARIABLES.background),
     grid: read(THEME_VARIABLES.grid),
     gridMajor: read(THEME_VARIABLES.gridMajor),
+    plate: read(THEME_VARIABLES.plate),
     axisX: read(THEME_VARIABLES.axisX),
     axisY: read(THEME_VARIABLES.axisY),
     axisZ: read(THEME_VARIABLES.axisZ),

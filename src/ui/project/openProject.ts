@@ -5,7 +5,8 @@ import { showProblem } from '../errors/showProblem';
 import { finishJobs, holdsUpWindow, withJob } from '../jobs/withJob';
 import { useUi } from '../state/store';
 import { offerStartScreen, startFacts } from '../welcome/startScreen';
-import { createProject, type Project } from './project';
+import { DEFAULT_CAMERA, type Viewport } from '../../viewport';
+import { createProject, type Project, type Replaced } from './project';
 
 const AUTOSAVE_INTERVAL = 5 * 60 * 1000;
 
@@ -40,6 +41,7 @@ export function openProject(session: CoreSession): Project {
       useUi.setState({ project: state });
       platform.setTitle({ name: state.name, unsaved: state.modified });
     },
+    onReplaced: lookAtOther,
     onSaved: (name) => {
       ui.notify({ kind: 'saved', name });
     },
@@ -74,6 +76,28 @@ export function openProject(session: CoreSession): Project {
     });
   });
   return project;
+}
+
+/** The view of the last model may show nothing of this one, or only a dot. */
+function lookAtOther(how: Replaced): void {
+  useUi.setState({ isForPrinting: false });
+  const look = (viewport: Viewport) => {
+    // At once, or the view would still leave room for it.
+    if (!useUi.getState().isCheckingPrint) viewport.setPlate(null);
+    if (how === 'opened') viewport.showAll();
+    else viewport.setCamera({ ...DEFAULT_CAMERA, flat: viewport.getCamera().flat });
+  };
+  const { viewport } = useUi.getState();
+  if (viewport) {
+    look(viewport);
+    return;
+  }
+  // A file that the program was started with may be faster than the 3D view.
+  const stop = useUi.subscribe((state) => {
+    if (!state.viewport) return;
+    stop();
+    look(state.viewport);
+  });
 }
 
 /** A project that was double-clicked in the Explorer. What the user is doing right now comes first. */

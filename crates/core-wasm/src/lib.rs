@@ -688,6 +688,15 @@ impl Session {
         self.session.is_modified()
     }
 
+    /// The file of a new document for `open`: one cube with edges of so many metres.
+    #[wasm_bindgen(js_name = startingFile)]
+    pub fn starting_file(size: f32) -> Result<Vec<u8>, JsValue> {
+        let document = Document::with_cube(size).map_err(throw)?;
+        polyfinch_core::Session::new(document)
+            .snapshot()
+            .map_err(throw)
+    }
+
     /// Replaces the document by the one that a new user sees, and forgets the history.
     #[wasm_bindgen(js_name = beginNew)]
     pub fn begin_new(&mut self) -> Result<String, JsValue> {

@@ -15,11 +15,7 @@ export function Examples(props: ExamplesProps) {
   const { language, theme } = useUi((state) => state.settings);
 
   const open = (id: ExampleId) => async (project: ProjectWithScenes) => {
-    const name = t(`welcome.examples.${id}`);
-    // Opening leaves the view where it was, which may show the feet of a rocket only.
-    if (await project.beginWith(() => loadExample(id, language), name)) {
-      useUi.getState().viewport?.showAll();
-    }
+    await project.beginWith(() => loadExample(id, language), t(`welcome.examples.${id}`));
   };
 
   return (

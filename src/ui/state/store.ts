@@ -110,6 +110,12 @@ export interface UiState {
   toolMenu: string | null;
   /** The panel that says whether the model can be printed in 3D is open. */
   isCheckingPrint: boolean;
+  /** The model was begun for the printer, so what that prints on lies below it. */
+  isForPrinting: boolean;
+  /** How much smaller than usual the last new shape was; the next one is like it. */
+  shapeScale: number;
+  /** The same for all shapes, however close the user looks: a lesson counts on their size. */
+  fixedShapeScale: number | null;
   /** What is being dragged in the 3D view right now. */
   dragging: DragInfo['kind'] | null;
   /** What is done is written down as the draft of a lesson; for authors. */
@@ -173,6 +179,9 @@ export const useUi = create<UiState>()((set) => ({
   isAttaching: false,
   toolMenu: null,
   isCheckingPrint: false,
+  isForPrinting: false,
+  shapeScale: 1,
+  fixedShapeScale: null,
   dragging: null,
   isRecording: false,
   notice: null,

@@ -5,6 +5,7 @@ import {
   getCamera,
   getObjects,
   presetSettings,
+  setCamera,
   settle,
   waitForApp,
   watchProblems,
@@ -268,6 +269,18 @@ test('a lesson begins with the window of a new user, whatever was switched on', 
   const cube = await inSight(app, [0, 0, 0.5]);
   await app.mouse.click(cube.x, cube.y);
   await step(app, 'Adım 2 ');
+});
+
+test('new shapes have the size that a lesson counts on, also from close by', async ({ app }) => {
+  await begin(app, '03-bardak');
+  const camera = await getCamera(app);
+  await setCamera(app, { ...camera, distance: 0.6 });
+  await byId(app, 'tool.addCylinder').click();
+  expect((await getObjects(app)).at(-1)?.size).toEqual([1, 1, 1]);
+  await byId(app, 'lesson.leave').click();
+  await setCamera(app, { ...camera, distance: 0.6 });
+  await byId(app, 'tool.addCylinder').click();
+  expect((await getObjects(app)).at(-1)?.size[2]).toBeLessThan(0.1);
 });
 
 test('a lesson goes on where it was left, also after the program was closed', async ({ page }) => {

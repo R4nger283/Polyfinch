@@ -61,6 +61,11 @@ export const TorusIcon = icon(
     <path d="M8 11.5c.8 1.3 2.3 2 4 2s3.2-.7 4-2M9 12.7c.7-.8 1.7-1.2 3-1.2s2.3.4 3 1.2" />
   </>,
 );
+/** What a 3D printer prints on, with something small on it. */
+export const PlateIcon = icon(
+  'PlateIcon',
+  <path d="M2.5 16.5L12 21.5l9.5-5L12 11.5zM12 4l4 2v5l-4 2-4-2V6zM8 6l4 2 4-2M12 8v5" />,
+);
 /** A nozzle above the layers that it has laid down. */
 export const PrintCheckIcon = icon(
   'PrintCheckIcon',

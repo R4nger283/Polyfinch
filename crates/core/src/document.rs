@@ -237,8 +237,13 @@ impl Difference {
 impl Document {
     /// The scene a new user sees: one cube of 1 m on the ground.
     pub fn with_starting_cube() -> Result<Self, CoreError> {
+        Self::with_cube(1.0)
+    }
+
+    /// One cube on the ground and nothing else. `size` is the length of its edges in metres.
+    pub fn with_cube(size: f32) -> Result<Self, CoreError> {
         let mut document = Self::default();
-        document.add_mesh_object("shape.cube", shapes::cube(1.0)?, Transform::default());
+        document.add_mesh_object("shape.cube", shapes::cube(size)?, Transform::default());
         Ok(document)
     }
 

@@ -197,6 +197,10 @@
       "description": "Starts over with an empty scene.",
       "blender": "New"
     },
+    "newPrint": {
+      "name": "New for 3D Printing",
+      "description": "Puts the plate of the printer on the ground and begins with a cube of 5 cm on it. The shapes that you add are as small."
+    },
     "openFile": {
       "name": "Open",
       "description": "Opens a model that you saved before.",
@@ -2197,6 +2201,10 @@
     "new": {
       "name": "New model",
       "note": "You start with a cube."
+    },
+    "print": {
+      "name": "For 3D printing",
+      "note": "A small cube on the plate of the printer."
     },
     "open": {
       "name": "Open a file",

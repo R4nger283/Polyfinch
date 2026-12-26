@@ -29,7 +29,7 @@ export function openTutorial(options: OpenTutorialOptions): Tutorial {
   problems.forEach((problem) => {
     options.onProblem(problem);
   });
-  return createTutorial({
+  const tutorial = createTutorial({
     ...{ session, lessons, progress },
     saveProgress: (contents) => {
       options.saveProgress(contents);
@@ -45,6 +45,11 @@ export function openTutorial(options: OpenTutorialOptions): Tutorial {
       return isOpen;
     },
   });
+  tutorial.subscribe(() => {
+    const fixedShapeScale = tutorial.getSnapshot().phase === 'running' ? 1 : null;
+    if (useUi.getState().fixedShapeScale !== fixedShapeScale) useUi.setState({ fixedShapeScale });
+  });
+  return tutorial;
 
   /** `begin` asks about unsaved work and does not say what the answer was. */
   async function beginNew(): Promise<boolean> {

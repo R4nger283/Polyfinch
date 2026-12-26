@@ -40,6 +40,7 @@ The next bigger version is 0.2. These things already work on my computer:
 - 3D text
 - Turning an SVG drawing, like a logo, into a 3D shape
 - A check that shows what would go wrong if you 3D printed your model, and fixes most of it with one click
+- Starting a model for your 3D printer, with the printer's bed drawn on the ground
 - Saving 3MF for 3D printing, and PLY
 - Scenes with hundreds of objects run a lot smoother
 

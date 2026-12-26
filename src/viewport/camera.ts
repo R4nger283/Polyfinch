@@ -3,7 +3,8 @@
  * Every function returns a new state; states are never changed in place.
  */
 import type { CameraState, ViewSide } from './types';
-// With its ending, so that Node can run this file directly.
+// With their endings, so that Node can run this file directly.
+import { roundLength } from './roundLength.ts';
 import { dot, moved, normalized, subtract, type Vec3 } from './vectors.ts';
 
 export type { Vec3 };
@@ -319,7 +320,28 @@ export function nearestSide(camera: Pick<CameraState, 'yaw' | 'pitch'>): ViewSid
   return sides.reduce((best, side) => (facing(side) > facing(best) ? side : best));
 }
 
-function centerOf({ min, max }: Bounds): Vec3 {
+/**
+ * How much smaller than usual a new shape is, so that it suits what the user looks at. For as long
+ * as the squares of the grid are 1 m or larger it is not: 1 is then as large as a square. The
+ * `last` one is kept while it can be seen well, since things that are added after each other
+ * belong together.
+ */
+export function newShapeScale({ distance }: Pick<CameraState, 'distance'>, last: number): number {
+  if (distance >= 2) return 1;
+  const suits = last < 1 && distance >= 2 * last && distance <= 25 * last;
+  return suits ? last : roundLength(distance / 10);
+}
+
+export function joined(a: Bounds, b: Bounds): Bounds {
+  const each = (pick: (...values: number[]) => number, from: Vec3, to: Vec3): Vec3 => [
+    pick(from[0], to[0]),
+    pick(from[1], to[1]),
+    pick(from[2], to[2]),
+  ];
+  return { min: each(Math.min, a.min, b.min), max: each(Math.max, a.max, b.max) };
+}
+
+export function centerOf({ min, max }: Bounds): Vec3 {
   return [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
 }
 

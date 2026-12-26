@@ -15,7 +15,7 @@ import type { ToolContext } from '../tools/registry';
 import { documentName } from './project';
 
 const groups = [
-  ['newFile', 'openFile'],
+  ['newFile', 'newPrint', 'openFile'],
   ['save', 'saveAs'],
   ['importFile', 'addPicture'],
   ['printCheck', 'exportFile'],

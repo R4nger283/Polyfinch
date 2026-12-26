@@ -1,3 +1,4 @@
+import { beginPrint } from '../printing/newPrint';
 import type { Project } from '../project/project';
 import { RecoveryDialog } from '../project/RecoveryDialog';
 import { UnsavedDialog } from '../project/UnsavedDialog';
@@ -62,6 +63,9 @@ export function Dialogs({ context, project, lessons, progress, onLesson }: Dialo
           showAtStart={showWelcome}
           onShowAtStart={(show) => {
             changeSettings({ showWelcome: show });
+          }}
+          onPrint={async () => {
+            if (context) await beginPrint(context);
           }}
           onQuestions={() => {
             openDialog('firstStart');

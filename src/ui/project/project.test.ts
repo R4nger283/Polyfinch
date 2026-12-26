@@ -4,7 +4,13 @@ import { initSync } from '../../../crates/core-wasm/pkg/polyfinch_core.js';
 import { createBrowserPlatform } from '../../platform/browser';
 import type { Platform } from '../../platform';
 import { createSession, type CoreSession } from '../../session';
-import { createProject, documentName, type ProjectState, type UnsavedAnswer } from './project';
+import {
+  createProject,
+  documentName,
+  type ProjectState,
+  type Replaced,
+  type UnsavedAnswer,
+} from './project';
 
 // The real core and the real recovery code; only the disk and the dialogs are played.
 const wasmFile = new URL('../../../crates/core-wasm/pkg/polyfinch_core_bg.wasm', import.meta.url);
@@ -24,6 +30,7 @@ interface Page {
   project: ReturnType<typeof createProject>;
   state: () => ProjectState;
   problems: unknown[];
+  replaced: Replaced[];
   /** The program stops without warning. */
   crash(): void;
 }
@@ -63,6 +70,7 @@ async function openPage(answer: UnsavedAnswer = 'cancel'): Promise<Page> {
   const session = await createSession();
   let state: ProjectState | undefined;
   const problems: unknown[] = [];
+  const replaced: Replaced[] = [];
   const project = createProject({
     session,
     platform,
@@ -71,6 +79,7 @@ async function openPage(answer: UnsavedAnswer = 'cancel'): Promise<Page> {
     askUnsaved: () => Promise.resolve(answer),
     working: (_kind, _name, work) => work({}),
     onState: (next) => (state = next),
+    onReplaced: (how) => replaced.push(how),
     onSaved: () => undefined,
     onProblem: (error) => problems.push(error),
     onNotKept: () => problems.push('notKept'),
@@ -79,7 +88,8 @@ async function openPage(answer: UnsavedAnswer = 'cancel'): Promise<Page> {
     if (!state) throw new Error('no state');
     return state;
   };
-  return { session, platform, project, state: known, problems, crash: () => (isRunning = false) };
+  const crash = () => (isRunning = false);
+  return { session, platform, project, state: known, problems, replaced, crash };
 }
 
 const move = ({ session }: Page, x: number) => {
@@ -132,6 +142,8 @@ describe('createProject', () => {
     expect([place(page), page.state().file]).toEqual([0, null]);
     await page.project.open();
     expect([place(page), page.state().name, page.state().modified]).toEqual([3, 'picked', false]);
+    // The view has to turn to it each time.
+    expect(page.replaced).toEqual(['new', 'opened']);
   });
 
   it('keeps the document when the user cancels or the file is broken', async () => {
@@ -139,6 +151,7 @@ describe('createProject', () => {
     move(page, 1);
     await page.project.begin();
     expect(place(page)).toBe(1);
+    expect(page.replaced).toEqual([]);
     expect(await page.project.close()).toBe('stay');
 
     const other = await openPage('discard');

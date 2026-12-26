@@ -185,6 +185,7 @@ export async function createSession(log?: (message: string) => void): Promise<Co
     },
     isModified: () => callCore(() => core.isModified()),
     begin: () => mustAnnounce(callCore(() => core.beginNew())),
+    startingFile: (size) => callCore(() => Session.startingFile(size)),
     open: (file) => mustAnnounce(callCore(() => core.open(file))),
     takeJournal: () => callCore(() => core.takeJournal()),
     needsCopy: () => callCore(() => core.needsCopy()),

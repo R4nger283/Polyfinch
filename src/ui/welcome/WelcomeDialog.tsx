@@ -1,9 +1,10 @@
-import { CircleCheck, FilePlus, FolderOpen, GraduationCap, type LucideIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { CircleCheck, FilePlus, FolderOpen, GraduationCap } from 'lucide-react';
+import { useEffect, useState, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
 import { platform, type RecentFile } from '../../platform';
 import { Dialog } from '../components/Dialog';
 import { formatMoment } from '../i18n/moments';
+import { PlateIcon } from '../icons';
 import { documentName, type Project } from '../project/project';
 import { useUi } from '../state/store';
 import { Examples } from './Examples';
@@ -25,6 +26,8 @@ interface WelcomeDialogProps {
   onShowAtStart(show: boolean): void;
   /** The window has closed already: the open model may have to be asked about first. */
   onLesson(id: string, from: 'beginning' | 'whereLeft'): void;
+  /** The same as `project.begin`, but for something that will be printed. */
+  onPrint(): Promise<void>;
   /** The questions of the first start, once more. */
   onQuestions(): void;
   onClose(): void;
@@ -87,6 +90,13 @@ export function WelcomeDialog(props: WelcomeDialogProps) {
                 icon={FilePlus}
                 onChoose={() => {
                   leaveFor(() => project.begin());
+                }}
+              />
+              <Way
+                name="print"
+                icon={PlateIcon}
+                onChoose={() => {
+                  leaveFor(() => props.onPrint());
                 }}
               />
               <Way
@@ -218,8 +228,8 @@ function OfferedLesson(props: OfferedLessonProps) {
 }
 
 interface WayProps {
-  name: 'new' | 'open';
-  icon: LucideIcon;
+  name: 'new' | 'print' | 'open';
+  icon: ComponentType<{ size: number; className: string }>;
   onChoose(): void;
 }
 

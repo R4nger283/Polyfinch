@@ -3,9 +3,11 @@ export type { Hints } from './hintShapes';
 export { createViewport } from './viewport';
 export { BRUSH_SIZES } from './area-select';
 export {
+  DEFAULT_CAMERA,
   eyePosition,
   gridSpacing,
   metresPerPixel,
+  newShapeScale,
   project,
   rayThrough,
   type ScreenSize,

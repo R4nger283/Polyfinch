@@ -291,6 +291,8 @@ export interface CoreSession {
   isModified(): boolean;
   /** Starts over with the document of a new user and forgets the history. */
   begin(): Change;
+  /** The file of a new document for `open`: one cube with edges of so many metres. */
+  startingFile(size: number): Uint8Array;
   /** Replaces the document and forgets the history. */
   open(file: Uint8Array): Change;
   /** Text for the end of the journal; empty when nothing has happened since the last call. */

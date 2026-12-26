@@ -42,6 +42,7 @@ import {
   type Viewport,
 } from '../../viewport';
 import * as icons from '../icons';
+import { beginPrint } from '../printing/newPrint';
 import type { Project } from '../project/project';
 import type { Level } from '../state/settings';
 import { sceneTree, selectedGroup } from '../scene/tree';
@@ -57,6 +58,7 @@ import { formTools } from './formTools';
 import { finderTools } from './finderTools';
 import { groupSelected, holeTool } from './holeTool';
 import { watchLinks } from './links';
+import { resized, scaleForNew } from './newShapes';
 import {
   changeSomething,
   idsWhere,
@@ -172,7 +174,7 @@ function shapeTool(
   name: string,
   digit: number,
   icon: ToolDefinition['icon'],
-  shape: Shape,
+  usual: Shape,
   level: Level = 'basic',
   group: ToolDefinition['group'] = 'shape',
 ): ToolDefinition {
@@ -187,6 +189,7 @@ function shapeTool(
     group,
     mode: 'object',
     run({ session, viewport }) {
+      const shape = resized(usual, scaleForNew(viewport));
       // Where the user is looking, or beside whatever already stands there.
       const [x, y] = viewport.getCamera().target;
       const position = session.placeFor(shape, [x, y]);
@@ -319,6 +322,7 @@ function goToProperty(tutorialId: string) {
 /** The toolbar, the shortcuts and (later) command search and lessons all read this one list. */
 export const tools: readonly ToolDefinition[] = [
   fileTool('newFile', { code: 'KeyN', ctrl: true }, FilePlus, ({ project }) => project.begin()),
+  fileTool('newPrint', { code: 'KeyN', ctrl: true, shift: true }, icons.PlateIcon, beginPrint),
   fileTool('openFile', { code: 'KeyO', ctrl: true }, FolderOpen, ({ project }) => project.open()),
   fileTool('save', { code: 'KeyS', ctrl: true }, Save, ({ project }) => project.save()),
   fileTool('saveAs', { code: 'KeyS', ctrl: true, shift: true }, SaveAll, ({ project }) =>

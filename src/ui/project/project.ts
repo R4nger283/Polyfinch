@@ -17,6 +17,9 @@ export interface ProjectState extends OpenDocument {
 
 export type UnsavedAnswer = 'save' | 'discard' | 'cancel';
 
+/** Begun from nothing, or with something in it. */
+export type Replaced = 'new' | 'opened';
+
 export interface ProjectOptions {
   session: CoreSession;
   platform: Pick<
@@ -35,6 +38,8 @@ export interface ProjectOptions {
     work: (control: JobControl) => Promise<T>,
   ): Promise<T>;
   onState(state: ProjectState): void;
+  /** Another model is open now, and what suited the last one does not suit it. */
+  onReplaced(how: Replaced): void;
   onSaved(name: string): void;
   onProblem(error: unknown): void;
   /** Unsaved work can no longer be kept for the case of a crash. */
@@ -100,13 +105,14 @@ export function createProject(options: ProjectOptions): Project {
     tellState();
   }
   /** Lines of the new document must not land behind those of the old one. */
-  function replace(action: () => void) {
+  function replace(how: Replaced, action: () => void) {
     isReplacing = true;
     try {
       action();
     } finally {
       isReplacing = false;
     }
+    options.onReplaced(how);
   }
 
   async function run<T>(action: () => Promise<T>, otherwise: T): Promise<T> {
@@ -133,7 +139,7 @@ export function createProject(options: ProjectOptions): Project {
     const bytes = await options.working('opening', file.name, (control) =>
       session.jobs.loosen(packed, control),
     );
-    replace(() => {
+    replace('opened', () => {
       session.open(bytes);
       // Saving must not write into a backup, so the document has no file until "save as".
       if (!isProjectFile(file.name)) session.markUnsaved();
@@ -181,7 +187,7 @@ export function createProject(options: ProjectOptions): Project {
     begin: () =>
       run(async () => {
         if (!(await mayLeave())) return;
-        replace(() => {
+        replace('new', () => {
           session.begin();
         });
         enter({ name: options.texts().untitled, file: null });
@@ -191,7 +197,7 @@ export function createProject(options: ProjectOptions): Project {
         // Read first: nobody should answer a question for something that then does not come.
         const bytes = await read();
         if (!(await mayLeave())) return false;
-        replace(() => {
+        replace('opened', () => {
           session.open(bytes);
         });
         enter({ name, file: null }, bytes);
@@ -235,7 +241,7 @@ export function createProject(options: ProjectOptions): Project {
         if (!(await mayLeave())) return false;
         const { autosave, journal } = await platform.recovery.read(entry);
         const start = autosave ?? (entry.file && (await platform.readFile(entry.file)).bytes);
-        replace(() => {
+        replace('opened', () => {
           const { restored, lost } = session.recover(start, journal.join('\n'));
           platform.log('info', `Recovered ${String(restored)} steps, lost ${String(lost)}`);
           if (autosave) session.markUnsaved();

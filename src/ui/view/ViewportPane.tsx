@@ -124,6 +124,16 @@ export function ViewportPane({ session, viewport, context, onViewport }: Viewpor
   useEffect(() => {
     viewport?.setExtras({ grid: showGrid, axes: showAxes, directions: showDirections });
   }, [viewport, showGrid, showAxes, showDirections]);
+  const isForPrinting = useUi((state) => state.isForPrinting);
+  const showsPlate = useUi((state) => state.isCheckingPrint) || isForPrinting;
+  const [plateWidth, plateDepth] = settings.printPlate;
+  useEffect(() => {
+    viewport?.setPlate(showsPlate ? [plateWidth, plateDepth] : null);
+  }, [viewport, showsPlate, plateWidth, plateDepth]);
+  // After the plate is there, so that all of it is seen.
+  useEffect(() => {
+    if (isForPrinting) viewport?.showAll();
+  }, [viewport, isForPrinting]);
   useEffect(() => {
     viewport?.setBrushSize(brushSize);
   }, [viewport, brushSize]);

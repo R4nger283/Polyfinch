@@ -36,6 +36,7 @@ import { attachNavigation } from './navigation';
 import { createSelectionOutline } from './outline';
 import { placeForPicture } from './picture-place';
 import { createPictureCards } from './pictures';
+import { plateUnder, withPlate, type Plate } from './plate';
 import { createElementPicker } from './picker';
 import { drawAlone, placeAt, toPng } from './portrait';
 import { looksAt, pictureToFollow, viewOf } from './sheet';
@@ -424,9 +425,19 @@ export function createViewport(options: ViewportOptions): Viewport {
     glide(() => (sameCamera(now, to) ? from : { ...now, yaw: from.yaw, pitch: from.pitch }));
   }
 
-  const frame = (objects: readonly ObjectInfo[]) => {
-    frameBox(boundsOf(objects));
-  };
+  /** What the user prints on, if that is shown, and how large it is. */
+  let plate: Plate | null = null;
+  let plateSides: readonly [number, number] | null = null;
+  function putPlate(sides: readonly [number, number] | null, mayStay: boolean) {
+    const center = mayStay && plate ? plate.center : null;
+    plate = sides && plateUnder(sides, boundsOf(session.objects()));
+    // It does not follow what is moved, and stays where it is when only its size changes.
+    if (plate && center) plate.center = center;
+    plateSides = sides;
+    grid.setPlate(plate);
+    requestDraw();
+  }
+  const everything = () => withPlate(boundsOf(session.objects()), plate);
 
   /** Pixels that the middle of what can be seen lies to the right of the middle of the view. */
   const aside = () => (Math.max(coveredLeft, coveredWidth) - coveredWidth) / 2;
@@ -667,6 +678,7 @@ export function createViewport(options: ViewportOptions): Viewport {
     else knife.clear();
     if (event.kind === 'reset') sketcher.clear();
     else sketcher.refresh();
+    if (event.kind === 'reset') putPlate(plateSides, false);
     sceneIsStale = true;
     requestDraw();
   });
@@ -698,9 +710,9 @@ export function createViewport(options: ViewportOptions): Viewport {
     panBy: (dx, dy) => jump(pan(camera, dx, dy, cssSize.height)),
     zoomBy: (pixels) => jump(zoom(camera, pixels)),
     viewFrom: (side) => glide((from) => viewFrom(from, side)),
-    showAll: () => frame(session.objects()),
+    showAll: () => frameBox(everything()),
     whereAllIsSeen() {
-      const bounds = boundsOf(session.objects());
+      const bounds = everything();
       return bounds && framed(camera, bounds);
     },
     showSelected() {
@@ -712,8 +724,8 @@ export function createViewport(options: ViewportOptions): Viewport {
         frameBox(atLeast({ min: edited.boundsMin, max: edited.boundsMax }, side));
         return;
       }
-      const chosen = session.objects().filter(({ selected }) => selected);
-      if (boundsOf(chosen)) frame(chosen);
+      const bounds = boundsOf(session.objects().filter(({ selected }) => selected));
+      if (bounds) frameBox(bounds);
     },
     bringIntoView() {
       const bounds = boundsOf(session.objects().filter(({ selected }) => selected));
@@ -736,6 +748,9 @@ export function createViewport(options: ViewportOptions): Viewport {
       showsDirections = extras.directions;
       sceneIsStale = true;
       requestDraw();
+    },
+    setPlate(sides) {
+      putPlate(sides, true);
     },
     setNavigation(next) {
       navigation = next;

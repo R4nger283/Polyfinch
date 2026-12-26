@@ -197,6 +197,10 @@
       "description": "Boş bir sahneyle yeniden başlar.",
       "blender": "New"
     },
+    "newPrint": {
+      "name": "3D Baskı için Yeni",
+      "description": "Yazıcının tablasını yere koyar ve üstünde 5 cm'lik bir küple başlar. Eklediğin şekiller de o kadar küçük gelir."
+    },
     "openFile": {
       "name": "Aç",
       "description": "Daha önce kaydettiğin bir modeli açar.",
@@ -2197,6 +2201,10 @@
     "new": {
       "name": "Yeni model",
       "note": "Bir küple başlarsın."
+    },
+    "print": {
+      "name": "3D baskı için",
+      "note": "Yazıcının tablasında, küçük bir küple."
     },
     "open": {
       "name": "Dosya aç",

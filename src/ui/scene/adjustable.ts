@@ -12,6 +12,7 @@ import {
   type Quantity,
 } from '../i18n/numbers';
 import type { Level, Settings } from '../state/settings';
+import { countedFields } from '../tools/newShapes';
 
 /** One number of the last command that can still be changed. */
 export interface AdjustableValue {
@@ -52,7 +53,6 @@ const shapeLabels: Partial<Record<string, TextKey>> = {
   tubeSegments: 'field.tubeSegments',
   subdivisions: 'field.subdivisions',
 };
-const counted = new Set(['segments', 'rings', 'tubeSegments', 'subdivisions']);
 
 /** What the core takes for `mesh.joinTriangles` when nothing is said: 40 degrees. */
 const USUAL_FLAW = (40 * Math.PI) / 180;
@@ -108,14 +108,14 @@ export function adjustableValues(
       const entries = Object.entries(params.shape).flatMap(([key, value]) =>
         typeof value === 'number' ? [[key, value] as const] : [],
       );
-      const lengths = entries.flatMap(([key, value]) => (counted.has(key) ? [] : [value]));
+      const lengths = entries.flatMap(([key, value]) => (countedFields.has(key) ? [] : [value]));
       return entries.flatMap(([id, value]) => {
         const label = shapeLabels[id];
         if (!label) return [];
         const withMeasure = (next: number) => ({ ...params.shape, [id]: next });
         return {
           ...{ id, label, value },
-          quantity: counted.has(id) ? count(language) : metresLike(lengths),
+          quantity: countedFields.has(id) ? count(language) : metresLike(lengths),
           with: (next: number) => ({
             ...command,
             params: { ...params, shape: withMeasure(next) },
