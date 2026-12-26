@@ -3,8 +3,8 @@ import { objectInfo } from '../../viewport/testing';
 import { cutsLinks } from './links';
 
 /** Objects 1, 2, 3… with these shapes. */
-const scene = (...meshes: number[]) =>
-  meshes.map((meshId, index) => objectInfo(index + 1, { meshId }));
+const scene = (...sources: number[]) =>
+  sources.map((sourceId, index) => objectInfo(index + 1, { sourceId }));
 
 it('notices when linked copies go separate ways', () => {
   expect(cutsLinks(scene(5, 5, 6), scene(5, 7, 6))).toBe(true);

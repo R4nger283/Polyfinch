@@ -9,12 +9,16 @@ import {
 
 import {
   BEHIND_LAYER,
+  CAGE_LAYER,
   EDGE_LAYER,
   FRONT_LAYER,
   GRID_LAYER,
   PICTURE_LAYER,
+  RESHAPED_LAYER,
+  RESULT_LAYER,
   SURFACE_LAYER,
 } from './layers';
+import type { MirrorMaterials } from './mirror';
 import type { PictureCards } from './pictures';
 import type { ViewportTheme } from './theme';
 import type { Shading } from './types';
@@ -30,23 +34,47 @@ const VERTEX_SHADER = /* glsl */ `
   varying vec3 worldNormal;
 
   void main() {
+    // Objects of the same shape are drawn in one go, each with a place of its own. The matrix of
+    // the model only moves all of them (batches.ts).
+    #ifdef USE_INSTANCING
+      mat4 place = instanceMatrix;
+    #else
+      mat4 place = modelMatrix;
+    #endif
     // The object may be stretched differently along its axes: then normals need the inverse.
-    mat3 turnAndStretch = mat3(modelMatrix);
+    mat3 turnAndStretch = mat3(place);
     vec3 stretchSquared = vec3(
       dot(turnAndStretch[0], turnAndStretch[0]),
       dot(turnAndStretch[1], turnAndStretch[1]),
       dot(turnAndStretch[2], turnAndStretch[2])
     );
     worldNormal = normalize(turnAndStretch * (normal / stretchSquared));
-    vec3 fromEye = (modelViewMatrix * vec4(position, 1.0)).xyz;
+    #ifdef USE_INSTANCING
+      vec3 fromEye = (modelViewMatrix * (place * vec4(position, 1.0))).xyz;
+      vec3 seenNormal = mat3(viewMatrix) * worldNormal;
+    #else
+      vec3 fromEye = (modelViewMatrix * vec4(position, 1.0)).xyz;
+      vec3 seenNormal = normalMatrix * normal;
+    #endif
     // A face turned away touches the outline of a closed shape at the same depth as the face in
     // front of it, and specks of the warning colour would shine through. Moving it a little along
     // the line of sight changes its depth but not its place on the screen. (The software renderer
     // of headless Chromium still leaves a few faint specks; graphics cards do not.)
     // In the flat view all lines of sight are parallel; there the picture height gives the scale.
     vec3 sight = isOrthographic ? vec3(0.0, 0.0, -2.7 / projectionMatrix[1][1]) : fromEye;
-    if (dot(normalMatrix * normal, sight) > 0.0) fromEye += sight * 0.0005;
+    if (dot(seenNormal, sight) > 0.0) fromEye += sight * 0.0005;
     gl_Position = projectionMatrix * vec4(fromEye, 1.0);
+  }
+`;
+
+/** For everything that has one colour and no light. */
+export const ONLY_PLACE_SHADER = /* glsl */ `
+  void main() {
+    #ifdef USE_INSTANCING
+      gl_Position = projectionMatrix * modelViewMatrix * (instanceMatrix * vec4(position, 1.0));
+    #else
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    #endif
   }
 `;
 
@@ -55,6 +83,8 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 backfaceColor;
   uniform float opacity;
   uniform bool onlyReversed;
+  /** Width of a stripe in pixels of the screen; 0 for none. */
+  uniform float stripes;
   varying vec3 worldNormal;
 
   void main() {
@@ -65,24 +95,36 @@ const FRAGMENT_SHADER = /* glsl */ `
     // Seen through, the inside of everything is visible and no warning.
     bool isWarning = !gl_FrontFacing && opacity == 1.0;
     gl_FragColor = vec4((isWarning ? backfaceColor : surfaceColor) * brightness, opacity);
+    if (stripes > 0.0) {
+      bool isDark = mod(gl_FragCoord.x + gl_FragCoord.y, 2.0 * stripes) < stripes;
+      // What lies inside is seen through it, and its far side more faintly than the near one.
+      gl_FragColor.rgb *= isDark ? 0.35 : 1.0;
+      gl_FragColor.a *= (isDark ? 1.0 : 0.45) * (gl_FrontFacing ? 1.0 : 0.5);
+    }
   }
 `;
 
 const GLASS_OPACITY = 0.3;
 const XRAY_EDGE_OPACITY = 0.55;
+/** What effects make of the object that is being edited must not hide it or look like it. */
+const RESULT_OPACITY = 0.4;
+const RESULT_EDGE_OPACITY = 0.3;
+const TOOL_OPACITY = 0.8;
+/** In CSS pixels. */
+const STRIPE_WIDTH = 5;
 
 /** Draws the scene in one of the view modes. */
 export interface SceneShading {
-  /** For the surfaces in the scene. */
-  surface: ShaderMaterial;
-  /** For the lines around their faces, which are drawn in all modes but the solid one. */
-  edges: ShaderMaterial;
+  /** For the objects. The lines around their faces are drawn in all modes but the solid one. */
+  materials: MirrorMaterials;
   draw(
     renderer: WebGLRenderer,
     scene: Scene,
     eye: Camera,
     shading: Shading,
     pictures: Pick<PictureCards, 'shows'>,
+    /** Whether the depth that stays behind is that of the cage around a reshaped object. */
+    hasCage: boolean,
   ): void;
   setTheme(theme: ViewportTheme): void;
   dispose(): void;
@@ -93,50 +135,69 @@ export function createSceneShading(theme: ViewportTheme): SceneShading {
     surfaceColor: { value: theme.surface },
     backfaceColor: { value: theme.backface },
   };
-  const createSurface = ({ opacity = 1, onlyReversed = false } = {}) =>
+  const createSurface = ({ opacity = 1, onlyReversed = false, stripes = { value: 0 } } = {}) =>
     new ShaderMaterial({
-      uniforms: { ...colors, opacity: { value: opacity }, onlyReversed: { value: onlyReversed } },
+      uniforms: {
+        ...colors,
+        ...{ opacity: { value: opacity }, onlyReversed: { value: onlyReversed }, stripes },
+      },
       vertexShader: VERTEX_SHADER,
       fragmentShader: FRAGMENT_SHADER,
       side: DoubleSide,
     });
   const surface = createSurface();
+  // Not the same material: Three.js would go back and forth between its two programs.
+  const batchSurface = createSurface();
   const depthOnly = createSurface();
   depthOnly.colorWrite = false;
   // Not `BackSide`: Three.js then swaps front and back, and `gl_FrontFacing` with them.
   const reversed = createSurface({ onlyReversed: true });
   const glass = createSurface({ opacity: GLASS_OPACITY });
   Object.assign(glass, { transparent: true, depthTest: false, depthWrite: false });
-  const edges = new ShaderMaterial({
-    uniforms: { color: { value: new Color() }, opacity: { value: 1 } },
-    vertexShader: /* glsl */ `
-      void main() {
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform vec3 color;
-      uniform float opacity;
-      void main() {
-        gl_FragColor = vec4(color, opacity);
-      }
-    `,
-    transparent: true,
-    depthTest: false,
-    depthWrite: false,
-  });
+  const result = createSurface({ opacity: RESULT_OPACITY });
+  // Where it lies on the object itself, that one is seen.
+  Object.assign(result, { transparent: true, depthWrite: false });
+  Object.assign(result, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const stripes = { value: STRIPE_WIDTH };
+  const tool = createSurface({ opacity: TOOL_OPACITY, stripes });
+  // The walls of a hole lie exactly on what cuts it, and are seen through the stripes.
+  Object.assign(tool, { transparent: true, depthWrite: false });
+  Object.assign(tool, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const edgeColor = { value: new Color() };
+  const edgeOpacity = { value: 1 };
+  const createEdges = (opacity: { value: number }) =>
+    new ShaderMaterial({
+      uniforms: { color: edgeColor, opacity },
+      vertexShader: ONLY_PLACE_SHADER,
+      fragmentShader: /* glsl */ `
+        uniform vec3 color;
+        uniform float opacity;
+        void main() {
+          gl_FragColor = vec4(color, opacity);
+        }
+      `,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    });
+  const edges = createEdges(edgeOpacity);
+  const batchEdges = createEdges(edgeOpacity);
+  const resultEdges = createEdges({ value: RESULT_EDGE_OPACITY });
 
   function setTheme(next: ViewportTheme) {
     colors.surfaceColor.value = next.surface;
     colors.backfaceColor.value = next.backface;
-    if (edges.uniforms.color) edges.uniforms.color.value = next.edge;
+    edgeColor.value = next.edge;
   }
   setTheme(theme);
 
   return {
-    surface,
-    edges,
-    draw(renderer, scene, eye, shading, pictures) {
+    materials: {
+      ...{ surface, edges, batchSurface, batchEdges },
+      ...{ result, resultEdges, cage: depthOnly, tool },
+    },
+    draw(renderer, scene, eye, shading, pictures, hasCage) {
+      stripes.value = STRIPE_WIDTH * renderer.getPixelRatio();
       if (pictures.shows('behind')) {
         eye.layers.set(BEHIND_LAYER);
         renderer.render(scene, eye);
@@ -154,15 +215,26 @@ export function createSceneShading(theme: ViewportTheme): SceneShading {
       eye.layers.set(GRID_LAYER);
       eye.layers.enable(PICTURE_LAYER);
       if (shading === 'solid') {
-        eye.layers.enable(SURFACE_LAYER);
+        for (const layer of [SURFACE_LAYER, RESULT_LAYER, RESHAPED_LAYER]) eye.layers.enable(layer);
         renderer.render(scene, eye);
         finish();
+        if (hasCage) {
+          renderer.clearDepth();
+          renderer.autoClear = false;
+          eye.layers.set(SURFACE_LAYER);
+          eye.layers.enable(CAGE_LAYER);
+          scene.overrideMaterial = depthOnly;
+          renderer.render(scene, eye);
+          scene.overrideMaterial = null;
+          renderer.autoClear = true;
+        }
         return;
       }
       renderer.render(scene, eye);
       renderer.autoClear = false;
       const pass = (material: ShaderMaterial) => {
         eye.layers.set(SURFACE_LAYER);
+        eye.layers.enable(RESHAPED_LAYER);
         scene.overrideMaterial = material;
         renderer.render(scene, eye);
         scene.overrideMaterial = null;
@@ -172,16 +244,16 @@ export function createSceneShading(theme: ViewportTheme): SceneShading {
       pass(depthOnly);
       pass(reversed);
       if (shading === 'xray') pass(glass);
-      if (edges.uniforms.opacity) {
-        edges.uniforms.opacity.value = shading === 'xray' ? XRAY_EDGE_OPACITY : 1;
-      }
+      edgeOpacity.value = shading === 'xray' ? XRAY_EDGE_OPACITY : 1;
       eye.layers.set(EDGE_LAYER);
       renderer.render(scene, eye);
       finish();
     },
     setTheme,
     dispose() {
-      [surface, depthOnly, reversed, glass, edges].forEach((material) => {
+      const surfaces = [surface, batchSurface, depthOnly, reversed, glass, result, tool];
+      const all = [...surfaces, edges, batchEdges, resultEdges];
+      all.forEach((material) => {
         material.dispose();
       });
     },

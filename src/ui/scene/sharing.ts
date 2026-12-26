@@ -13,11 +13,11 @@ export function sharingOf(
   objects: readonly ObjectInfo[],
 ): Sharing | null {
   const users = new Map<number, number>();
-  for (const { meshId } of objects) users.set(meshId, (users.get(meshId) ?? 0) + 1);
+  for (const { sourceId } of objects) users.set(sourceId, (users.get(sourceId) ?? 0) + 1);
   // Nobody can change the shape of a card, so it does not matter who else has it.
-  const sharing = selected.filter((it) => !it.image && (users.get(it.meshId) ?? 0) > 1);
+  const sharing = selected.filter((it) => !it.image && (users.get(it.sourceId) ?? 0) > 1);
   const [first] = sharing;
   if (!first) return null;
-  const others = selected.length === 1 ? (users.get(first.meshId) ?? 1) - 1 : 0;
+  const others = selected.length === 1 ? (users.get(first.sourceId) ?? 1) - 1 : 0;
   return { selected: sharing.length, others };
 }

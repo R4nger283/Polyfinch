@@ -69,6 +69,7 @@ async function openPage(answer: UnsavedAnswer = 'cancel'): Promise<Page> {
     texts: () => ({ untitled: 'Adsız', filters: [{ label: '', extensions: ['polyfinch'] }] }),
     picture: () => Promise.reject(new Error('no picture')),
     askUnsaved: () => Promise.resolve(answer),
+    working: (_kind, _name, work) => work({}),
     onState: (next) => (state = next),
     onSaved: () => undefined,
     onProblem: (error) => problems.push(error),
@@ -86,6 +87,13 @@ const move = ({ session }: Page, x: number) => {
   session.execute({ name: 'object.move', params: { objects, offset: [x, 0, 0] } });
 };
 const place = ({ session }: Page) => session.objects()[0]?.transform.position[0];
+/** What reading a file with 80 000 triangles gives. */
+async function largeParcel(): Promise<Uint8Array> {
+  const session = await createSession();
+  session.loadTestGrid?.(200);
+  const file = await session.jobs.convertFile(session.snapshot(), { format: 'gltf' }, 0);
+  return session.jobs.readFile(file, { format: 'gltf', name: 'grid' });
+}
 /** The recovery data is written in the background. */
 const written = () => new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -320,6 +328,36 @@ describe('after a crash', () => {
       expect(after.problems).toEqual([]);
     },
   );
+
+  it.each([
+    ['at once', false],
+    ['while the file is being written', true],
+  ])('brings back an import that is too large for the journal, %s', async (_, isWriting) => {
+    const parcel = await largeParcel();
+    const page = await openPage();
+    move(page, 1);
+    if (isWriting) {
+      const saveFile = page.platform.saveFile.bind(page.platform);
+      page.platform.saveFile = async (file, bytes) => {
+        page.session.addParcel(parcel);
+        await saveFile(file, bytes);
+      };
+      await page.project.save();
+    } else page.session.addParcel(parcel);
+    move(page, 2);
+    await written();
+    move(page, 4);
+    await written();
+    const longest = [...disk].map(([, value]) => (typeof value === 'string' ? value.length : 0));
+    expect(Math.max(...longest)).toBeLessThan(10_000);
+    page.crash();
+
+    const after = await openPage();
+    const [entry] = await recoverAll(after);
+    expect(entry?.hasAutosave).toBe(true);
+    expect(after.session.objects()).toEqual(page.session.objects());
+    expect([place(after), after.session.objects().length, after.problems]).toEqual([7, 2, []]);
+  });
 
   it('forgets the work when the user closes the window', async () => {
     const page = await openPage('discard');

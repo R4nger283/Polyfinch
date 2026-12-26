@@ -124,8 +124,10 @@ fn extents(
 ) -> Result<Vec<Extent>, CoreError> {
     let axis = axis as usize;
     let mut extents = Vec::new();
+    let is_solid = document.solids();
     for unit in document.units(ids) {
-        if let Some(bounds) = document.exact_bounds_of(unit.iter().copied())? {
+        // What sticks out of a hole is not there.
+        if let Some(bounds) = document.exact_bounds_of_model(&unit, &is_solid)? {
             let (min, max) = (bounds.min[axis], bounds.max[axis]);
             extents.push(Extent { unit, min, max });
         }

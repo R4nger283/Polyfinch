@@ -6,6 +6,7 @@ use serde::ser::{SerializeStruct, Serializer};
 use serde::{Deserialize, Serialize};
 
 use crate::mesh::{Look, MeshData, MeshError};
+use crate::text::Text;
 
 /// Points and the faces between them.
 #[derive(Deserialize)]
@@ -42,6 +43,11 @@ pub(crate) struct MeshArrays {
     #[serde(default)]
     #[cfg_attr(test, ts(optional, as = "Option<Vec<[u32; 2]>>"))]
     soft: Vec<[u32; 2]>,
+    /// What it was written from, so that the words can still be changed.
+    #[serde(default)]
+    #[cfg_attr(feature = "catalog", schemars(skip))]
+    #[cfg_attr(test, ts(optional))]
+    text: Option<Text>,
 }
 
 impl Serialize for MeshData {
@@ -69,6 +75,9 @@ impl Serialize for MeshData {
                 arrays.serialize_field(name, &edges)?;
             }
         }
+        if let Some(text) = self.text() {
+            arrays.serialize_field("text", &**text)?;
+        }
         arrays.end()
     }
 }
@@ -81,11 +90,14 @@ impl<'de> Deserialize<'de> for MeshData {
             let mark = smooth.get_mut(face as usize);
             *mark.ok_or_else(|| D::Error::custom(MeshError::SmoothMismatch))? = true;
         }
+        let text = arrays.text.map(Text::checked).transpose();
+        let text = text.map_err(D::Error::custom)?;
         // Nothing gets around the checks that every `MeshData` has passed.
         Self::new(arrays.points, arrays.faces.starts, arrays.faces.corners)
             .and_then(|mesh| mesh.with_loose_edges(arrays.edges))
             .and_then(|mesh| mesh.with_smooth(smooth))
             .and_then(|mesh| mesh.with_looks(arrays.sharp, arrays.soft))
+            .map(|mesh| mesh.with_text(text.map(Into::into)))
             .map_err(D::Error::custom)
     }
 }

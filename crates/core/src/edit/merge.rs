@@ -6,10 +6,11 @@ use serde::{Deserialize, Serialize};
 use super::draft::{Draft, rings};
 use super::overlap::{Rest, without_doubles};
 use super::space::exact;
-use super::topology::Sets;
+use super::topology::{Sets, Topology};
 use super::triangles::leader;
 use super::{ElementKind, Elements, Outcome, Work};
 use crate::error::CoreError;
+use crate::mesh::MeshData;
 
 /// Where points end up when they are merged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -59,6 +60,22 @@ pub(crate) fn merge(work: &Work, at: MergeAt) -> Result<Outcome, CoreError> {
         return Err(CoreError::TooFewPoints { needed: 2 });
     }
     collapse(work, &marked, &target, true)
+}
+
+/// Marked points that edges join become one, in the middle of them.
+pub(crate) fn merge_linked(mesh: &MeshData, marked: &[bool]) -> Result<MeshData, CoreError> {
+    let topology = Topology::of(mesh);
+    let mut sets = Sets::new(mesh.point_count());
+    for &[a, b] in topology.edges() {
+        if marked[a as usize] && marked[b as usize] {
+            sets.join(a, b);
+        }
+    }
+    let every = || 0..mesh.point_count() as u32;
+    let target: Vec<_> = every().map(|point| sets.find(point)).collect();
+    let points: Vec<_> = every().filter(|&point| marked[point as usize]).collect();
+    let work = Work::on_all(&topology, [1.0; 3], &Elements::none(ElementKind::Points));
+    Ok(collapse(&work, &points, &target, false)?.mesh)
 }
 
 /// Every point of `points` moves into the one that `target` names for it, which goes to the

@@ -3,15 +3,18 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use glam::DMat3;
 use serde::{Deserialize, Serialize};
 
+use super::combine::{self, Combining, Flaw, Other};
 use super::draft::Draft;
 use super::mirror::moves_mirror;
-use super::space::Space;
+use super::space::{Space, exact};
 use super::{Outcome, Work, check_range};
 use crate::document::{Document, ObjectId};
 use crate::error::CoreError;
 use crate::mesh::{EdgeLook, MeshData, MeshError};
+use crate::modifiers::{self, Moved};
 
 /// Where the origin of an object goes. It is the point around which the object is placed and
 /// turned.
@@ -27,6 +30,7 @@ pub enum OriginAt {
 }
 
 /// Makes one object out of several. `into` keeps its name and its place; the others disappear.
+/// Holes among them are cut out of the rest, unless they are among themselves.
 pub(crate) fn join(
     document: &mut Document,
     ids: &BTreeSet<ObjectId>,
@@ -38,17 +42,110 @@ pub(crate) fn join(
     if !ids.contains(&into) {
         return Err(CoreError::NothingSelected);
     }
-    let target = Space::of(document.object(into)?.transform);
-    let mut all = Parts::default();
-    all.add(document.mesh_of(into)?, |point| point)?;
-    let others: BTreeSet<_> = ids.iter().copied().filter(|&id| id != into).collect();
-    for &id in &others {
-        let space = Space::of(document.object(id)?.transform);
-        let to_target = |point| target.to_local(space.to_world(point));
-        all.add(document.mesh_of(id)?, to_target)?;
+    let is_solid = document.solids();
+    let mut parts: Vec<_> = ids.iter().copied().filter(|&id| is_solid(id)).collect();
+    drop(is_solid);
+    let has_solid = !parts.is_empty();
+    if !has_solid {
+        parts = ids.iter().copied().collect();
     }
-    let mesh = all.into_mesh()?;
+    parts.sort_by_key(|&id| id != into);
+    let transform = document.object(into)?.transform;
+    let target = Space::of(transform);
+    let mut all = Parts::default();
+    for &id in &parts {
+        let space = Space::of(document.object(id)?.transform);
+        match id == into {
+            true => all.add(document.mesh_of(id)?, |point| point)?,
+            false => {
+                let to_target = |point| target.to_local(space.to_world(point));
+                all.add(document.mesh_of(id)?, to_target)?;
+            }
+        }
+    }
+    let mut mesh = all.into_mesh()?;
+    if !has_solid {
+        return replace_by_one(document, ids, into, mesh);
+    }
+
+    // Those that are in a group with all of the others are cut out of them already.
+    let influences = document.influences();
+    let is_cut = |hole: &ObjectId| {
+        parts
+            .iter()
+            .all(|&id| influences.holes_in(id).contains(hole))
+    };
+    let holes = ids
+        .iter()
+        .filter(|&&id| document.object(id).is_ok_and(|it| it.hole));
+    let missing: Vec<_> = holes.copied().filter(|hole| !is_cut(hole)).collect();
+    if let Some(cut) = combined(document, (&mesh, into), &missing, Combining::Cut)? {
+        mesh = cut;
+    }
+    // What gives others their shape as well is still needed.
+    let is_done = |id: &ObjectId| *id == into || !document.is_needed_outside(*id, ids);
+    let ids: BTreeSet<_> = ids.iter().copied().filter(is_done).collect();
+    document.object_mut(into)?.hole = false;
+    replace_by_one(document, &ids, into, mesh)
+}
+
+/// `None` if nothing changes. `first` is a mesh and the object that it belongs to.
+fn combined(
+    document: &Document,
+    (mesh, first): (&MeshData, ObjectId),
+    others: &[ObjectId],
+    how: Combining,
+) -> Result<Option<MeshData>, CoreError> {
+    let bodies = others.iter().map(|&id| {
+        Ok(Other {
+            mesh: Arc::clone(document.mesh_of(id)?),
+            transform: document.object(id)?.transform,
+        })
+    });
+    let bodies = bodies.collect::<Result<Vec<_>, CoreError>>()?;
+    let transform = document.object(first)?.transform;
+    combine::combine(mesh, transform, &bodies, how).map_err(|flaw| match flaw {
+        Flaw::Open => CoreError::NotClosed(first),
+        Flaw::OtherOpen(number) => CoreError::NotClosed(others[number]),
+        Flaw::Apart => CoreError::NotTouching,
+        Flaw::NothingLeft => CoreError::NothingLeft,
+        Flaw::TooManyFaces => CoreError::TooManyFaces,
+        Flaw::Failed => CoreError::CannotCombine,
+    })
+}
+
+/// Makes one solid body out of several. `into` keeps its name and its place; the others
+/// disappear.
+pub(crate) fn combine(
+    document: &mut Document,
+    ids: &BTreeSet<ObjectId>,
+    into: ObjectId,
+    how: Combining,
+) -> Result<(), CoreError> {
+    if ids.len() < 2 {
+        return Err(CoreError::TooFewSelected { needed: 2 });
+    }
+    if !ids.contains(&into) {
+        return Err(CoreError::NothingSelected);
+    }
+    let others: Vec<_> = ids.iter().copied().filter(|&id| id != into).collect();
+    let first = (&**document.mesh_of(into)?, into);
+    let mesh = combined(document, first, &others, how)?;
+    replace_by_one(document, ids, into, mesh.ok_or(CoreError::NotTouching)?)?;
+    // Every part has another number now.
+    document.forget_elements(into);
+    Ok(())
+}
+
+/// `mesh`, in the space of `into`, takes the place of all these objects.
+fn replace_by_one(
+    document: &mut Document,
+    ids: &BTreeSet<ObjectId>,
+    into: ObjectId,
+    mesh: MeshData,
+) -> Result<(), CoreError> {
     check_range(&mesh)?;
+    let others: BTreeSet<_> = ids.iter().copied().filter(|&id| id != into).collect();
 
     // The whole hangs on what the outermost of them hung on. If something in between stayed on
     // its way there, it would hang on the whole and the whole on it.
@@ -67,9 +164,15 @@ pub(crate) fn join(
     document.object_mut(into)?.follows = leader;
     // Its own geometry from now on, so that linked copies of it stay as they are.
     let mesh = document.add_mesh(Arc::new(mesh));
-    document.object_mut(into)?.mesh = mesh;
+    let object = document.object_mut(into)?;
+    object.mesh = mesh;
+    // They are part of the geometry now.
+    let effects = std::mem::take(&mut object.modifiers);
     document.remove_objects(&others);
     document.select([into].into());
+    if effects.iter().any(|it| it.enabled) {
+        document.forget_elements(into);
+    }
     Ok(())
 }
 
@@ -207,6 +310,11 @@ pub(crate) fn set_origin(
             .map(|(object, _)| object)
             .collect();
         for object in sharing {
+            let moved = Moved {
+                turn: DMat3::IDENTITY,
+                shift: -exact(origin),
+            };
+            modifiers::follow(document, object, moved)?;
             let object = document.object_mut(object)?;
             object.transform.position = object.transform.apply(origin);
             object.transform = object.transform.checked()?;

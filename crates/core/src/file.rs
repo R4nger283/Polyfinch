@@ -3,8 +3,9 @@
 //! Only bytes go in and out, the disk belongs to the shell. A file may come from anywhere, so
 //! reading trusts nothing: whatever is wrong with it ends in a [`FileError`].
 
+pub(crate) mod parcel;
 pub(crate) mod parts;
-mod zip;
+pub(crate) mod zip;
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -19,18 +20,19 @@ use self::parts::{
     Block, StoredData, StoredEdit, StoredGroup, StoredObject, pack, pack_image, unpack,
 };
 use self::zip::{ZipReader, ZipWriter};
-use crate::document::{Document, ImageId, MeshId, ObjectId};
+use crate::document::{Document, ImageId, MeshId, Object, ObjectId};
 use crate::error::CoreError;
+use crate::evaluate::Patience;
 use crate::image::ImageFormat;
 use crate::mesh::{MeshData, MeshError};
 
 /// Goes up with every change that an older program would not understand, additions included,
 /// because unknown content is refused. The old form then stays readable: see [`read`].
-pub const FORMAT_VERSION: u64 = 1;
+pub const FORMAT_VERSION: u64 = 2;
 
 /// All parts together, unpacked: about 30 million triangles. It stops a small file that unpacks
 /// to endless data before the memory of the window, 4 GB at most, is full.
-const MAX_UNPACKED: usize = 512 * 1024 * 1024;
+pub(crate) const MAX_UNPACKED: usize = 512 * 1024 * 1024;
 
 /// For `document.json`, about 100 000 objects. Its numbers and names need several times more
 /// memory once they are read.
@@ -40,6 +42,7 @@ const FORMAT: &str = "polyfinch";
 const MANIFEST: &str = "manifest.json";
 const DOCUMENT: &str = "document.json";
 const THUMBNAIL: &str = "thumb.png";
+const IMAGES: &str = "images/";
 const PNG_START: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// Why a file cannot be written or read. The texts are for logs.
@@ -94,6 +97,41 @@ impl FileError {
     }
 }
 
+/// How the parts of a file are stored. Both are complete files with the same content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Packing {
+    /// Compressed, for the disk. Takes most of the time that saving takes.
+    Tight,
+    /// As they are: several times larger, but made and read in a moment.
+    Loose,
+}
+
+impl Packing {
+    /// Pictures are compressed already.
+    fn compresses(self, name: &str) -> bool {
+        self == Self::Tight && name != THUMBNAIL && !name.starts_with(IMAGES)
+    }
+}
+
+/// The same file with its parts packed the other way. Does not look into them, so this is all
+/// that has to be done away from the window.
+pub fn repack(file: &[u8], packing: Packing) -> Result<Vec<u8>, CoreError> {
+    let mut archive = Archive {
+        zip: ZipReader::new(file)?,
+        left: MAX_UNPACKED,
+    };
+    if !archive.zip.contains(MANIFEST) {
+        return Err(FileError::NotPolyfinch.into());
+    }
+    let mut copy = ZipWriter::default();
+    for name in archive.zip.names().collect::<Vec<_>>() {
+        let name = name?;
+        let part = archive.part(name, MAX_UNPACKED)?;
+        copy.add(name, &part, packing.compresses(name))?;
+    }
+    Ok(copy.finish()?)
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct StoredDocument {
@@ -112,9 +150,17 @@ impl Document {
     /// `thumbnail` is a PNG. Anything else is left out: a picture must never be the reason why
     /// somebody cannot save.
     pub fn to_file(&self, thumbnail: Option<&[u8]>) -> Result<Vec<u8>, CoreError> {
-        let bytes = write(self, thumbnail)?;
+        self.packed(thumbnail, Packing::Tight)
+    }
+
+    pub(crate) fn packed(
+        &self,
+        thumbnail: Option<&[u8]>,
+        packing: Packing,
+    ) -> Result<Vec<u8>, CoreError> {
+        let bytes = write(self, thumbnail, packing)?;
         // A file that nobody can open again is the worst that can happen here.
-        debug_assert_eq!(Self::from_file(&bytes).as_ref(), Ok(self));
+        debug_assert_eq!(read(&bytes), Ok(self.without_results()));
         Ok(bytes)
     }
 
@@ -122,7 +168,15 @@ impl Document {
     ///
     /// [`to_file`]: Document::to_file
     pub fn from_file(bytes: &[u8]) -> Result<Self, CoreError> {
-        Ok(read(bytes)?)
+        Self::from_file_with(bytes, Patience::default())
+    }
+
+    /// What effects make of it may have to wait.
+    pub(crate) fn from_file_with(bytes: &[u8], patience: Patience) -> Result<Self, CoreError> {
+        let mut document = read(bytes)?;
+        document.results.patience = patience;
+        document.refresh_results();
+        Ok(document)
     }
 }
 
@@ -136,17 +190,33 @@ pub fn thumbnail(file: &[u8]) -> Result<Option<Vec<u8>>, CoreError> {
     Ok(png.starts_with(PNG_START).then(|| png.into_owned()))
 }
 
-fn write(document: &Document, thumbnail: Option<&[u8]>) -> Result<Vec<u8>, FileError> {
+/// The lowest version that can hold the document, so that an older program still opens what it
+/// can understand. 2 brought effects, holes and texts.
+pub(crate) fn version_for(document: &Document) -> u64 {
+    let is_new = |object: &Object| object.hole || !object.modifiers.is_empty();
+    let has_new = document.objects().any(|(_, object)| is_new(object));
+    match has_new || document.meshes().any(|(_, mesh)| mesh.text().is_some()) {
+        true => 2,
+        false => 1,
+    }
+}
+
+fn write(
+    document: &Document,
+    thumbnail: Option<&[u8]>,
+    packing: Packing,
+) -> Result<Vec<u8>, FileError> {
     let mut archive = ZipWriter::default();
+    let mut add = |name: &str, bytes: &[u8]| archive.add(name, bytes, packing.compresses(name));
     let mut left = MAX_UNPACKED;
     // Later versions must keep the first two, or this program could not say that a file is too
     // new for it. The last one is only for people who look for a mistake.
     let manifest = json!({
         "format": FORMAT,
-        "formatVersion": FORMAT_VERSION,
+        "formatVersion": version_for(document),
         "appVersion": env!("CARGO_PKG_VERSION"),
     });
-    archive.add(MANIFEST, manifest.to_string().as_bytes(), true)?;
+    add(MANIFEST, manifest.to_string().as_bytes())?;
 
     let mut data = Vec::new();
     // Copies share their geometry in memory until one of them changes, and so they do here.
@@ -161,7 +231,7 @@ fn write(document: &Document, thumbnail: Option<&[u8]>) -> Result<Vec<u8>, FileE
                 let (kind, content, bytes) = pack(mesh);
                 let buffer = format!("buffers/{}.bin", id.0);
                 left = left.checked_sub(bytes.len()).ok_or(FileError::TooLarge)?;
-                archive.add(&buffer, &bytes, true)?;
+                add(&buffer, &bytes)?;
                 let stored = StoredData {
                     id: id.0,
                     kind: kind.to_owned(),
@@ -180,9 +250,9 @@ fn write(document: &Document, thumbnail: Option<&[u8]>) -> Result<Vec<u8>, FileE
             ImageFormat::Png => "png",
             ImageFormat::Jpeg => "jpg",
         };
-        let buffer = format!("images/{}.{ending}", id.0);
+        let buffer = format!("{IMAGES}{}.{ending}", id.0);
         left = left.checked_sub(bytes.len()).ok_or(FileError::TooLarge)?;
-        archive.add(&buffer, bytes, false)?;
+        add(&buffer, bytes)?;
         data.push(StoredData {
             id: id.0,
             kind: kind.to_owned(),
@@ -209,10 +279,10 @@ fn write(document: &Document, thumbnail: Option<&[u8]>) -> Result<Vec<u8>, FileE
     if document.len() > left.min(MAX_JSON) {
         return Err(FileError::TooLarge);
     }
-    archive.add(DOCUMENT, &document, true)?;
+    add(DOCUMENT, &document)?;
 
     if let Some(png) = thumbnail.filter(|png| png.starts_with(PNG_START)) {
-        archive.add(THUMBNAIL, png, false)?;
+        add(THUMBNAIL, png)?;
     }
     archive.finish()
 }
@@ -230,8 +300,9 @@ fn read(bytes: &[u8]) -> Result<Document, FileError> {
         return Err(FileError::NotPolyfinch);
     }
     match manifest.get("formatVersion").and_then(Value::as_u64) {
-        // When version 2 comes, this arm reads the old form and turns it into the new one.
-        Some(1) => read_document(&mut archive),
+        // Version 2 only adds to version 1. If a later one changes something, an arm of its own
+        // reads the old form and turns it into the new one.
+        Some(1 | 2) => read_document(&mut archive),
         Some(version) if version > FORMAT_VERSION => Err(FileError::TooNew {
             version,
             supported: FORMAT_VERSION,
@@ -421,6 +492,32 @@ mod tests {
     }
 
     #[test]
+    fn packing_changes_the_size_and_nothing_else() {
+        let document = scene();
+        let packed = |packing| document.packed(Some(PNG), packing).unwrap();
+        let (tight, loose) = (packed(Packing::Tight), packed(Packing::Loose));
+        assert!(tight.len() < loose.len());
+        assert_eq!(repack(&loose, Packing::Tight), Ok(tight.clone()));
+        assert_eq!(repack(&tight, Packing::Loose), Ok(loose.clone()));
+        assert_eq!(Document::from_file(&loose), Ok(document));
+        assert_eq!(thumbnail(&loose).unwrap().as_deref(), Some(PNG));
+
+        assert_eq!(
+            repack(b"nothing", Packing::Loose),
+            Err(FileError::NotPolyfinch.into())
+        );
+        let mut other = ZipWriter::default();
+        other.add("word/document.xml", b"<w/>", true).unwrap();
+        let other = other.finish().unwrap();
+        assert_eq!(
+            repack(&other, Packing::Loose),
+            Err(FileError::NotPolyfinch.into())
+        );
+        let half = &tight[..tight.len() / 2];
+        assert!(repack(half, Packing::Loose).is_err());
+    }
+
+    #[test]
     fn an_empty_scene_and_an_empty_mesh_are_files_too() {
         let mut document = Document::default();
         assert_eq!(
@@ -546,6 +643,10 @@ mod tests {
         let document = opened(&turned, &numbers()).unwrap();
         let rotation = document.object(ObjectId(2)).unwrap().transform.rotation;
         assert_eq!(rotation, [0.0, 0.0, 0.6, 0.8]);
+
+        // Tied to itself, as version 0.1.0 could do it.
+        let tied = opened(&with("/objects/0/follows", json!(2)), &numbers()).unwrap();
+        assert_eq!(tied.object(ObjectId(2)).unwrap().follows, None);
 
         // Geometry that nothing shows is dropped.
         let unused = json!({
@@ -695,6 +796,27 @@ mod tests {
         }
     }
 
+    /// So that one without them goes on opening in the program that was there first.
+    #[test]
+    fn a_file_says_version_2_only_if_it_has_effects() {
+        let version = |document: &Document| {
+            let file = document.to_file(None).unwrap();
+            let archive = ZipReader::new(&file).unwrap();
+            let manifest = archive.read(MANIFEST, MAX_JSON).unwrap();
+            let manifest: Value = serde_json::from_slice(&manifest).unwrap();
+            manifest["formatVersion"].as_u64()
+        };
+        let mut session = Session::new(scene());
+        assert_eq!(version(session.document()), Some(1));
+        let id = session.document().object_ids().next().unwrap();
+        let json = format!(
+            r#"{{"name":"modifier.add","params":{{"objects":[{}],"modifier":{{"kind":"mirror"}}}}}}"#,
+            id.0
+        );
+        run(&mut session, serde_json::from_str(&json).unwrap());
+        assert_eq!(version(session.document()), Some(2));
+    }
+
     #[test]
     fn only_polyfinch_files_of_a_known_version_open() {
         let refused = |manifest: &str| {
@@ -706,12 +828,12 @@ mod tests {
             ];
             read(&archive(&parts)).unwrap_err()
         };
-        let newer = refused(r#"{"format":"polyfinch","formatVersion":2,"new":[]}"#);
+        let newer = refused(r#"{"format":"polyfinch","formatVersion":3,"new":[]}"#);
         assert_eq!(
             newer,
             FileError::TooNew {
-                version: 2,
-                supported: 1
+                version: 3,
+                supported: 2
             }
         );
         for version in ["0", "-1", "1.5", "\"1\"", "null", "1e99"] {

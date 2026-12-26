@@ -17,6 +17,7 @@ use crate::texts::Texts;
 
 const OBJECT: &str = "#/$defs/ObjectId";
 const GROUP: &str = "#/$defs/GroupId";
+const DEFS: &str = "#/$defs/";
 /// Where a `$ref` points to after [`simplify`].
 const TYPES: &str = "#/types/";
 
@@ -79,7 +80,7 @@ pub struct Entry {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub before: Vec<Value>,
     pub example: Value,
-    /// Parameters in which a name can stand for an id.
+    /// Where in the parameters a name can stand for an id, as JSON pointers.
     #[serde(skip)]
     ids: Vec<(String, Meaning)>,
 }
@@ -103,7 +104,7 @@ impl Catalog {
         let mut fields = BTreeMap::new();
         for described in schema["oneOf"].as_array().into_iter().flatten() {
             let name = described["properties"]["name"]["const"].as_str();
-            let ids = id_fields(&described["properties"]["params"]);
+            let ids = id_fields(&described["properties"]["params"], &schema["$defs"]);
             fields.insert(name.unwrap_or_default().to_owned(), ids);
         }
         let printed = |command: &Command| {
@@ -278,18 +279,16 @@ impl Entry {
         mut params: Value,
         names: impl FnOnce() -> Names,
     ) -> Result<Command, Problem> {
-        if let Some(params) = params.as_object_mut() {
-            let has_name = |(field, _): &(String, Meaning)| match params.get(field) {
-                Some(Value::Array(list)) => list.iter().any(Value::is_string),
-                Some(value) => value.is_string(),
-                None => false,
-            };
-            if self.ids.iter().any(has_name) {
-                let names = names();
-                for (field, meaning) in &self.ids {
-                    if let Some(value) = params.get_mut(field) {
-                        look_up(value, *meaning, &names)?;
-                    }
+        let has_name = |(place, _): &(String, Meaning)| match params.pointer(place) {
+            Some(Value::Array(list)) => list.iter().any(Value::is_string),
+            Some(value) => value.is_string(),
+            None => false,
+        };
+        if self.ids.iter().any(has_name) {
+            let names = names();
+            for (place, meaning) in &self.ids {
+                if let Some(value) = params.pointer_mut(place) {
+                    look_up(value, *meaning, &names)?;
                 }
             }
         }
@@ -300,18 +299,34 @@ impl Entry {
 }
 
 /// Ids are found by their type and not by the name of the parameter. All of them are direct
-/// parameters; a test sees to that.
-fn id_fields(params: &Value) -> Vec<(String, Meaning)> {
-    let fields = params["properties"].as_object().into_iter().flatten();
+/// parameters, or fields of one that is an object of a type of its own; a test sees to that.
+fn id_fields(params: &Value, types: &Value) -> Vec<(String, Meaning)> {
+    let direct = ids_among(params);
+    let inner = fields_of(params).flat_map(|(field, schema)| {
+        let name = schema["$ref"].as_str();
+        let of_type = &types[name
+            .and_then(|it| it.strip_prefix(DEFS))
+            .unwrap_or_default()];
+        let variants = of_type["oneOf"].as_array().into_iter().flatten();
+        let ids = variants.chain([of_type]).flat_map(ids_among);
+        ids.map(move |(place, meaning)| (format!("/{field}{place}"), meaning))
+    });
+    direct.chain(inner).collect()
+}
+
+fn fields_of(schema: &Value) -> impl Iterator<Item = (&String, &Value)> {
+    schema["properties"].as_object().into_iter().flatten()
+}
+
+fn ids_among(schema: &Value) -> impl Iterator<Item = (String, Meaning)> {
     let meaning = |schema: &Value| match schema["$ref"].as_str() {
         Some(OBJECT) => Some(Meaning::Object),
         Some(GROUP) => Some(Meaning::Group),
         _ if schema["items"]["$ref"] == OBJECT => Some(Meaning::Objects),
         _ => None,
     };
-    fields
-        .filter_map(|(field, schema)| Some((field.clone(), meaning(schema)?)))
-        .collect()
+    fields_of(schema)
+        .filter_map(move |(field, schema)| Some((format!("/{field}"), meaning(schema)?)))
 }
 
 fn look_up(value: &mut Value, meaning: Meaning, names: &Names) -> Result<(), Problem> {
@@ -343,8 +358,8 @@ fn with_names(
 ) -> Result<Value, Problem> {
     let mut value = serde_json::to_value(command)?;
     let name_of = |id: &Value| id.as_u64().and_then(|id| names.name_of(id));
-    for (field, meaning) in ids {
-        let Some(value) = value["params"].get_mut(field) else {
+    for (place, meaning) in ids {
+        let Some(value) = value["params"].pointer_mut(place) else {
             continue;
         };
         if let (Meaning::Objects, Value::Array(list)) = (meaning, &mut *value) {
@@ -486,10 +501,17 @@ mod tests {
         let found = schema.to_string().matches("Id\"").count();
         let entries = schema["oneOf"].as_array().unwrap().iter();
         let looked_up: usize = entries
-            .map(|entry| id_fields(&entry["properties"]["params"]).len())
+            .map(|entry| id_fields(&entry["properties"]["params"], &json!({})).len())
             .sum();
-        // The two others are the definitions themselves.
-        assert_eq!(found, looked_up + 2);
+        // The others are the definitions themselves, and one in the type of the effects.
+        assert_eq!(found, looked_up + 3);
+        let catalog = Catalog::new(&texts()).unwrap();
+        for name in ["modifier.add", "modifier.set"] {
+            let ids = &catalog.entry(name).unwrap().ids;
+            assert!(ids.iter().any(|(place, _)| place == "/modifier/with"));
+        }
+        let example = &catalog.entry("modifier.add").unwrap().example;
+        assert_eq!(example["params"]["modifier"]["with"], "Back");
     }
 
     fn asked(catalog: &Catalog, wanted: &[&str]) -> Value {

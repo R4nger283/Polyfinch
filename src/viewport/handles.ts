@@ -41,9 +41,11 @@ export function transformTarget(objects: readonly ObjectInfo[]): TransformTarget
   const chosen = objects.filter(({ selected, visible }) => selected && visible);
   const [first] = chosen;
   if (!first) return null;
-  const min: Vec3 = [...first.boundsMin];
-  const max: Vec3 = [...first.boundsMax];
-  for (const { boundsMin, boundsMax } of chosen) {
+  // The handles belong around what is there to be seen, not around the holes in it.
+  const shown = chosen.some(({ seen }) => seen) ? chosen.filter(({ seen }) => seen) : chosen;
+  const min: Vec3 = [Infinity, Infinity, Infinity];
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (const { boundsMin, boundsMax } of shown) {
     for (const axis of AXES) {
       min[axis] = Math.min(min[axis], boundsMin[axis]);
       max[axis] = Math.max(max[axis], boundsMax[axis]);

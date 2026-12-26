@@ -2,6 +2,7 @@ import { Download } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { platform } from '../../platform';
+import { holdsUpWindow } from '../jobs/withJob';
 import { useUi } from '../state/store';
 import type { ToolContext } from '../tools/registry';
 import { takeDroppedFiles } from './importing';
@@ -15,9 +16,9 @@ export function DropZone({ context }: { context: ToolContext | null }) {
     return platform.onFileDrop({
       onHover: setIsOver,
       onDrop(files) {
-        const { dialog, unsavedQuestion, dragging } = useUi.getState();
+        const { dialog, unsavedQuestion, dragging, jobs } = useUi.getState();
         // A question in front of the program comes first.
-        if (dialog || unsavedQuestion || dragging) return;
+        if (dialog || unsavedQuestion || dragging || jobs.some(holdsUpWindow)) return;
         void takeDroppedFiles(context, files);
       },
     });

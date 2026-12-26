@@ -8,11 +8,18 @@ use serde::{Deserialize, Serialize};
 use crate::clip::Clip;
 use crate::command::Command;
 use crate::document::{Document, ImageId, MAX_ID, MeshId, ObjectId};
-use crate::edit::{AreaSearch, ElementKind, Elements};
+use crate::edit::{AreaSearch, ElementKind, Elements, Links};
+use crate::errands::{Delivery, Errands};
 use crate::error::CoreError;
-use crate::file::FileError;
+use crate::evaluate::{Outcome, Patience};
+use crate::file::{FileError, Packing};
 use crate::journal::{self, Entry, Journal, JournalError, Patch};
 use crate::screen::{ScreenArea, ScreenView};
+use crate::sharing::Meshes;
+
+/// In bytes of geometry. A longer journal line would take more time as text than a frame has;
+/// what is larger is left to a copy of the document, see [`Session::needs_copy`].
+const LONGEST_LINE: usize = 1024 * 1024;
 
 /// How much history is kept; the oldest steps go first. At least one step always stays.
 #[derive(Debug, Clone, Copy)]
@@ -20,6 +27,9 @@ pub struct HistoryLimits {
     pub steps: usize,
     /// Geometry that only the history still needs.
     pub bytes: usize,
+    /// What effects made in earlier steps. Beyond this it is forgotten, which loses no step: it
+    /// is calculated again when somebody goes back there.
+    pub results: usize,
 }
 
 impl Default for HistoryLimits {
@@ -27,6 +37,7 @@ impl Default for HistoryLimits {
         Self {
             steps: 500,
             bytes: 256 * 1024 * 1024,
+            results: 128 * 1024 * 1024,
         }
     }
 }
@@ -47,6 +58,8 @@ pub enum ChangeKind {
     Adjust,
     /// Everything was replaced and the history is empty.
     Reset,
+    /// Nobody did anything: effects have been calculated that took a while.
+    Results,
 }
 
 /// What happened, for everyone who shows or watches the document.
@@ -150,6 +163,11 @@ pub struct Session {
     ///
     /// [`elements_in_area`]: Session::elements_in_area
     area_search: Option<Arc<AreaSearch>>,
+    /// Who is next to whom in what is being edited: as it was before the first preview, and as
+    /// it is shown. Every tool and every look at it needs that ([`Topology::of`]).
+    links: [Option<Arc<Links>>; 2],
+    patience: Patience,
+    errands: Errands,
 }
 
 impl Default for Session {
@@ -165,12 +183,19 @@ impl Session {
 
     pub fn with_limits(document: Document, limits: HistoryLimits) -> Self {
         let journal = Journal::for_new(&document);
-        Self::begin(document, limits, journal)
+        Self::begin(document, limits, journal, Patience::default())
     }
 
-    fn begin(document: Document, limits: HistoryLimits, journal: Journal) -> Self {
+    fn begin(
+        mut document: Document,
+        limits: HistoryLimits,
+        journal: Journal,
+        patience: Patience,
+    ) -> Self {
+        document.share_meshes(&Meshes::default());
+        document.results.patience = patience;
         Self {
-            saved: Some(document.clone()),
+            saved: Some(document.without_results()),
             document,
             undo: vec![],
             forgotten: 0,
@@ -181,6 +206,102 @@ impl Session {
             journal,
             saving: None,
             area_search: None,
+            links: [None, None],
+            patience,
+            errands: Errands::default(),
+        }
+    }
+
+    /// From now on nobody waits longer than about this many microseconds for what effects make.
+    /// The rest shows what it showed before, until [`next_errand`] and [`finish_errand`] have
+    /// brought its result. The steps, the files and the journal are the same either way.
+    ///
+    /// [`next_errand`]: Session::next_errand
+    /// [`finish_errand`]: Session::finish_errand
+    pub fn let_effects_wait(&mut self, microseconds: u64) {
+        self.patience = Patience(Some(microseconds));
+        self.document.results.patience = self.patience;
+    }
+
+    /// The next question for a [`Calculator`], which may live elsewhere. `None` when nothing
+    /// waits for a result, or while another question is not answered yet. The answer goes to
+    /// [`finish_errand`]; if there is none, [`abandon_errand`] or [`fail_errand`] says so.
+    ///
+    /// [`Calculator`]: crate::Calculator
+    /// [`finish_errand`]: Session::finish_errand
+    /// [`abandon_errand`]: Session::abandon_errand
+    /// [`fail_errand`]: Session::fail_errand
+    pub fn next_errand(&mut self) -> Result<Option<Vec<u8>>, CoreError> {
+        self.errands.next(&self.document.results)
+    }
+
+    /// Whether the document has changed so much that the answer is of no use for it. Until the
+    /// next one it is still better to look at than what is shown.
+    pub fn is_errand_overtaken(&self) -> bool {
+        self.errands.is_overtaken(&self.document.results)
+    }
+
+    /// `None` when it changes nothing about what is shown.
+    pub fn finish_errand(&mut self, answer: &[u8]) -> Result<Option<Change>, CoreError> {
+        let delivery = self.errands.finish(answer)?;
+        Ok(delivery.and_then(|delivery| self.deliver(delivery)))
+    }
+
+    /// Nobody works on the errand any more, and whoever takes the next one knows nothing of the
+    /// earlier ones.
+    pub fn abandon_errand(&mut self) {
+        self.errands.abandon();
+    }
+
+    /// The errand broke off and would again. The object shows its source, and its effects say
+    /// why.
+    pub fn fail_errand(&mut self) -> Option<Change> {
+        let delivery = self.errands.fail()?;
+        self.deliver(delivery)
+    }
+
+    fn deliver(&mut self, delivery: Delivery) -> Option<Change> {
+        let Delivery {
+            object,
+            outcome,
+            shown,
+        } = delivery;
+        let before = self.document.clone();
+        let is_news = self.document.fulfil(&outcome)
+            || (self.document.results).show_meanwhile(object, &outcome, &shown);
+        self.fulfil(&[outcome]);
+        is_news.then(|| self.change(ChangeKind::Results, None, &before))
+    }
+
+    /// Every state of the document that waits for one of these gets it.
+    fn fulfil(&mut self, outcomes: &[Arc<Outcome>]) {
+        if outcomes.is_empty() {
+            return;
+        }
+        let steps = self.undo.iter_mut().chain(&mut self.redo);
+        let steps = steps.chain(&mut self.idle).map(|step| &mut step.document);
+        let base = self.preview.as_mut().map(|preview| &mut preview.base);
+        for document in steps.chain(base) {
+            for outcome in outcomes {
+                document.results.fulfil(outcome);
+            }
+        }
+        self.forget_old_results();
+    }
+
+    /// The nearest steps keep theirs.
+    fn forget_old_results(&mut self) {
+        let mut left = self.limits.results;
+        for steps in [&mut self.undo, &mut self.redo] {
+            let mut nearer = &self.document.results;
+            for step in steps.iter_mut().rev() {
+                let results = &mut step.document.results;
+                match left.checked_sub(results.bytes_beyond(nearer)) {
+                    Some(rest) => left = rest,
+                    None => results.forget(),
+                }
+                nearer = results;
+            }
         }
     }
 
@@ -209,33 +330,39 @@ impl Session {
     ///
     /// [`open`]: Session::open
     pub fn reset(&mut self, document: Document) -> Change {
-        self.replace_with(Self::with_limits(document, self.limits))
+        let journal = Journal::for_new(&document);
+        self.replace_with(Self::begin(document, self.limits, journal, self.patience))
     }
 
     fn replace_with(&mut self, other: Self) -> Change {
-        let before = mem::replace(self, other).document;
-        self.change(ChangeKind::Reset, None, &before)
+        let old = mem::replace(self, other);
+        // Its answer may still come, and must not be taken for another one.
+        self.errands = old.errands;
+        self.change(ChangeKind::Reset, None, &old.document)
     }
 
     /// Replaces the document by the one in a file and forgets the history. On an error nothing
     /// has changed.
     pub fn open(&mut self, file: &[u8]) -> Result<Change, CoreError> {
         let journal = Journal::for_file(file);
-        let opened = Self::begin(Document::from_file(file)?, self.limits, journal);
+        let document = Document::from_file_with(file, self.patience)?;
+        let opened = Self::begin(document, self.limits, journal, self.patience);
         Ok(self.replace_with(opened))
     }
 
     /// The bytes for the user's file; `thumbnail` is a PNG. Something that is just being dragged
-    /// is not part of it yet.
+    /// is not part of it yet. Its parts are [`Packing::Loose`], to be quick; [`repack`] makes the
+    /// file small. Whoever cannot do that may write it as it is.
     ///
     /// The shell first adds [`take_journal`] to the journal, then writes the file, and calls
     /// [`mark_saved`] when that has worked. In this order a crash at any point loses nothing.
     ///
+    /// [`repack`]: crate::repack
     /// [`take_journal`]: Session::take_journal
     /// [`mark_saved`]: Session::mark_saved
     pub fn save(&mut self, thumbnail: Option<&[u8]>) -> Result<Vec<u8>, CoreError> {
         let file = self.save_copy(thumbnail)?;
-        self.saving = Some(self.settled().clone());
+        self.saving = Some(self.settled().without_results());
         Ok(file)
     }
 
@@ -244,9 +371,17 @@ impl Session {
     ///
     /// [`save`]: Session::save
     pub fn save_copy(&mut self, thumbnail: Option<&[u8]>) -> Result<Vec<u8>, CoreError> {
-        let file = self.settled().to_file(thumbnail)?;
+        let file = self.settled().packed(thumbnail, Packing::Loose)?;
         self.note_saved(journal::fingerprint(&file));
         Ok(file)
+    }
+
+    /// The document for somebody who only reads it, such as an export that runs elsewhere. Unlike
+    /// [`save_copy`] it leaves no trace.
+    ///
+    /// [`save_copy`]: Session::save_copy
+    pub fn snapshot(&self) -> Result<Vec<u8>, CoreError> {
+        self.settled().packed(None, Packing::Loose)
     }
 
     fn note_saved(&mut self, file: String) {
@@ -284,22 +419,35 @@ impl Session {
         self.journal.take()
     }
 
+    /// Whether something happened that is too large for the journal, such as an import with a
+    /// million triangles: as text it would hold up the window. Until the shell keeps a
+    /// [`save_copy`], a crash loses this and everything after it.
+    ///
+    /// [`save_copy`]: Session::save_copy
+    pub fn needs_copy(&self) -> bool {
+        self.journal.needs_copy()
+    }
+
     /// Brings back what the user had when the program stopped: `file` as it is on the disk, or
     /// `None` when the document was never saved, and everything the journal says happened after.
     /// The steps since then can be undone. On an error nothing has changed.
     pub fn recover(&mut self, file: Option<&[u8]>, journal: &str) -> Result<Recovery, CoreError> {
         let replay = journal::read(journal, file)?;
-        let mut session = match (file, replay.document) {
+        let (document, journal) = match (file, replay.document) {
             (Some(file), _) => {
-                let document = Document::from_file(file)?;
-                Self::begin(document, self.limits, Journal::for_file(file))
+                let document = Document::from_file_with(file, self.patience)?;
+                (document, Journal::for_file(file))
             }
             (None, Some(start)) => {
-                let document = start.applied_to(&Document::default())?;
-                Self::with_limits(document, self.limits)
+                let mut empty = Document::default();
+                empty.results.patience = self.patience;
+                let document = start.applied_to(&empty)?;
+                let journal = Journal::for_new(&document);
+                (document, journal)
             }
             (None, None) => return Err(JournalError::WrongDocument.into()),
         };
+        let mut session = Self::begin(document, self.limits, journal, self.patience);
         let (mut restored, mut unused) = (0, replay.entries.len());
         for entry in replay.entries {
             let changes_something = !matches!(entry, Entry::Saved { .. });
@@ -337,17 +485,18 @@ impl Session {
                 self.note_saved(file);
                 Ok(())
             }
-            Entry::Open { .. } | Entry::New { .. } => Err(nothing_there),
+            Entry::Open { .. } | Entry::New { .. } | Entry::Skipped => Err(nothing_there),
         }
     }
 
     /// Carries a command out as one step. On an error nothing has changed.
     pub fn execute(&mut self, command: Command) -> Result<Change, CoreError> {
         self.refuse_while_dragging()?;
-        let after = applied(&self.document, &command)?;
-        let before = mem::replace(&mut self.document, after);
+        let (after, finished) = applied(&self.document, &command)?;
+        let before = self.show(after);
         let change = self.change(ChangeKind::Execute, Some(&command), &before);
         self.remember(before, command);
+        self.fulfil(&finished);
         Ok(change)
     }
 
@@ -357,8 +506,8 @@ impl Session {
     /// [`commit`]: Session::commit
     /// [`cancel`]: Session::cancel
     pub fn preview(&mut self, command: Command) -> Result<Change, CoreError> {
-        let after = applied(self.settled(), &command)?;
-        let shown = mem::replace(&mut self.document, after);
+        let (after, finished) = applied(self.settled(), &command)?;
+        let shown = self.show(after);
         let change = self.change(ChangeKind::Preview, Some(&command), &shown);
         // The first preview starts from what is on the screen.
         let preview = self.preview.get_or_insert(Preview {
@@ -366,6 +515,8 @@ impl Session {
             command: None,
         });
         preview.command = Some(command);
+        // The next preview starts from the same document.
+        self.fulfil(&finished);
         Ok(change)
     }
 
@@ -388,58 +539,82 @@ impl Session {
             Some(preview) => preview.base,
             None => self.document.clone(),
         };
-        let shown = mem::replace(&mut self.document, base);
+        let shown = self.show(base);
         self.change(ChangeKind::Cancel, None, &shown)
+    }
+
+    /// Puts another document in the place of the current one, which it gives back.
+    fn show(&mut self, document: Document) -> Document {
+        let shown = mem::replace(&mut self.document, document);
+        self.document.results.go_on_showing(&shown.results);
+        // What held them up may have come while it was not shown.
+        self.document.go_on();
+        shown
     }
 
     /// `None` when there is nothing to undo.
     pub fn undo(&mut self) -> Result<Option<Change>, CoreError> {
-        self.refuse_while_dragging()?;
-        let Some(step) = self.undo.pop() else {
-            return Ok(None);
-        };
-        self.idle = None;
-        let after = mem::replace(&mut self.document, step.document);
-        let change = self.change(ChangeKind::Undo, Some(&step.command), &after);
-        self.record_walk(Entry::Undo, step.in_journal, &after);
-        self.redo.push(Step {
-            document: after,
-            ..step
-        });
-        Ok(Some(change))
+        self.walk(-1)
     }
 
     /// `None` when there is nothing to redo.
     pub fn redo(&mut self) -> Result<Option<Change>, CoreError> {
-        self.refuse_while_dragging()?;
-        let Some(step) = self.redo.pop() else {
-            return Ok(None);
-        };
-        self.idle = None;
-        let before = mem::replace(&mut self.document, step.document);
-        let change = self.change(ChangeKind::Redo, Some(&step.command), &before);
-        self.record_walk(Entry::Redo, step.in_journal, &before);
-        self.push_undo(before, step.command, step.in_journal);
-        Ok(Some(change))
+        self.walk(1)
     }
 
     /// Undoes several steps at once, or redoes them if `steps` is positive. Stops at the last one
     /// there is; `None` when there was none at all.
     pub fn walk(&mut self, steps: i32) -> Result<Option<Change>, CoreError> {
+        self.refuse_while_dragging()?;
         let before = self.document.clone();
         let mut last = None;
         for _ in 0..steps.unsigned_abs() {
-            let change = match steps {
-                ..0 => self.undo()?,
-                _ => self.redo()?,
+            let command = match steps {
+                ..0 => self.step_back(),
+                _ => self.step_forward(),
             };
-            if change.is_none() {
+            if command.is_none() {
                 break;
             }
-            last = change;
+            last = command;
         }
+        let Some(command) = last else {
+            return Ok(None);
+        };
+        // Only for the place where this ends, not for those on the way.
+        self.document.refresh_results();
+        self.document.results.go_on_showing(&before.results);
+        self.forget_old_results();
+        let kind = match steps {
+            ..0 => ChangeKind::Undo,
+            _ => ChangeKind::Redo,
+        };
         // For listeners it is one change.
-        Ok(last.map(|change| self.change(change.kind, change.command.as_ref(), &before)))
+        Ok(Some(self.change(kind, Some(&command), &before)))
+    }
+
+    /// Gives back what was undone.
+    fn step_back(&mut self) -> Option<Command> {
+        let step = self.undo.pop()?;
+        self.idle = None;
+        let after = mem::replace(&mut self.document, step.document);
+        self.record_walk(Entry::Undo, step.in_journal, &after);
+        self.redo.push(Step {
+            document: after,
+            command: step.command.clone(),
+            ..step
+        });
+        Some(step.command)
+    }
+
+    /// Gives back what was redone.
+    fn step_forward(&mut self) -> Option<Command> {
+        let step = self.redo.pop()?;
+        self.idle = None;
+        let before = mem::replace(&mut self.document, step.document);
+        self.record_walk(Entry::Redo, step.in_journal, &before);
+        self.push_undo(before, step.command.clone(), step.in_journal);
+        Some(step.command)
     }
 
     /// What can be put into this document or another one with [`Command::PasteObjects`].
@@ -466,7 +641,15 @@ impl Session {
         let last = last
             .filter(|step| !editing || step.command.needs_editing())
             .ok_or(CoreError::NothingToRepeat)?;
-        let command = last.command.again(&last.document, &self.document)?;
+        // The places in it are written down, so they must not depend on what is still waiting.
+        let finished = |document: &Document| {
+            let mut document = document.clone();
+            document.refresh_results();
+            document.finish_results();
+            document
+        };
+        let (before, now) = (finished(&last.document), finished(&self.document));
+        let command = last.command.again(&before, &now)?;
         self.execute(command)
     }
 
@@ -478,19 +661,22 @@ impl Session {
         let last = last
             .filter(|step| step.command.name() == command.name() && is_adjustable(&command))
             .ok_or(CoreError::NotAdjustable(command.name()))?;
-        let after = match applied(&last.document, &command) {
+        let (after, finished) = match applied(&last.document, &command) {
             // Its numbers can be turned down until nothing is left of it, and up again.
-            Err(CoreError::NothingChanges) => last.document.clone(),
+            Err(CoreError::NothingChanges) => {
+                let mut same = last.document.clone();
+                same.refresh_results();
+                (same, vec![])
+            }
             result => result?,
         };
-        let shown = mem::replace(&mut self.document, after);
+        let shown = self.show(after);
         let change = self.change(ChangeKind::Adjust, Some(&command), &shown);
         let Some(step) = self.idle.take().or_else(|| self.undo.pop()) else {
             return Ok(change);
         };
         let in_journal = self.record_adjustment(&step, &shown, &command);
-        let is_idle =
-            command.stays_adjustable() && self.document.difference(&step.document).is_empty();
+        let is_idle = command.stays_adjustable() && self.document.is_as(&step.document);
         if !(was_idle && is_idle || command.is_selection()) {
             self.redo.clear();
         }
@@ -503,6 +689,7 @@ impl Session {
         } else {
             self.push_undo(step.document, command, in_journal);
         }
+        self.fulfil(&finished);
         Ok(change)
     }
 
@@ -545,7 +732,7 @@ impl Session {
     /// Adds the step from `before` to the current document, if there is any difference.
     fn remember(&mut self, before: Document, command: Command) {
         let in_journal = self.record_command(&before, &command);
-        if self.document.difference(&before).is_empty() {
+        if self.document.is_as(&before) {
             if command.stays_adjustable() {
                 self.idle = Some(Step {
                     document: before,
@@ -582,6 +769,10 @@ impl Session {
 
     /// Answers whether a replay makes the same step.
     fn record_command(&mut self, before: &Document, command: &Command) -> bool {
+        if command.geometry_bytes() > LONGEST_LINE {
+            self.skip_line();
+            return false;
+        }
         let can_hold = journal::can_hold(command);
         if can_hold {
             let command = command.clone();
@@ -601,11 +792,8 @@ impl Session {
         }
         // A replay does not have that step, so it gets the document from before it and then
         // carries the command out as a new one. Without effect that makes no step, or even fails.
-        let back = Patch::between(shown, &step.document);
-        self.journal.record(&Entry::Patch(back));
-        self.leave_history_behind();
-        !self.document.difference(&step.document).is_empty()
-            && self.record_command(&step.document, command)
+        self.record_way(shown, &step.document);
+        !self.document.is_as(&step.document) && self.record_command(&step.document, command)
     }
 
     fn record_walk(&mut self, entry: Entry, in_journal: bool, before: &Document) {
@@ -618,8 +806,22 @@ impl Session {
 
     /// For what a replay cannot repeat: writes down how the document looks now.
     fn record_result(&mut self, before: &Document) {
-        let patch = Patch::between(before, &self.document);
+        let after = self.document.clone();
+        self.record_way(before, &after);
+    }
+
+    fn record_way(&mut self, from: &Document, to: &Document) {
+        if Patch::geometry_bytes(from, to) > LONGEST_LINE {
+            self.skip_line();
+            return;
+        }
+        let patch = Patch::between(from, to);
         self.journal.record(&Entry::Patch(patch));
+        self.leave_history_behind();
+    }
+
+    fn skip_line(&mut self) {
+        self.journal.record(&Entry::Skipped);
         self.leave_history_behind();
     }
 
@@ -648,18 +850,26 @@ impl Session {
         }
         self.undo.drain(..surplus);
         self.forgotten += surplus;
+        self.forget_old_results();
     }
 
     /// To be called after everything that changes the document.
     fn change(&mut self, kind: ChangeKind, command: Option<&Command>, before: &Document) -> Change {
         self.area_search
             .take_if(|search| !search.is_current(&self.document));
+        let shown = self.document.edited_links();
+        if kind != ChangeKind::Preview {
+            self.links[0].clone_from(&shown);
+        }
+        self.links[1] = shown;
         let difference = self.document.difference(before);
+        let mut changed_meshes = [difference.meshes, difference.results].concat();
+        changed_meshes.sort_unstable();
         Change {
             kind,
             command: command.cloned(),
             changed_objects: difference.objects,
-            changed_meshes: difference.meshes,
+            changed_meshes,
             changed_images: difference.images,
         }
     }
@@ -669,15 +879,25 @@ fn is_adjustable(command: &Command) -> bool {
     !command.is_selection() || command.is_search()
 }
 
-fn applied(document: &Document, command: &Command) -> Result<Document, CoreError> {
+/// With the results that it could not wait for.
+fn applied(
+    document: &Document,
+    command: &Command,
+) -> Result<(Document, Vec<Arc<Outcome>>), CoreError> {
     let mut copy = document.clone();
+    let mut finished = vec![];
+    if command.reads_results() {
+        // Those of an old step may be forgotten.
+        copy.refresh_results();
+        finished = copy.finish_results();
+    }
     command.apply(&mut copy)?;
     // Only a manipulated file can begin with ids as high as that. What is added then could be
     // saved, but the file could not be opened any more.
     if copy.last_id() > MAX_ID {
         return Err(FileError::WrongId { id: copy.last_id() }.into());
     }
-    Ok(copy)
+    Ok((copy, finished))
 }
 
 #[cfg(test)]
@@ -685,8 +905,10 @@ mod tests {
     use std::sync::Weak;
 
     use super::*;
+    use crate::command::ImportedObject;
     use crate::edit::SelectHow;
     use crate::frames::Around;
+    use crate::mesh::MeshData;
     use crate::screen::tests::{brush, flat_view};
     use crate::shapes::Shape;
 
@@ -1207,6 +1429,86 @@ mod tests {
         assert_eq!(x_of(&other, id), 1.0);
     }
 
+    /// Of more geometry than a journal line may hold.
+    fn large_import() -> Command {
+        let mut document = Document::default();
+        document.replace_with_test_grid(200).unwrap();
+        let (_, mesh) = document.meshes().next().unwrap();
+        let command = Command::ImportObjects {
+            meshes: vec![MeshData::clone(mesh)],
+            objects: vec![ImportedObject {
+                name: "grid".into(),
+                mesh: 0,
+                transform: Default::default(),
+            }],
+        };
+        assert!(command.geometry_bytes() > LONGEST_LINE);
+        command
+    }
+
+    #[test]
+    fn what_is_too_large_for_the_journal_asks_for_a_copy() {
+        let (mut session, id) = session();
+        session.execute(shift(id, 1.0)).unwrap();
+        assert!(!session.needs_copy());
+        session.execute(large_import()).unwrap();
+        session.execute(shift(id, 1.0)).unwrap();
+        assert!(session.needs_copy());
+        let lines = session.take_journal();
+        assert!(lines.len() < 10_000, "{}", lines.len());
+
+        // Without the copy, everything up to there comes back.
+        let mut other = Session::default();
+        let recovery = other.recover(None, &lines).unwrap();
+        assert_eq!((recovery.restored, recovery.lost), (1, 2));
+        assert_eq!(x_of(&other, id), 1.0);
+        assert!(!other.needs_copy());
+
+        let copy = session.save_copy(None).unwrap();
+        assert!(!session.needs_copy());
+        session.execute(shift(id, 1.0)).unwrap();
+        let journal = lines + &session.take_journal();
+        let recovery = other.recover(Some(&copy), &journal).unwrap();
+        assert_eq!((recovery.restored, recovery.lost), (1, 0));
+        assert_eq!(other.document(), session.document());
+    }
+
+    #[test]
+    fn walking_over_a_large_step_stays_possible_after_a_copy() {
+        let (mut session, id) = session();
+        session.execute(large_import()).unwrap();
+        let mut copy = session.save_copy(None).unwrap();
+        let mut journal = session.take_journal();
+        // Taking it back is a short line, bringing it back is not.
+        for (steps, asks) in [(-1, false), (1, true), (-1, false), (1, true)] {
+            session.walk(steps).unwrap().unwrap();
+            assert_eq!(session.needs_copy(), asks);
+            if asks {
+                copy = session.save_copy(None).unwrap();
+            }
+            journal += &session.take_journal();
+            let mut other = Session::default();
+            let recovery = other.recover(Some(&copy), &journal).unwrap();
+            assert_eq!(recovery.lost, 0);
+            assert_eq!(other.document(), session.document());
+        }
+        session.execute(shift(id, 1.0)).unwrap();
+        assert!(!session.needs_copy());
+        journal += &session.take_journal();
+        assert!(journal.len() < 50_000, "{}", journal.len());
+    }
+
+    #[test]
+    fn a_snapshot_leaves_no_trace() {
+        let (mut session, id) = session();
+        session.execute(shift(id, 1.0)).unwrap();
+        session.take_journal();
+        let snapshot = session.snapshot().unwrap();
+        assert_eq!(&Document::from_file(&snapshot).unwrap(), session.document());
+        assert_eq!(session.take_journal(), "");
+        assert!(session.is_modified());
+    }
+
     #[test]
     fn a_damaged_file_leaves_the_open_document_alone() {
         let (mut session, id) = session();
@@ -1575,10 +1877,10 @@ mod tests {
 
         let journal_error = |error| Err(CoreError::Journal(error));
         let newer = JournalError::TooNew {
-            version: 2,
-            supported: 1,
+            version: 3,
+            supported: 2,
         };
-        let first = r#"{"n":0,"do":"begin","journal":2}"#;
+        let first = r#"{"n":0,"do":"begin","journal":3}"#;
         assert_eq!(
             damaged(&|lines| lines[0] = first.into()),
             journal_error(newer)

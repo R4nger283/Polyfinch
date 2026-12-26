@@ -9,6 +9,7 @@ import { translateDynamic } from '../i18n';
 import { objectName } from '../scene/objectName';
 import { useUi } from '../state/store';
 import { selectedIds, type ToolContext } from '../tools/registry';
+import { exportTo } from './exporting';
 import { units } from './units';
 
 /** Writes the scene for another program or a 3D printer, and says beforehand how large it is. */
@@ -18,7 +19,6 @@ export function ExportDialog({ context }: { context: ToolContext }) {
   const project = useUi((state) => state.project);
   const advanced = useUi((state) => state.settings.level) === 'advanced';
   const openDialog = useUi((state) => state.openDialog);
-  const notify = useUi((state) => state.notify);
   const [formats] = useState(() => session.formats().filter(({ canExport }) => canExport));
   const [selected] = useState(() => selectedIds(session));
   const [scope, setScope] = useState<'all' | 'selected'>('all');
@@ -50,9 +50,8 @@ export function ExportDialog({ context }: { context: ToolContext }) {
         ...(project.file && { near: project.file }),
       });
       if (!file) return; // Back to the choices.
-      await platform.saveFile(file, session.exportFile(options));
       openDialog(null);
-      notify({ kind: 'exported', name: file.name });
+      await exportTo(file, session, options);
     } catch (error) {
       openDialog(null);
       showProblem(error);

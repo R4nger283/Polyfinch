@@ -17,6 +17,11 @@ impl Command {
                 let [x, y, _] = now.place_for(shape, [x, y])?;
                 *position = [x, y, z];
             }
+            Self::AddText { text, position } => {
+                let [x, y, z] = *position;
+                let [x, y, _] = now.place_for_text(text, [x, y])?;
+                *position = [x, y, z];
+            }
             Self::PasteObjects { clip, offset } => *offset = now.offset_for_clip(clip)?,
             Self::RotateObjects {
                 objects,
@@ -100,7 +105,7 @@ impl Command {
             | Self::SetFacesSmooth { .. }
             | Self::MarkSharp { .. }
             | Self::SeparateFaces {} => {}
-            Self::JoinObjects { objects, into } => {
+            Self::JoinObjects { objects, into } | Self::CombineObjects { objects, into, .. } => {
                 *into = *selected.first().ok_or(CoreError::NothingSelected)?;
                 *objects = selected;
             }
@@ -119,11 +124,19 @@ impl Command {
             | Self::MakeUnique { objects }
             | Self::SetObjectsSmooth { objects, .. }
             | Self::SmoothByAngle { objects, .. }
+            | Self::AddModifier { objects, .. }
+            | Self::SetModifier { objects, .. }
+            | Self::SetModifierEnabled { objects, .. }
+            | Self::MoveModifier { objects, .. }
+            | Self::RemoveModifier { objects, .. }
+            | Self::MakeModifierPermanent { objects, .. }
+            | Self::SetHole { objects, .. }
             | Self::SetVisible { objects, .. } => *objects = selected,
             Self::SetPosition { object, .. }
             | Self::SetRotation { object, .. }
             | Self::SetTransform { object, .. }
             | Self::SetSize { object, .. }
+            | Self::SetText { object, .. }
             | Self::RenameObject { object, .. } => match selected[..] {
                 [] => return Err(CoreError::NothingSelected),
                 [one] => *object = one,

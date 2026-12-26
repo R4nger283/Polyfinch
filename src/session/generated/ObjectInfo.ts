@@ -2,8 +2,12 @@
 import type { Card } from "./Card";
 import type { GroupId } from "./GroupId";
 import type { MeshId } from "./MeshId";
+import type { ModifierInfo } from "./ModifierInfo";
+import type { ModifierProblem } from "./ModifierProblem";
 import type { ObjectId } from "./ObjectId";
 import type { ObjectName } from "./ObjectName";
+import type { Role } from "./Role";
+import type { Text } from "./Text";
 import type { Transform } from "./Transform";
 
 /**
@@ -11,18 +15,53 @@ import type { Transform } from "./Transform";
  */
 export type ObjectInfo = { id: ObjectId, name: ObjectName, 
 /**
- * Objects with the same mesh id share their geometry.
+ * What is drawn. Objects with the same mesh id look the same.
  */
 meshId: MeshId, 
+/**
+ * Of all meshes that look like this one, whoever shows them, the one to draw for all: what
+ * is equal can be sent to the graphics card once and be drawn in one go.
+ */
+shapeId: MeshId, 
+/**
+ * What is edited. Objects with the same source are linked copies: editing one edits all.
+ * The same as `mesh_id` as long as no effect is switched on and no hole cuts the object.
+ */
+sourceId: MeshId, 
+/**
+ * Bounds of the source, before the transform.
+ */
+sourceMin: [number, number, number], sourceMax: [number, number, number], 
+/**
+ * The effects, in the order in which they are applied.
+ */
+modifiers: Array<ModifierInfo>, 
 /**
  * Only for a reference picture: which one, and how it is shown. Such an object is drawn as a
  * card between `local_min` and `local_max` and counts no points, faces and triangles.
  */
-image?: Card, transform: Transform, 
+image?: Card, 
+/**
+ * Only for a text: what it says, with the lengths that are measured in the scene. Gone as
+ * soon as something else has changed the shape.
+ */
+text?: Text, 
+/**
+ * Whether it is meant to be cut out of what is solid in its group.
+ */
+hole: boolean, role: Role, 
+/**
+ * Why not every hole in its group could be cut out of it, or that none of them touches it.
+ */
+uncut: ModifierProblem | null, transform: Transform, 
 /**
  * The rotation as degrees around the X, then the Y, then the Z axis of the world.
  */
-degrees: [number, number, number], visible: boolean, selected: boolean, 
+degrees: [number, number, number], visible: boolean, 
+/**
+ * Whether it is drawn: not everything visible is, see [`Role::Tool`].
+ */
+seen: boolean, selected: boolean, 
 /**
  * The innermost group that it is in.
  */

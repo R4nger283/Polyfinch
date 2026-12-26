@@ -101,6 +101,7 @@ fn read_binary(bytes: &[u8], draft: &mut Draft) -> Result<(), ImportError> {
     let mut builder = MeshBuilder::default();
     let (triangles, _) = triangles.as_chunks::<TRIANGLE_SIZE>();
     for (index, triangle) in triangles.iter().take(count).enumerate() {
+        draft.tell(index, index, count);
         // The normal comes first. It follows from the corners, and many files have nonsense there.
         let (numbers, _) = triangle.as_chunks::<4>();
         let mut values = numbers
@@ -129,7 +130,10 @@ fn read_text(bytes: &[u8], draft: &mut Draft) -> Result<(), ImportError> {
     let mut is_open = false;
     let mut outline: Vec<u32> = Vec::new();
     let mut point_count = 0;
+    let mut place = 0;
     for (index, line) in bytes.split(|&byte| byte == b'\n').enumerate() {
+        draft.tell(index, place, bytes.len());
+        place += line.len() + 1;
         let bad_line = || ImportError::bad_line(bytes, index + 1);
         let mut words = line
             .split(u8::is_ascii_whitespace)
@@ -306,7 +310,7 @@ mod tests {
         let (back, warnings) = open(&bytes, "stl");
         assert_eq!(back.object_infos().unwrap()[0].face_count, 11);
         let expected = ImportWarning {
-            message_key: "warning.import.brokenFaces",
+            message_key: "warning.import.brokenFaces".into(),
             count: 1,
         };
         assert_eq!(warnings, [expected]);

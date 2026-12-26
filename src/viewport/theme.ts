@@ -13,6 +13,8 @@ const THEME_VARIABLES = {
   edge: ['--viewport-edge', '#e3e6ec'],
   /** Edges and points on the surface of the object that is being edited. */
   meshLine: ['--viewport-mesh-line', '#2f4039'],
+  /** The same around an object that effects have reshaped: seen on it and beside it. */
+  cage: ['--viewport-cage', '#6b9083'],
   /** Edges that are marked as sharp. */
   sharp: ['--viewport-sharp', '#8a5cf0'],
   selection: ['--viewport-selection', '#ff9d42'],
@@ -47,6 +49,7 @@ export function readTheme(element: Element): ViewportTheme {
     backface: read(THEME_VARIABLES.backface),
     edge: read(THEME_VARIABLES.edge),
     meshLine: read(THEME_VARIABLES.meshLine),
+    cage: read(THEME_VARIABLES.cage),
     sharp: read(THEME_VARIABLES.sharp),
     selection: read(THEME_VARIABLES.selection),
     handle: read(THEME_VARIABLES.handle),

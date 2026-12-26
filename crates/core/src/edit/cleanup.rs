@@ -10,9 +10,10 @@ use super::dissolve::{Joined, join_faces};
 use super::draft::Draft;
 use super::merge::{collapse, sorted};
 use super::space::area_normal;
-use super::topology::Sets;
-use super::{Outcome, Work};
+use super::topology::{Sets, Topology};
+use super::{ElementKind, Elements, Outcome, Work};
 use crate::error::CoreError;
+use crate::mesh::MeshData;
 use crate::shapes::{SIZE_RANGE, ShapeError};
 
 /// Makes one point out of those that lie no farther apart than `distance`, in metres.
@@ -33,6 +34,17 @@ pub(crate) fn merge_near(work: &Work, distance: f32) -> Result<Outcome, CoreErro
         }
     }
     Err(CoreError::NothingChanges)
+}
+
+/// The same with a whole object, as it is seen when it is stretched by `scale`.
+pub(crate) fn merge_all_near(
+    mesh: &MeshData,
+    scale: [f32; 3],
+    distance: f32,
+) -> Result<MeshData, CoreError> {
+    let topology = Topology::of(mesh);
+    let work = Work::on_all(&topology, scale, &Elements::none(ElementKind::Points));
+    Ok(merge_near(&work, distance)?.mesh)
 }
 
 /// For every point the one that it becomes; `None` if all stay what they are. With a mirror the

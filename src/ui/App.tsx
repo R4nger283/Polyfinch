@@ -8,6 +8,7 @@ import { ErrorBoundary } from './errors/ErrorBoundary';
 import { ErrorScreen } from './errors/ErrorScreen';
 import { reportFatal } from './errors/report';
 import type { Guide } from './guide';
+import { JobWindow } from './jobs/JobWindow';
 import { GuideStrip } from './layout/GuideStrip';
 import { SidePanels } from './layout/SidePanels';
 import { Toolbar } from './layout/Toolbar';
@@ -76,6 +77,7 @@ function Workspace({ work }: { work: Promise<Work> }) {
           guide.start(id, from).catch(reportFatal);
         }}
       />
+      <JobWindow />
       <guide.Layer
         {...{ viewport, isListOpen }}
         onListOpen={(isOpen) => {

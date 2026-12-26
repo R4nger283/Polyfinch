@@ -25,6 +25,8 @@ function idOf({ name, params }: Command): string | undefined {
     case 'object.setSmooth':
     case 'mesh.setSmooth':
       return params.smooth ? 'smoothLook' : 'flatLook';
+    case 'modifier.add':
+      return `${params.modifier.kind}Effect`;
     case 'edit.selectKind':
       return kindTools[params.kind];
     case 'edit.selectBy':

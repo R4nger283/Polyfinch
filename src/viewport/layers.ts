@@ -8,3 +8,11 @@ export const GRID_LAYER = 3;
 export const BEHIND_LAYER = 4;
 export const PICTURE_LAYER = 5;
 export const FRONT_LAYER = 6;
+/** What effects make of the object that is being edited; the object itself is on the surface layer. */
+export const RESULT_LAYER = 7;
+/**
+ * Where effects give the edited object another shape, this one is solid, and the object itself is
+ * the cage around it: it has no colour, but hides those of its own lines that lie behind it.
+ */
+export const RESHAPED_LAYER = 8;
+export const CAGE_LAYER = 9;

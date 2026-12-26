@@ -2,6 +2,15 @@
   "app": {
     "loading": "Hazırlanıyor…"
   },
+  "job": {
+    "opening": "Açılıyor: {{name}}",
+    "importing": "İçe aktarılıyor: {{name}}",
+    "saving": "Kaydediliyor: {{name}}",
+    "exporting": "Dışa aktarılıyor: {{name}}",
+    "calculating": "Efekt hesaplanıyor…",
+    "cancel": "Vazgeç",
+    "progress": "İlerleme"
+  },
   "notice": {
     "holdAndDrag": "Düğmeye basılı tut ve fareyi sürükle.",
     "settingsNotSaved": "Ayarların kaydedilemedi. Bu değişiklik, programı kapatınca kaybolabilir.",
@@ -20,6 +29,10 @@
     "pictureAdded": "Resim eklendi: {{name}}. Gerçek genişliğini Özellikler'de yazabilirsin.",
     "exported": "Dışa aktarıldı: {{name}}",
     "linksCut": "Bağlı kopyaların bağı koptu: artık birini düzenlemek ötekini değiştirmez. İstemediysen geri al.",
+    "mirrorAdded": "Ayna eklendi. Nesneyi düzenle: bir yanında yaptığın öteki yanda da olur. Aynanın yerini Özellikler'den kaydırabilirsin.",
+    "holeMade": "Bu artık bir delik. Shift'e basılı tutarak delik açmak istediğin nesneyi de seç, sonra Grupla'ya bas.",
+    "holeNeedsSolid": "Bu grupta yalnızca delik var. Delik açılacak nesneyi de seçip yeniden Grupla'ya bas.",
+    "holeMisses": "Delik hiçbir nesneye değmiyor. Onu nesnenin içine doğru taşı: yer kendiliğinden açılır.",
     "onlyObjectAxes": "Düzenlerken Boyutlandır yalnızca nesnenin kendi eksenleri boyunca çalışır.",
     "copied_one": "{{count}} nesne kopyalandı. Yapıştırmak için: Ctrl + V.",
     "copied_other": "{{count}} nesne kopyalandı. Yapıştırmak için: Ctrl + V.",
@@ -324,10 +337,20 @@
       "description": "Eşit üçgenlerden oluşan bir küre ekler (Ico Sphere).",
       "blender": "Ico Sphere"
     },
+    "addText": {
+      "name": "Yazı",
+      "description": "Sahneye kalın harflerle bir yazı ekler. Ne yazacağını Özellikler panelinde yazarsın.",
+      "blender": "Text"
+    },
     "duplicate": {
       "name": "Çoğalt",
       "description": "Seçtiğin nesnenin bir kopyasını yanına koyar.",
       "blender": "Duplicate Objects"
+    },
+    "makeHole": {
+      "name": "Delik Yap",
+      "description": "Nesneyi bir deliğe çevirir. Başka bir nesneyle birlikte seçip Grupla'ya basınca onu oyar. Yeniden basınca eski haline döner.",
+      "blender": "Boolean: Difference"
     },
     "duplicateLinked": {
       "name": "Bağlı Kopya",
@@ -736,7 +759,7 @@
     },
     "join": {
       "name": "Tek Nesne Yap",
-      "description": "Seçili nesneleri tek nesnede toplar. Ayır ile yeniden ayrılır.",
+      "description": "Seçili nesneleri tek nesnede toplar. Aralarında delik varsa kalıcı olarak açılır. Ayır ile yeniden ayrılır.",
       "blender": "Join"
     },
     "originToBase": {
@@ -758,6 +781,76 @@
       "name": "Şekli Ayır",
       "description": "Seçili nesneye kendi şeklini verir. Artık bağlı kopyalarıyla birlikte değişmez.",
       "blender": "Make Single User"
+    },
+    "addEffect": {
+      "name": "Efekt Ekle",
+      "description": "Nesnenin üstüne, istediğin zaman değiştirebileceğin ya da kaldırabileceğin bir adım ekler. Nesnenin kendisi değişmez.",
+      "blender": "Add Modifier"
+    },
+    "mirrorEffect": {
+      "name": "Ayna Efekti",
+      "description": "Nesnenin iki yanını hep aynı tutar. Tek yanda duran bir nesnenin karşısına eşini koyar.",
+      "blender": "Mirror"
+    },
+    "repeatEffect": {
+      "name": "Sırayla Tekrarla",
+      "description": "Nesneden istediğin kadarını yan yana dizer: çit, basamak, raf. Birini düzenlersen hepsi değişir.",
+      "blender": "Array"
+    },
+    "repeatAroundEffect": {
+      "name": "Çevrede Tekrarla",
+      "description": "Nesneyi bir merkezin çevresine dizer: masanın ayakları, çiçeğin yaprakları, döner merdiven. Birini düzenlersen hepsi değişir.",
+      "blender": "Array, Circle"
+    },
+    "smoothSurfaceEffect": {
+      "name": "Pürüzsüzleştir",
+      "description": "Az yüzlü, köşeli bir şekli yuvarlak ve yumuşak yapar; sen kaba halini düzenlemeye devam edersin. Keskin Yap ile işaretlediğin kenarlar keskin kalır.",
+      "blender": "Subdivision Surface"
+    },
+    "thickenEffect": {
+      "name": "Kalınlık Ver",
+      "description": "İnce yüzeylere kalınlık verir: düz bir yüz levha olur, kapağı açık bir kutunun duvarları olur. Kapalı bir şeklin içi oyulur. Nesneyi uzatınca kalınlık değişmez.",
+      "blender": "Solidify"
+    },
+    "roundEdgesEffect": {
+      "name": "Köşe Yumuşatma Efekti",
+      "description": "Şeklin bütün keskin kenarlarını birden yuvarlar; genişliği sonradan değiştirebilirsin. Yalnız birkaç kenar için Düzenle modundaki Köşe Yumuşat aracını kullan.",
+      "blender": "Bevel"
+    },
+    "bendEffect": {
+      "name": "Bük",
+      "description": "Nesneyi bir ucundan öbürüne doğru kıvırır: boru dirseği, kanca, kemer. Gereken yerleri kendisi böler.",
+      "blender": "Simple Deform, Bend"
+    },
+    "twistEffect": {
+      "name": "Bur",
+      "description": "Nesneyi bir ucundan öbürüne doğru döndürür, sıkılan bir havlu gibi: burgulu sütun, halat, matkap ucu.",
+      "blender": "Simple Deform, Twist"
+    },
+    "taperEffect": {
+      "name": "Sivrilt",
+      "description": "Nesnenin bir ucunu daraltır ya da genişletir: kalem ucu, piramit, saksı, vazo.",
+      "blender": "Simple Deform, Taper"
+    },
+    "simplifyEffect": {
+      "name": "Sadeleştir",
+      "description": "Yüz sayısını azaltır, şekli olabildiğince korur. Taranmış ya da çok ayrıntılı modelleri hafifletir. Bütün yüzler üçgen olur.",
+      "blender": "Decimate"
+    },
+    "triangulateEffect": {
+      "name": "Üçgenlere Bölme Efekti",
+      "description": "Bütün yüzleri üçgene çevirir; şekil aynı kalır. Bazı oyun motorları ve yazıcılar yalnızca üçgen ister.",
+      "blender": "Triangulate"
+    },
+    "mergeNearEffect": {
+      "name": "Yakınları Birleştirme Efekti",
+      "description": "Birbirine çok yakın noktaları tek nokta yapar. Yalnızca değen parçalar tek gövde olur.",
+      "blender": "Weld"
+    },
+    "combineEffect": {
+      "name": "Başka Nesneyle Birleştir",
+      "description": "Öteki nesneyi bundan keser, buna ekler ya da ortak yerlerini bırakır. Öteki nesneyi taşıyınca sonuç da değişir.",
+      "blender": "Boolean"
     }
   },
   "command": {
@@ -783,11 +876,25 @@
       "attach": "Bağlama",
       "detach": "Bağı kaldırma",
       "join": "Tek nesne yapma",
+      "combine": "Şekil birleştirme",
+      "setHole": "Delik yapma",
       "setOrigin": "Merkez noktasını değiştirme",
       "applyTransform": "Dönüşümü sabitleme",
       "makeUnique": "Şekli ayırma",
       "setSmooth": "Yüzey görünümü",
       "smoothByAngle": "Açıya göre pürüzsüz yapma"
+    },
+    "text": {
+      "add": "Yazı ekleme",
+      "set": "Yazıyı değiştirme"
+    },
+    "modifier": {
+      "add": "Efekt ekleme",
+      "set": "Efekt ayarı",
+      "setEnabled": "Efekti açma / kapama",
+      "move": "Efekt sırası",
+      "remove": "Efekti kaldırma",
+      "makePermanent": "Efekti kalıcı yapma"
     },
     "selection": {
       "set": "Seçim"
@@ -1037,7 +1144,81 @@
     "sharedWith_other": "Şekli {{count}} nesneyle ortak. Birini düzenlersen hepsi değişir.",
     "sharedSelected_one": "Seçilenlerden {{count}} tanesinin şekli başka nesnelerle ortak.",
     "sharedSelected_other": "Seçilenlerden {{count}} tanesinin şekli başka nesnelerle ortak.",
-    "together": "Birlikte"
+    "together": "Birlikte",
+    "is": {
+      "hole": "Delik",
+      "partner": "Başka bir nesnenin efektinde kullanılıyor"
+    },
+    "role": {
+      "alone": "Bu nesne bir delik. Onu delik açmak istediğin nesneyle birlikte seçip Grupla'ya bas.",
+      "cuts": "Bu delik, grubundaki nesneleri oyuyor. Onu taşıyınca oyduğu yer de değişir. Yalnızca kendisi seçiliyken görünür.",
+      "partner": "Bu nesne başka bir nesnenin efektinde kullanılıyor, bu yüzden yalnızca kendisi seçiliyken görünür.",
+      "amongOthers": "Seçtiklerinin arasında delik var. Grupla'ya basınca öteki nesnelerde açılır."
+    },
+    "uncut": {
+      "notClosed": "Delik burada açılamadı: bu nesnenin açık bir yeri var, bu yüzden içi belli değil. Düzenle modunda Delikleri Kapat ile kapat ya da ona Kalınlık Ver efektini ekle.",
+      "partnerNotClosed": "Delik burada açılamadı: delik yaptığın nesnenin açık bir yeri var, bu yüzden içi belli değil. Onu Düzenle modunda Delikleri Kapat ile kapat.",
+      "nothingLeft": "Delik bu nesneden geriye bir şey bırakmazdı, bu yüzden açılmadı. Deliği küçült ya da kaydır.",
+      "tooManyFaces": "Delik burada açılamadı: sonuçta çok fazla yüz olurdu. Deliğin ya da nesnenin yüzlerini azalt.",
+      "tooFar": "Delik burada açılamadı: iki nesnenin ölçüleri birbirinden çok farklı.",
+      "circle": "Delik burada açılamadı: delik ile bu nesne birbirini bekliyor. Birinin efektinden ötekini çıkar.",
+      "notTouching": "Delik bu nesneye değmiyor.",
+      "noPartner": "Delik burada açılamadı. Deliği azıcık kaydırıp yeniden dene.",
+      "nothingToRound": "Delik burada açılamadı. Deliği azıcık kaydırıp yeniden dene.",
+      "failed": "Delik burada açılamadı. Deliği azıcık kaydırıp yeniden dene."
+    },
+    "text": {
+      "title": "Yazı",
+      "words": "Yazının sözleri",
+      "first": "Yazı",
+      "size": "Harf yüksekliği",
+      "depth": "Kalınlık",
+      "align": "Satırlar",
+      "left": "Solda",
+      "center": "Ortada",
+      "right": "Sağda",
+      "whileEditing": "Bu nesne bir yazı. Burada bir şeyini değiştirirsen sıradan bir şekil olur ve harflerini artık yazarak değiştiremezsin."
+    }
+  },
+  "effect": {
+    "title": "Efektler",
+    "kind": {
+      "mirror": "Ayna",
+      "repeat": "Sırayla Tekrarla",
+      "repeatAround": "Çevrede Tekrarla",
+      "smoothSurface": "Pürüzsüzleştir",
+      "thicken": "Kalınlık Ver",
+      "roundEdges": "Köşe Yumuşat",
+      "bend": "Bük",
+      "twist": "Bur",
+      "taper": "Sivrilt",
+      "simplify": "Sadeleştir",
+      "triangulate": "Üçgenlere Böl",
+      "mergeNear": "Yakınları Birleştir",
+      "combine": "Başka Nesneyle Birleştir"
+    },
+    "on": "{{name}}: açık",
+    "switchOn": "{{name}}: aç",
+    "switchOff": "{{name}}: kapat",
+    "up": "{{name}}: yukarı al",
+    "down": "{{name}}: aşağı al",
+    "order": "Efektler yukarıdan aşağıya, sırayla uygulanır.",
+    "remove": "{{name}}: kaldır",
+    "removeHelp": "Nesne bu efekt olmadan nasılsa öyle görünür.",
+    "problem": {
+      "tooManyFaces": "Sonuçta çok fazla yüz olurdu, bu yüzden bu efekt şimdilik uygulanmıyor. Ayarını düşür ya da üstündeki bir efekti kapat.",
+      "tooFar": "Sonuç bir nesnenin olabileceğinden büyük olurdu, bu yüzden bu efekt şimdilik uygulanmıyor. Ayarını küçült.",
+      "nothingToRound": "Bu şekilde yumuşatılacak kadar keskin bir kenar yok ya da kenarlar birbirine çok yakın, bu yüzden bu efekt şimdilik bir şey yapmıyor. En az eğimi küçültmeyi dene.",
+      "nothingLeft": "Bu efektten sonra nesneden geriye bir şey kalmazdı, bu yüzden şimdilik bir şey yapmıyor. Daha küçük bir değer dene.",
+      "notClosed": "Bu nesnenin açık bir yeri var, bu yüzden içi belli değil ve bu efekt şimdilik bir şey yapmıyor. Düzenle modunda Delikleri Kapat ile kapat ya da bunun üstüne Kalınlık Ver ekle.",
+      "partnerNotClosed": "Öteki nesnenin açık bir yeri var, bu yüzden içi belli değil ve bu efekt şimdilik bir şey yapmıyor. Onu Düzenle modunda Delikleri Kapat ile kapat.",
+      "noPartner": "Bu efekt için bir nesne daha gerekiyor. Aşağıdaki listeden seç.",
+      "circle": "Bu iki nesne birbirini bekliyor: ötekinin şekli de bu nesneye bağlı. Bu yüzden bu efekt şimdilik uygulanmıyor. Başka bir nesne seç ya da ötekinin efektini kaldır.",
+      "notTouching": "Bu iki nesne birbirine değmiyor, bu yüzden bu efekt şimdilik bir şey yapmıyor. İç içe girecek biçimde yaklaştır.",
+      "failed": "Bu efekt hesaplanamadı, büyük olasılıkla bellek yetmedi. Nesne efektsiz görünüyor. Ayarını düşürüp yeniden dene."
+    },
+    "makePermanent": "Kalıcı Yap",
+    "makePermanentHelp": "Gördüğün şekil nesnenin kendi şekli olur; artık her parçasını düzenleyebilirsin, ama efektin ayarı kalmaz. Üstündeki açık efektler de birlikte kalıcı olur."
   },
   "field": {
     "less": "{{name}}: azalt",
@@ -1098,7 +1279,23 @@
     "part": "Kalan",
     "close": "Kesiği kapat",
     "sides": "Hangi iki yan",
-    "keptSide": "Kalan yan"
+    "keptSide": "Kalan yan",
+    "mirrorPlace": "Aynanın yeri",
+    "copies": "Kaç tane",
+    "beside": "Yön",
+    "gap": "Aralık",
+    "join": "Değenleri birleştir",
+    "riseOfEach": "Her birinde yükseliş",
+    "level": "Pürüzsüzlük",
+    "thickness": "Kalınlık",
+    "wall": "Nereye",
+    "how": "Ne olsun",
+    "partner": "Öteki nesne",
+    "noPartner": "Seç…",
+    "bendsTowards": "Büküldüğü yön",
+    "end": "Değişen uç",
+    "endSize": "Ucun boyutu",
+    "share": "Kalan yüzler"
   },
   "shape": {
     "cube": "Küp",
@@ -1107,7 +1304,8 @@
     "cylinder": "Silindir",
     "cone": "Koni",
     "plane": "Düzlem",
-    "torus": "Halka"
+    "torus": "Halka",
+    "text": "Yazı"
   },
   "tutorial": {
     "open": "Dersi aç",
@@ -1253,12 +1451,21 @@
       "loadFailed": "Modelleri hesaplayan bölüm açılmadı. Bilgisayarına bir zarar gelmedi; aşağıdaki adımları sırayla dene.",
       "crashed": "Modelleri hesaplayan bölüm durdu ve bu pencerede devam edemiyor. Bu senin hatan değil; programı yeniden başlat."
     },
+    "job": {
+      "crashed": "Bu iş yarıda kaldı, büyük olasılıkla bellek yetmedi. Modeline bir şey olmadı. Başka programları kapatıp yeniden dene."
+    },
     "mesh": {
       "invalid": "Bu işlemden bozuk bir model çıkacaktı, bu yüzden yapılmadı. Değerleri değiştirip yeniden dene."
     },
     "shape": {
       "sizeOutOfRange": "Bu ölçü kullanılamıyor. {{min, length}} ile {{max, length}} arasında bir değer gir.",
       "segmentsOutOfRange": "{{segments}} bölüm kullanılamıyor. {{min}} ile {{max}} arasında bir sayı gir."
+    },
+    "text": {
+      "empty": "Yazı boş olamaz. En az bir harf yaz.",
+      "tooLong": "Bu yazı çok uzun. En çok {{max}} harf yazabilirsin; kalanı için ikinci bir yazı ekle.",
+      "letterUnknown": "\"{{letter}}\" işareti yazılamıyor. Onu sil ya da yerine başka bir harf yaz.",
+      "none": "Bu nesne artık bir yazı değil, sıradan bir şekil. Sözlerini değiştirmek için yeni bir yazı ekle."
     },
     "document": {
       "objectNotFound": "Bu nesne artık sahnede yok (numarası {{id}}). Sahne Listesi'nden başka bir nesne seç.",
@@ -1271,10 +1478,23 @@
       "followsItself": "Bir nesne kendini ya da kendisini izleyen bir nesneyi izleyemez. Başka bir nesne seç.",
       "notAttached": "Seçtiğin nesneler zaten hiçbir nesneye bağlı değil."
     },
+    "combine": {
+      "notClosed": "Nesnelerden birinin açık bir yeri var, bu yüzden içi belli değil. Düzenle modunda Delikleri Kapat ile kapat ya da Kalınlık Ver.",
+      "notTouching": "Bu nesneler birbirine değmiyor. İç içe girecek biçimde yaklaştır, sonra yeniden dene.",
+      "impossible": "Bu nesneler birleştirilemedi. Birini azıcık kaydırıp yeniden dene."
+    },
     "selection": {
       "empty": "Hiç nesne seçili değil. Önce bir nesne seç, sonra yeniden dene.",
       "tooFew": "Bunun için en az {{needed}} nesne seçmelisin. Shift ile tıklayarak seçime ekle.",
       "notOne": "Düzenlemek için tek bir nesne seç, sonra yeniden dene."
+    },
+    "modifier": {
+      "notFound": "Bu nesnede öyle bir efekt yok.",
+      "tooMany": "Bir nesnede en çok {{max}} efekt olabilir.",
+      "leans": "Dönüş sabitlenirse nesnenin efekti yamuk kalır. Önce efekti kalıcı yap ya da kaldır.",
+      "failed": "Efekt hesaplanamadığı için kalıcı yapılamıyor. Ayarını düşürüp yeniden dene.",
+      "noPartner": "Bu efekt bir öteki nesne bekliyor. Önce ayarlarından onu seç.",
+      "shapesItself": "O nesnenin şekli zaten bu nesneye bağlı, bu yüzden burada seçilemez. Başka bir nesne seç."
     },
     "session": {
       "busy": "Şu an bir şey sürüklüyorsun. Önce onu bitir ya da Esc ile vazgeç.",
@@ -1736,6 +1956,37 @@
       "front": "Ön",
       "top": "Üst",
       "bottom": "Alt"
+    },
+    "beside": {
+      "right": "Sağa",
+      "left": "Sola",
+      "back": "Arkaya",
+      "front": "Öne",
+      "top": "Yukarı",
+      "bottom": "Aşağı",
+      "nothing": "Aralık kadar"
+    },
+    "join": {
+      "no": "Hayır",
+      "yes": "Evet"
+    },
+    "wall": {
+      "inside": "İçe",
+      "outside": "Dışa",
+      "both": "İki yana"
+    },
+    "how": {
+      "cut": "Ondan kes",
+      "join": "Birleştir",
+      "overlap": "Ortak yeri bırak"
+    },
+    "end": {
+      "top": "Üst",
+      "bottom": "Alt",
+      "left": "Sol",
+      "right": "Sağ",
+      "front": "Ön",
+      "back": "Arka"
     }
   },
   "editing": {

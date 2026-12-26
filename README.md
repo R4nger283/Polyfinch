@@ -38,7 +38,7 @@ The next bigger version is 0.2. These things already work on my computer:
 - 3D text
 - Scenes with hundreds of objects run a lot smoother
 
-I still want to add a way to turn an SVG drawing into a shape, a check that tells you if your model is ready to 3D print, and three more lessons. Linux comes after that, then colours and materials.
+I still want to add a way to draw your own shapes and keep them in the menu, a way to turn an SVG drawing into a shape, a check that tells you if your model is ready to 3D print, and three more lessons. Linux comes after that, then colours and materials.
 
 ### What you need
 

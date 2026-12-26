@@ -8,6 +8,7 @@
     "predev": "node tools/ensure-wasm.mjs",
     "dev": "vite",
     "wasm": "wasm-pack build crates/core-wasm --target web --out-dir pkg --out-name polyfinch_core",
+    "wasm:quick": "wasm-pack build crates/core-wasm --target web --out-dir pkg --out-name polyfinch_core --profile quick --no-opt --features devtools",
     "wasm:dev": "npm run wasm -- --features devtools",
     "build": "npm run wasm && tsc --noEmit && vite build",
     "tauri": "tauri",

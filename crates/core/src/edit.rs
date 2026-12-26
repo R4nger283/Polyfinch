@@ -7,6 +7,7 @@ mod bevel;
 mod bisect;
 mod bridge;
 mod cleanup;
+mod combine;
 mod cut_loop;
 mod delete;
 mod dissolve;
@@ -31,6 +32,7 @@ mod own_shape;
 mod pairs;
 mod path;
 mod places;
+mod prism;
 mod region;
 mod ring;
 mod rip;
@@ -44,6 +46,7 @@ mod soft;
 mod space;
 mod spin;
 mod split;
+mod strips;
 mod subdivide;
 mod symmetrize;
 #[cfg(test)]
@@ -58,11 +61,13 @@ use std::sync::Arc;
 
 pub(crate) use area::AreaSearch;
 pub use bisect::BisectKeep;
+pub use combine::Combining;
+pub(crate) use combine::{Flaw, Other, combine as combine_bodies};
 pub use cut_loop::CutHit;
 pub use elements::{Edit, ElementKind, Elements, SelectBy, SelectHow};
 pub use extrude::ExtrudeWay;
 pub use find::{ElementTrait, SimilarBy};
-pub use knife::{KnifeHit, KnifeMemory, KnifePlace};
+pub use knife::{KnifeHit, KnifePlace};
 pub use merge::MergeAt;
 pub use objects::OriginAt;
 pub(crate) use sight::nearest_to_line;
@@ -70,15 +75,17 @@ pub use sight::{ElementHit, Sight};
 pub use slide::SlideRail;
 pub use slide_points::PointRails;
 pub use soft::{Falloff, Soft, SoftArea};
+pub(crate) use space::clear_normal;
 pub use symmetrize::AxisSide;
-pub(crate) use topology::{Sets, Topology};
+pub(crate) use topology::{Links, Sets, Topology};
 pub use triangles::TriangleWay;
+pub(crate) use view::triangles_of;
 pub use view::{EditBuffers, EditInfo, EditPart, PartName};
 
-pub(crate) use bevel::bevel;
+pub(crate) use bevel::{MAX_SEGMENTS, bevel, round_edges};
 pub(crate) use bisect::bisect;
 pub(crate) use bridge::bridge;
-pub(crate) use cleanup::{close_holes, delete_loose, dissolve_flat, merge_near};
+pub(crate) use cleanup::{close_holes, delete_loose, dissolve_flat, merge_all_near, merge_near};
 pub(crate) use cut_loop::cut_loop;
 pub(crate) use delete::delete;
 pub(crate) use dissolve::dissolve;
@@ -89,9 +96,10 @@ pub(crate) use find::{usual_angle, usual_difference, usual_sharpness};
 pub(crate) use form::{inflate, once, relax, scatter, shear, to_sphere};
 pub(crate) use inset::inset;
 pub(crate) use knife::knife;
-pub(crate) use merge::merge;
-pub(crate) use objects::{join, separate, set_origin};
+pub(crate) use merge::{merge, merge_linked};
+pub(crate) use objects::{combine, join, separate, set_origin};
 pub(crate) use own_shape::{Fixed, apply_transform, make_unique};
+pub(crate) use prism::{Outlines, prism};
 pub(crate) use rip::rip;
 pub(crate) use sharp::{mark_sharp, set_smooth_all, smooth_by_angle};
 pub(crate) use shift::{move_points, resize_points, rotate_points};
@@ -99,9 +107,10 @@ pub(crate) use slide::slide;
 pub(crate) use slide_points::slide_points;
 pub(crate) use spin::{full_turn, spin, upwards, usual_steps};
 pub(crate) use split::split;
+pub(crate) use strips::{cut_into_strips, is_rough};
 pub(crate) use subdivide::subdivide;
-pub(crate) use symmetrize::symmetrize;
-pub(crate) use triangles::{join_triangles, split_to_triangles, usual_flaw};
+pub(crate) use symmetrize::{mirrored, symmetrize};
+pub(crate) use triangles::{all_to_triangles, join_triangles, split_to_triangles, usual_flaw};
 pub(crate) use unsubdivide::unsubdivide;
 pub(crate) use weld::weld;
 
@@ -110,6 +119,7 @@ use crate::error::CoreError;
 use crate::image::ImageError;
 use crate::mesh::{Bounds, MeshData, sides};
 use crate::shapes::SIZE_RANGE;
+use crate::transform::Transform;
 use draft::Finished;
 use elements::Marks;
 use mirror::Mirror;
@@ -123,6 +133,23 @@ pub(crate) struct Work<'a> {
     mirror: Option<Mirror<'a>>,
     kind: ElementKind,
     space: Space,
+}
+
+impl<'a> Work<'a> {
+    /// For an effect, which works on a whole object, stretched by `scale`.
+    fn on_all(topology: &'a Topology<'a>, scale: [f32; 3], elements: &Elements) -> Self {
+        let transform = Transform {
+            scale,
+            ..Transform::default()
+        };
+        Self {
+            marks: Marks::new(elements, topology),
+            topology,
+            mirror: None,
+            kind: ElementKind::Faces,
+            space: Space::of(transform),
+        }
+    }
 }
 
 /// What a tool leaves behind.
@@ -208,6 +235,22 @@ impl Document {
         Ok(())
     }
 
+    /// Nothing of it is selected any more, if it is being edited: the numbers of its parts mean
+    /// something else now.
+    pub(crate) fn forget_elements(&mut self, object: ObjectId) {
+        if let Some(edit) = self.edit().filter(|edit| edit.object == object).cloned() {
+            let elements = Arc::new(Elements::none(edit.elements.kind()));
+            self.set_edit(Some(Edit { elements, ..edit }));
+        }
+    }
+
+    /// `None` while nothing is being edited.
+    pub(crate) fn edited_links(&self) -> Option<Arc<Links>> {
+        let object = self.object(self.edit()?.object).ok()?;
+        let mesh = self.mesh(object.mesh).ok()?;
+        Some(Topology::of(mesh).links())
+    }
+
     pub(crate) fn editing(&self) -> Result<&Edit, CoreError> {
         self.edit().ok_or(CoreError::NotEditing)
     }
@@ -231,7 +274,7 @@ impl Document {
         let side = work.mirror.map(|mirror| mirror.side());
         let elements = match side.filter(|_| !elements.is_empty()) {
             Some(side) => {
-                let topology = topology.for_mesh(&mesh);
+                let topology = Topology::of(&mesh);
                 let mirror = Mirror::of(&topology).with_side(side);
                 mirror.leading(mirror.both(&elements))
             }
@@ -278,7 +321,7 @@ impl Document {
 }
 
 /// Points may be as far from the origin of the object as in an imported file.
-fn check_range(mesh: &MeshData) -> Result<(), CoreError> {
+pub(crate) fn check_range(mesh: &MeshData) -> Result<(), CoreError> {
     let Some(bounds) = mesh.bounds() else {
         return Ok(());
     };

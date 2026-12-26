@@ -13,7 +13,9 @@ use crate::document::{GroupId, MeshId, Object, ObjectId, ObjectName};
 use crate::edit::{Edit, Elements};
 use crate::image::{Card, Image, ImageFormat};
 use crate::mesh::{Look, MeshData};
+use crate::modifiers::StackedModifier;
 use crate::relations::Group;
+use crate::text::Text;
 use crate::transform::Transform;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -25,9 +27,15 @@ pub(crate) struct StoredObject {
     visible: bool,
     /// Which [`StoredData`] the object shows.
     data: MeshId,
+    /// Effects, in the order in which they are applied. Since version 2.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    modifiers: Vec<StackedModifier>,
     /// For a reference picture: which data has it, and how it looks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     image: Option<Card>,
+    /// Whether it is cut out of what is solid in its group. Since version 2.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    hole: bool,
     group: Option<GroupId>,
     follows: Option<ObjectId>,
 }
@@ -40,7 +48,9 @@ impl StoredObject {
             transform: object.transform,
             visible: object.visible,
             data: object.mesh,
+            modifiers: object.modifiers.clone(),
             image: object.image,
+            hole: object.hole,
             group: object.group,
             follows: object.follows,
         }
@@ -52,7 +62,9 @@ impl StoredObject {
             transform: self.transform,
             visible: self.visible,
             mesh: self.data,
+            modifiers: self.modifiers,
             image: self.image,
+            hole: self.hole,
             group: self.group,
             follows: self.follows,
         };
@@ -154,6 +166,9 @@ struct MeshContent {
     sharp: usize,
     #[serde(default)]
     soft: usize,
+    /// What it was written from.
+    #[serde(default)]
+    text: Option<Text>,
 }
 
 #[derive(Deserialize)]
@@ -208,6 +223,9 @@ pub(crate) fn pack(mesh: &MeshData) -> (&'static str, Value, Vec<u8>) {
         for value in mesh.edges_that_look(look).flatten() {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
+    }
+    if let Some(text) = mesh.text() {
+        content["text"] = json!(**text);
     }
     (MESH, content, bytes)
 }
@@ -280,6 +298,8 @@ fn unpack_mesh(data: &StoredData, bytes: &[u8]) -> Result<MeshData, FileError> {
         pairs.collect::<Vec<_>>()
     };
     let marks: Vec<u32> = whole(marks);
+    let text = content.text.map(Text::checked).transpose();
+    let text = text.map_err(|error| damaged(&error.to_string()))?;
     let smooth = (0..content.faces).map(|face| {
         let word = marks.get(face / 32).copied().unwrap_or(0);
         word >> (face % 32) & 1 == 1
@@ -295,5 +315,6 @@ fn unpack_mesh(data: &StoredData, bytes: &[u8]) -> Result<MeshData, FileError> {
         false => mesh.with_smooth(smooth.collect()),
     })
     .and_then(|mesh| mesh.with_looks(pairs(sharp), pairs(soft)))
+    .map(|mesh| mesh.with_text(text.map(Into::into)))
     .map_err(|error| FileError::Mesh { id: data.id, error })
 }

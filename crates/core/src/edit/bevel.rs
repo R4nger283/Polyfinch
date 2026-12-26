@@ -11,14 +11,16 @@ use std::collections::HashMap;
 use glam::{DMat3, DVec3, DVec4, Vec4Swizzles};
 
 use super::draft::Draft;
+use super::elements::{Elements, Marks};
 use super::space::{area_normal, exact};
 use super::subdivide::MAX_FACES;
 use super::topology::Topology;
-use super::{Outcome, Work};
+use super::{ElementKind, Outcome, Work};
 use crate::document::Document;
 use crate::error::CoreError;
+use crate::mesh::MeshData;
 
-pub(super) const MAX_SEGMENTS: u32 = 32;
+pub(crate) const MAX_SEGMENTS: u32 = 32;
 
 /// In metres.
 const MIN_WIDTH: f64 = 1e-6;
@@ -56,6 +58,49 @@ pub(crate) fn bevel(work: &Work, width: f32, segments: u32) -> Result<Outcome, C
         return Err(CoreError::NothingChanges);
     }
     plan.build(width.min(room), &edges)
+}
+
+/// Rounds every edge of a mesh at which the surface bends by more than `angle`, in radians, as it
+/// is seen in an object that is stretched by `scale`.
+pub(crate) fn round_edges(
+    mesh: &MeshData,
+    scale: [f32; 3],
+    width: f32,
+    segments: u32,
+    angle: f32,
+) -> Result<MeshData, CoreError> {
+    let topology = Topology::of(mesh);
+    // What is new comes back as a list of faces.
+    let mut work = Work::on_all(&topology, scale, &Elements::none(ElementKind::Edges));
+    let normals = work.face_normals();
+    let normals: Vec<_> = normals.iter().map(|it| it.normalize_or_zero()).collect();
+    let most = f64::from(angle).cos();
+    let bends = |edge: &u32| {
+        let Some(sides) = topology.joined_sides(*edge) else {
+            return false;
+        };
+        let [a, b] = sides.map(|side| normals[topology.face(side) as usize]);
+        // One without an area has no side to which it looks.
+        a != DVec3::ZERO && b != DVec3::ZERO && a.dot(b) < most - 1e-6
+    };
+    let edges = (0..topology.edge_count() as u32).filter(bends);
+    let edges = edges.map(|edge| topology.ends(edge)).collect::<Vec<_>>();
+    if edges.is_empty() {
+        return Err(CoreError::CannotBevel);
+    }
+    work.marks = Marks::new(&Elements::Edges(edges), &topology);
+    let Outcome { mesh, elements } = bevel(&work, width, segments)?;
+    let (Elements::Faces(new), true) = (elements, segments > 1) else {
+        return Ok(mesh);
+    };
+    // Round strips look round, also between flat faces.
+    let mut smooth: Vec<_> = (0..mesh.face_count())
+        .map(|it| mesh.is_smooth(it))
+        .collect();
+    for face in new {
+        smooth[face as usize] = true;
+    }
+    Ok(mesh.with_smooth(smooth)?)
 }
 
 fn edges_to_round(work: &Work) -> Result<Vec<u32>, CoreError> {

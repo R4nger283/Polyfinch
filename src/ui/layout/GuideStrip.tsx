@@ -3,6 +3,9 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import type { DragInfo, ViewTool } from '../../viewport';
 import { KeyText } from '../components/KeyText';
+import { CalculatingNote, JobNote } from '../jobs/JobNote';
+import { useCalculating } from '../jobs/useCalculating';
+import { holdsUpWindow } from '../jobs/withJob';
 import { coreErrorText, fileErrorText } from '../i18n';
 import { useUi, type Notice } from '../state/store';
 import { TipButtons, TipText } from '../tips/TipNote';
@@ -36,7 +39,10 @@ export function GuideStrip({ context }: { context: ToolContext | null }) {
   const isDrawing = (knife?.places.length ?? 0) > 0;
   const isBusy = dragging !== null || isDrawing;
   // It has time: the answer to what was just done and the keys of a drag are needed right now.
-  const tip = useUi((state) => ((state.notice ?? isBusy) ? null : state.tip));
+  const job = useUi((state) => state.jobs.find((job) => !holdsUpWindow(job)));
+  /** The least important of these: it goes away by itself. */
+  const isCalculating = useCalculating(context?.session) && !job && !notice && !isBusy;
+  const tip = useUi((state) => ((state.notice ?? job ?? isBusy) ? null : state.tip));
   const isBrushing = activeTool === 'brushSelect';
   /** Ctrl does the opposite of what is set. */
   const ctrlHint = (tool: DragInfo['kind']) => {
@@ -81,7 +87,9 @@ export function GuideStrip({ context }: { context: ToolContext | null }) {
         {tip && <TipText tip={tip} />}
       </p>
       {tip && <TipButtons {...{ tip, context }} />}
-      {!notice && !tip && (
+      {job && <JobNote job={job} />}
+      {isCalculating && !tip && <CalculatingNote />}
+      {!notice && !tip && !job && !isCalculating && (
         <ul aria-label={t('hint.label')} className="flex gap-6 text-small text-soft">
           {isDrawing && knife ? (
             <KnifeHints knife={knife} className={hintItem} />

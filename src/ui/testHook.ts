@@ -4,7 +4,7 @@ import type { Viewport } from '../viewport';
 export interface PolyfinchTestHook {
   session: CoreSession;
   viewport: Viewport;
-  /** Resolves when fonts are loaded and every requested frame has been drawn. */
+  /** Resolves when fonts are loaded, effects calculated and all requested frames drawn. */
   whenIdle(): Promise<void>;
 }
 
@@ -15,6 +15,10 @@ declare global {
   }
 }
 
+async function whenCalculated(session: CoreSession): Promise<void> {
+  while (session.isCalculating()) await new Promise((resolve) => setTimeout(resolve, 10));
+}
+
 export function exposeTestHook(session: CoreSession, viewport: Viewport): () => void {
   if (!import.meta.env.DEV && import.meta.env.MODE !== 'test') return () => {};
   const hook: PolyfinchTestHook = {
@@ -22,6 +26,7 @@ export function exposeTestHook(session: CoreSession, viewport: Viewport): () => 
     viewport,
     whenIdle: async () => {
       await document.fonts.ready;
+      await whenCalculated(session);
       await viewport.whenIdle();
     },
   };

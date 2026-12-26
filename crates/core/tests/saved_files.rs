@@ -105,6 +105,24 @@ fn session_1_sharp() -> Session {
     session
 }
 
+/// What came with version 2: effects. Two linked copies with the same ones, one of them switched
+/// off, and an object that is being edited below its effect.
+fn session_2() -> Session {
+    let mut session = Session::new(Document::with_starting_cube().unwrap());
+    for json in [
+        r#"{"name":"object.duplicate","params":{"objects":[2],"offset":[0,3,0],"linked":true}}"#,
+        r#"{"name":"modifier.add","params":{"objects":[2,3],"modifier":{"kind":"mirror","offset":1.5}}}"#,
+        r#"{"name":"modifier.add","params":{"objects":[2,3],"modifier":{"kind":"mirror","axis":"z","keep":"negative","offset":0.25}}}"#,
+        r#"{"name":"modifier.setEnabled","params":{"objects":[2,3],"index":1,"enabled":false}}"#,
+        r#"{"name":"edit.start","params":{"object":3,"kind":"faces"}}"#,
+        r#"{"name":"edit.select","params":{"elements":{"faces":[1]}}}"#,
+        r#"{"name":"mesh.move","params":{"offset":[0,0,0.5]}}"#,
+    ] {
+        session.execute(command(json)).unwrap();
+    }
+    session
+}
+
 /// Every kind of line that version 1 of the journal has.
 fn go_on_1(session: &mut Session) {
     // Takes back the outer group and the hidden plane that were there when the file was saved.
@@ -177,6 +195,28 @@ fn a_file_of_version_1_opens_with_its_sharp_edges() {
     assert_eq!(recovered.document(), session.document());
 }
 
+#[test]
+fn a_file_of_version_2_opens_with_its_effects() {
+    let file = read("v2.polyfinch");
+    let mut session = Session::default();
+    session.open(&file).unwrap();
+    assert_eq!(session.document(), session_2().document());
+    let infos = session.document().object_infos().unwrap();
+    let [a, b] = &infos[..] else {
+        panic!("two objects");
+    };
+    assert_eq!((a.mesh_id, a.modifiers.len()), (b.mesh_id, 2));
+    assert_eq!((a.size, a.face_count), ([4.0, 1.0, 1.5], 12));
+
+    // The journal goes on from there.
+    let on = r#"{"name":"modifier.setEnabled","params":{"objects":[2],"index":1,"enabled":true}}"#;
+    session.execute(command(on)).unwrap();
+    let journal = session.take_journal();
+    let mut recovered = Session::default();
+    assert_eq!(recovered.recover(Some(&file), &journal).unwrap().lost, 0);
+    assert_eq!(recovered.document(), session.document());
+}
+
 /// Program version 0.1.0 wrote this one: joining two objects had tied 2 and 4 to each other. It
 /// could not open the file again, and moving 8, which hangs on 4, never came to an end.
 #[test]
@@ -201,6 +241,17 @@ fn a_file_whose_objects_hang_on_each_other_opens() {
 fn a_file_that_another_program_packed_again_opens() {
     let document = Document::from_file(&read("v1-repacked.polyfinch")).unwrap();
     assert_eq!(&document, session_1().document());
+}
+
+#[test]
+fn a_journal_of_version_2_is_replayed() {
+    let journal = String::from_utf8(read("v2.journal.jsonl")).unwrap();
+    for file in [None, Some(read("v2.polyfinch"))] {
+        let mut session = Session::default();
+        let recovery = session.recover(file.as_deref(), &journal).unwrap();
+        assert_eq!(recovery.lost, 0);
+        assert_eq!(session.document(), session_2().document());
+    }
 }
 
 #[test]
@@ -232,16 +283,9 @@ fn write_the_samples_of_a_new_version() {
             Err(error) => println!("{name} stays as it is: {error}"),
         }
     };
-    let mut session = session_1();
+    let mut session = session_2();
     let file = session.save(Some(THUMBNAIL)).unwrap();
     write(format!("v{FORMAT_VERSION}.polyfinch"), &file);
-    let edited = session_1_edited().save(None).unwrap();
-    write(format!("v{FORMAT_VERSION}-edited.polyfinch"), &edited);
-    let images = session_1_images().save(None).unwrap();
-    write(format!("v{FORMAT_VERSION}-images.polyfinch"), &images);
-    let sharp = session_1_sharp().save(None).unwrap();
-    write(format!("v{FORMAT_VERSION}-sharp.polyfinch"), &sharp);
-    go_on_1(&mut session);
     let journal = session.take_journal();
     write(
         format!("v{JOURNAL_VERSION}.journal.jsonl"),

@@ -5,6 +5,7 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  convertFile,
   fileFormats,
   initSync,
   readFile,
@@ -14,7 +15,8 @@ import type { Command, HistoryInfo, ObjectInfo, Shape } from '../session';
 import type { ExportMeasures } from '../session/generated/ExportMeasures';
 import type { ExportOptions } from '../session/generated/ExportOptions';
 import type { FormatInfo } from '../session/generated/FormatInfo';
-import type { Imported } from '../session/generated/Imported';
+import type { ObjectUpdate } from '../session/generated/ObjectUpdate';
+import { updated } from '../session/listing';
 
 // Can other programs read what the core writes? Here the loaders of three.js answer, which share
 // no code with it. These tests run the real WASM: build it first (`npm run wasm:dev`).
@@ -24,7 +26,13 @@ beforeAll(() => {
   initSync({ module: readFileSync(wasmFile) });
 });
 
-const objectsOf = (session: Session) => JSON.parse(session.objects()) as ObjectInfo[];
+const known = new WeakMap<Session, readonly ObjectInfo[]>();
+function objectsOf(session: Session): readonly ObjectInfo[] {
+  const update = JSON.parse(session.objectUpdate()) as ObjectUpdate;
+  const objects = updated(known.get(session) ?? [], update);
+  known.set(session, objects);
+  return objects;
+}
 const run = (session: Session, command: Command) => session.execute(JSON.stringify(command));
 
 function emptySession(): Session {
@@ -76,7 +84,7 @@ const shapes: Shape[] = [
 ];
 
 function write(session: Session, options: ExportOptions): ArrayBuffer {
-  const bytes = session.exportFile(JSON.stringify(options));
+  const bytes = convertFile(session.snapshot(), JSON.stringify(options));
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
@@ -231,7 +239,7 @@ describe('an import', () => {
 
     const session = emptySession();
     const options = JSON.stringify({ format: 'gltf', name: 'kite' });
-    const answer = session.importFile(bytes, options);
+    const answer = session.addParcel(readFile(bytes, options, () => undefined));
     expect(answer).not.toContain('"points":');
     expect(JSON.parse(answer)).toMatchObject({
       change: { kind: 'execute', command: { name: 'object.import', params: { meshes: [] } } },
@@ -250,29 +258,19 @@ describe('an import', () => {
     expect(objectsOf(session)).toEqual([]);
     expect(session.redo()).not.toContain('"points":');
     expect(objectsOf(session)).toHaveLength(2);
-
-    // The way through a worker ends in the same scene.
-    const { command, warnings } = JSON.parse(readFile(bytes, options)) as Imported;
-    const other = emptySession();
-    run(other, command);
-    expect(warnings).toEqual([]);
-    expect(other.objects()).toBe(session.objects());
   });
 
   it('refuses what is no model and says which formats there are', () => {
     const formats = JSON.parse(fileFormats()) as FormatInfo[];
     expect(formats.map(({ id }) => id)).toEqual(['gltf', 'obj', 'stl']);
-    const session = emptySession();
-    const before = session.history();
     for (const { id } of formats) {
-      const read = () =>
-        session.importFile(new Uint8Array([1, 2, 3]), JSON.stringify({ format: id }));
+      const file = new Uint8Array([1, 2, 3]);
+      const read = () => readFile(file, JSON.stringify({ format: id }), () => undefined);
       expect(read).toThrow(
         expect.objectContaining({
           messageKey: expect.stringMatching(/^error\.import\./) as string,
         }),
       );
     }
-    expect(session.history()).toBe(before);
   });
 });

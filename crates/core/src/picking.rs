@@ -44,7 +44,7 @@ impl Document {
         let mut nearest: Option<RayHit> = None;
         // How far in front the nearest one is drawn; higher is nearer to the eye.
         let mut layer = 0;
-        for (id, object) in self.visible_objects() {
+        for (id, object) in self.seen_objects() {
             let Some(own_layer) = layer_of(object).filter(|&own| own >= layer) else {
                 continue;
             };
@@ -56,7 +56,7 @@ impl Document {
             };
             let limit = nearest.filter(|_| own_layer == layer);
             let limit = limit.map_or(f64::INFINITY, |hit| hit.distance);
-            if let Some((distance, face)) = first_face(self.evaluated(object)?.mesh, local, limit) {
+            if let Some((distance, face)) = first_face(self.evaluated(id)?.mesh, local, limit) {
                 layer = own_layer;
                 nearest = Some(RayHit {
                     object: id,
@@ -71,9 +71,9 @@ impl Document {
 
     /// The corners of one face in world space, in order around it; empty for an unknown face.
     /// Together with `ray_query` this finds the corner nearest to the pointer.
-    pub fn face_corners(&self, object: ObjectId, face: u32) -> Result<Vec<[f64; 3]>, CoreError> {
-        let object = self.object(object)?;
-        let mesh = self.evaluated(object)?.mesh;
+    pub fn face_corners(&self, id: ObjectId, face: u32) -> Result<Vec<[f64; 3]>, CoreError> {
+        let object = self.object(id)?;
+        let mesh = self.evaluated(id)?.mesh;
         let space = LocalSpace::of(object);
         let corners = mesh.faces().nth(face as usize).unwrap_or_default();
         Ok(corners
@@ -91,10 +91,10 @@ impl Document {
             return Ok(Vec::new());
         };
         let mut found = Vec::new();
-        for (id, object) in self.visible_objects() {
+        for (id, object) in self.seen_objects() {
             let space = LocalSpace::of(object);
             let local = planes.map(|plane| space.plane_in(plane));
-            let mesh = self.evaluated(object)?.mesh;
+            let mesh = self.evaluated(id)?.mesh;
             let is_found = match object.image {
                 Some(card) => !card.look.locked && lies_inside(mesh, &local),
                 None => reaches_into(mesh, &local),

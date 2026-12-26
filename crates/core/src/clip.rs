@@ -73,6 +73,8 @@ impl Document {
         // Only now: a group around a whole one had something in it until then.
         part.drop_empty_groups();
         part.select(BTreeSet::new());
+        // Nothing new is calculated for this; only the numbers of the results may be others.
+        part.refresh_results();
         part
     }
 
@@ -171,14 +173,23 @@ impl Document {
         Ok(copies)
     }
 
-    /// Copies, which still follow what their originals follow, follow each other if they can.
+    /// Copies, which still refer to what their originals refer to, refer to each other if they can:
+    /// what they follow, and the partners of their effects.
     fn follow_like(&mut self, copies: &BTreeMap<ObjectId, ObjectId>) -> Result<(), CoreError> {
+        let copy_of = |id: Option<ObjectId>| id.and_then(|id| copies.get(&id)).copied();
         for &copy in copies.values() {
-            let Some(leader) = self.object(copy)?.follows else {
-                continue;
-            };
-            if let Some(&leader) = copies.get(&leader) {
-                self.object_mut(copy)?.follows = Some(leader);
+            let object = self.object(copy)?;
+            let leader = copy_of(object.follows);
+            let partners = object.modifiers.iter();
+            let partners: Vec<_> = partners.map(|it| copy_of(it.modifier.partner())).collect();
+            if leader.is_some() || partners.iter().any(Option::is_some) {
+                let object = self.object_mut(copy)?;
+                object.follows = leader.or(object.follows);
+                for (step, partner) in object.modifiers.iter_mut().zip(partners) {
+                    if partner.is_some() {
+                        step.modifier.set_partner(partner);
+                    }
+                }
             }
         }
         Ok(())

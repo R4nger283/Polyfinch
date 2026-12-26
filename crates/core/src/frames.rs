@@ -181,7 +181,7 @@ fn leader(document: &Document, unit: &BTreeSet<ObjectId>) -> Result<Option<Trans
 
 /// Where the origin of a new shape would be that is as large as all of them.
 fn base(document: &Document, unit: &BTreeSet<ObjectId>) -> Result<[f32; 3], CoreError> {
-    let bounds = document.exact_bounds_of(unit.iter().copied())?;
+    let bounds = document.exact_bounds_of_model(unit, document.solids())?;
     let bounds = bounds.unwrap_or_default();
     let [x, y, _] = std::array::from_fn(|axis| f32::midpoint(bounds.min[axis], bounds.max[axis]));
     Ok([x, y, bounds.min[2]])

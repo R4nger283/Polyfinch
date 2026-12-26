@@ -604,12 +604,7 @@ fn how_long_everything_takes() {
         through: false,
     };
     look("line of the knife", &mut || {
-        drop(
-            session
-                .document()
-                .knife_line(&path, sight, &mut crate::KnifeMemory::default())
-                .unwrap(),
-        );
+        drop(session.document().knife_line(&path, sight).unwrap());
     });
     let ray = crate::picking::Ray {
         origin: [0.1, -5.0, 1.0],

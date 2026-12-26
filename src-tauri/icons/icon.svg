@@ -1,26 +1,28 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- Placeholder drawn for this project: one body, faceted on the left and smooth on the
-       right (drawn for the earlier name).
+  <!-- The finch of Polyfinch, drawn from nothing for this project.
        Windows and tauri.conf.json only need icon.ico. To make it again:
        npx tauri icon src-tauri/icons/icon.svg -o <temporary folder>
        then copy icon.ico from there; the other files are for other systems. -->
-  <defs>
-    <radialGradient id="smooth" gradientUnits="userSpaceOnUse" cx="600" cy="330" r="640">
-      <stop offset="0" stop-color="#8ff0d6" />
-      <stop offset="0.45" stop-color="#2fb9a4" />
-      <stop offset="1" stop-color="#0c5560" />
-    </radialGradient>
-  </defs>
-  <path d="M560 48 A464 464 0 0 1 560 976 L700 640 L620 330 Z" fill="url(#smooth)" />
-  <g stroke-linejoin="round" stroke-width="6">
-    <path d="M560 48 L620 330 L330 390 Z" fill="#a9f7e2" stroke="#a9f7e2" />
-    <path d="M560 48 L330 390 L170 200 Z" fill="#5fdcc3" stroke="#5fdcc3" />
-    <path d="M170 200 L330 390 L48 560 Z" fill="#34b5a5" stroke="#34b5a5" />
-    <path d="M620 330 L700 640 L330 390 Z" fill="#4fcdb6" stroke="#4fcdb6" />
-    <path d="M330 390 L700 640 L370 730 Z" fill="#2a9f95" stroke="#2a9f95" />
-    <path d="M330 390 L370 730 L48 560 Z" fill="#1f8784" stroke="#1f8784" />
-    <path d="M48 560 L370 730 L230 880 Z" fill="#14686d" stroke="#14686d" />
-    <path d="M370 730 L560 976 L230 880 Z" fill="#0d4f59" stroke="#0d4f59" />
-    <path d="M370 730 L700 640 L560 976 Z" fill="#17757a" stroke="#17757a" />
-  </g>
+<defs><linearGradient id="t" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#34766a"/><stop offset="1" stop-color="#0d2c31"/></linearGradient><clipPath id="k"><rect x="32" y="32" width="960" height="960" rx="216"/></clipPath></defs>
+<rect x="32" y="32" width="960" height="960" rx="216" fill="url(#t)"/><g clip-path="url(#k)"><path d="M250 330 L420 150 L500 350 Z" fill="#b5f3db" stroke="#b5f3db" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M420 150 L620 140 L500 350 Z" fill="#aef1d9" stroke="#aef1d9" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M620 140 L738 262 L500 350 Z" fill="#65d5b7" stroke="#65d5b7" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M738 262 L600 520 L500 350 Z" fill="#5dcfb2" stroke="#5dcfb2" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M738 262 L706 580 L600 520 Z" fill="#177d73" stroke="#177d73" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M250 330 L500 350 L330 560 Z" fill="#aaefd7" stroke="#aaefd7" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M500 350 L600 520 L330 560 Z" fill="#73ddbf" stroke="#73ddbf" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M250 330 L330 560 L120 620 Z" fill="#a6eed5" stroke="#a6eed5" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M706 580 L760 760 L600 520 Z" fill="#e5c8a3" stroke="#e5c8a3" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M600 520 L760 760 L560 760 Z" fill="#e5c8a3" stroke="#e5c8a3" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M600 520 L560 760 L330 560 Z" fill="#faecd3" stroke="#faecd3" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M760 760 L860 1060 L560 760 Z" fill="#eed7b5" stroke="#eed7b5" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M560 760 L860 1060 L610 1060 Z" fill="#e8cca8" stroke="#e8cca8" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M560 760 L610 1060 L330 1060 Z" fill="#ebd2af" stroke="#ebd2af" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M120 620 L330 560 L260 800 Z" fill="#279a8f" stroke="#279a8f" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M330 560 L560 760 L260 800 Z" fill="#1a8a84" stroke="#1a8a84" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M120 620 L260 800 L-20 1060 Z" fill="#2b9f92" stroke="#2b9f92" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M260 800 L330 1060 L-20 1060 Z" fill="#137474" stroke="#137474" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M260 800 L560 760 L330 1060 Z" fill="#137474" stroke="#137474" stroke-width="1.6" stroke-linejoin="round"/><path d="M738 262 L930 452 L764 428 Z" fill="#fb9f4d" stroke="#fb9f4d" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M764 428 L930 452 L706 580 Z" fill="#e06e22" stroke="#e06e22" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M738 262 L764 428 L706 580 Z" fill="#ffb66b" stroke="#ffb66b" stroke-width="1.6" stroke-linejoin="round"/><circle cx="590" cy="350" r="50" fill="#0a2024"/><circle cx="606" cy="332" r="17" fill="#fff"/></g>
 </svg>

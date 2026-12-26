@@ -25,6 +25,15 @@ export function requireSelection(session: CoreSession): ObjectId[] {
   return chosen;
 }
 
+/** For tools that need a shape: a reference picture has none. */
+export function refusePictures(session: CoreSession): void {
+  requireSelection(session);
+  const chosen = session.objects().filter(({ selected }) => selected);
+  if (chosen.every(({ image }) => image)) {
+    throw new CoreError('image.noGeometry', 'error.image.noGeometry');
+  }
+}
+
 /** For buttons: one that changes nothing says so, as the core does by itself for most of them. */
 export function changeSomething(session: CoreSession, command: Command): void {
   if (session.execute(command).changedObjects.length > 0) return;

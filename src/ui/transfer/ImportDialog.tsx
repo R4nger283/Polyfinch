@@ -12,6 +12,8 @@ import { units } from './units';
 
 /** What the last import brought, for as long as its window is open. */
 export interface ImportReview {
+  /** Its name. */
+  file: string;
   bytes: Uint8Array;
   options: Required<ImportOptions>;
   format: FormatInfo;
@@ -24,17 +26,18 @@ export interface ImportReview {
  */
 export function ImportDialog({ context, review }: { context: ToolContext; review: ImportReview }) {
   const { session, viewport } = context;
-  const { bytes, format, warnings } = review;
+  const { format, warnings } = review;
   const { t } = useTranslation();
   const openDialog = useUi((state) => state.openDialog);
   const [options, setOptions] = useState(review.options);
   const size = useSessionValue(session, measureSelected);
 
-  function change(next: Partial<ImportOptions>) {
+  async function change(next: Partial<ImportOptions>) {
     const changed = { ...options, ...next };
-    if (!importAgain(session, bytes, changed)) return;
+    // At once: a choice that only shows after the work looks as if it had not been taken.
     setOptions(changed);
-    viewport.showSelected();
+    if (await importAgain(session, review, changed)) viewport.showSelected();
+    else setOptions(options);
   }
 
   return (
@@ -82,7 +85,7 @@ export function ImportDialog({ context, review }: { context: ToolContext; review
             value={options.unit}
             choices={units.map((value) => ({ value, text: t(`transfer.unit.${value}`) }))}
             onChange={(unit) => {
-              change({ unit });
+              void change({ unit });
             }}
           />
         )}
@@ -96,7 +99,7 @@ export function ImportDialog({ context, review }: { context: ToolContext; review
               text: t(value === format.up ? 'import.up.keep' : 'import.up.turn'),
             }))}
             onChange={(up) => {
-              change({ up });
+              void change({ up });
             }}
           />
         )}

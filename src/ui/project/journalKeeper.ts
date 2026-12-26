@@ -3,7 +3,7 @@ import type { CoreSession } from '../../session';
 
 type KeeperSession = Pick<
   CoreSession,
-  'takeJournal' | 'isModified' | 'save' | 'saveCopy' | 'markSaved'
+  'takeJournal' | 'needsCopy' | 'isModified' | 'save' | 'saveCopy' | 'markSaved'
 >;
 type KeeperStore = Pick<Recovery, 'start' | 'appendJournal' | 'writeAutosave'>;
 
@@ -55,6 +55,17 @@ export function createJournalKeeper(
   let newLines = 0;
 
   function follow() {
+    keep();
+    // Later, because the window has just had enough to do with whatever was that large.
+    if (session.needsCopy()) setTimeout(copyIfNeeded);
+  }
+
+  function copyIfNeeded() {
+    // While the user's file is being written, `start` comes afterwards and looks again.
+    if (isKept && !sinceSave && session.needsCopy()) copy().catch(onProblem);
+  }
+
+  function keep() {
     const lines = session.takeJournal().split('\n').filter(Boolean);
     sinceSave?.push(...lines);
     held.push(...lines);
@@ -64,6 +75,16 @@ export function createJournalKeeper(
     missingBase = null;
     newLines += held.length;
     for (const line of held.splice(0)) store.appendJournal(line).catch(onProblem);
+  }
+
+  async function copy() {
+    keep();
+    const bytes = session.saveCopy();
+    const written = store.writeAutosave(bytes);
+    // These lines begin with the one that names the copy, so they belong behind it.
+    keep();
+    newLines = 0;
+    await written;
   }
 
   function start(document: OpenDocument, lines: string[], base: Uint8Array | null = null) {
@@ -98,13 +119,7 @@ export function createJournalKeeper(
     },
     async autosave() {
       if (newLines === 0 || sinceSave) return;
-      follow();
-      const bytes = session.saveCopy();
-      const written = store.writeAutosave(bytes);
-      // These lines begin with the one that names the copy, so they belong behind it.
-      follow();
-      newLines = 0;
-      await written;
+      await copy();
     },
   };
 }

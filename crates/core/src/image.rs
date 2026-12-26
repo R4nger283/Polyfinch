@@ -460,8 +460,10 @@ pub(crate) fn add_card(
         visible: true,
         mesh,
         image: Some(Card { image, look }),
+        hole: false,
         group: None,
         follows: None,
+        modifiers: vec![],
     }))
 }
 

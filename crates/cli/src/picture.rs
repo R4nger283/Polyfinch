@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::f64::consts::{FRAC_PI_2, PI};
 
 use glam::{DVec3, Quat, Vec3};
-use polyfinch_core::{Bounds, CoreError, Document, ObjectId};
+use polyfinch_core::{Bounds, CoreError, Document, ObjectId, Role};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -155,11 +155,13 @@ impl Studio {
         let mut triangles = Vec::new();
         let mut colors = Vec::new();
         let mut all: Option<Bounds> = None;
-        for id in document.object_ids() {
+        for (id, role) in document.roles() {
             let object = document.object(id)?;
             // Nothing here can decode a reference picture, and a blank card would hide things.
-            let is_wanted = object.image.is_none()
-                && wanted.map_or(object.visible, |wanted| wanted.contains(&id));
+            // And what is at work in others would fill the holes that it makes.
+            let is_shown = object.visible && role != Role::Tool;
+            let is_wanted =
+                object.image.is_none() && wanted.map_or(is_shown, |wanted| wanted.contains(&id));
             let Some(bounds) = document.exact_bounds(id)?.filter(|_| is_wanted) else {
                 continue;
             };
@@ -168,7 +170,7 @@ impl Studio {
             colors.push((id, name));
             let color = if is_colorful { color } else { CLAY };
 
-            let mesh = document.evaluated(object)?.id;
+            let mesh = document.evaluated(id)?.id;
             let buffers = document.render_buffers(mesh)?;
             let transform = object.transform;
             let rotation = Quat::from_array(transform.rotation);

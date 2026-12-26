@@ -37,6 +37,11 @@ impl Space {
         self.shift(point - self.position)
     }
 
+    /// As large as it is in the world, but not turned.
+    pub fn stretched(self, way: DVec3) -> DVec3 {
+        self.scale * way
+    }
+
     /// A way in the world as a way in the object's own space.
     pub fn shift(self, way: DVec3) -> DVec3 {
         self.rotation.inverse() * way / self.scale
@@ -67,6 +72,19 @@ pub(crate) fn area_normal(corners: &[DVec3]) -> DVec3 {
     let next = corners.iter().cycle().skip(1);
     let pairs = corners.iter().zip(next);
     pairs.map(|(&a, &b)| (a - origin).cross(b - origin)).sum()
+}
+
+/// The same, but zero for a face without an area: what is left of it then are rounding errors,
+/// which point anywhere. They grow with the distance from `origin`.
+pub(crate) fn clear_normal(corners: &[DVec3], origin: DVec3) -> DVec3 {
+    let normal = area_normal(corners);
+    let longest = |lengths: &mut dyn Iterator<Item = f64>| lengths.fold(0.0, f64::max);
+    let width = longest(&mut corners.iter().map(|place| place.distance(corners[0])));
+    let away = longest(&mut corners.iter().map(|place| place.distance(origin)));
+    match normal.length() > width * (width + away) * 1e-6 {
+        true => normal,
+        false => DVec3::ZERO,
+    }
 }
 
 /// Without anything else to go by, a surface faces up, or to the front if it stands upright.

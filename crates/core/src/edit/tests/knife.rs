@@ -467,7 +467,7 @@ fn with_mirror_editing_the_other_side_is_cut_too() {
 #[test]
 fn the_window_learns_which_place_is_meant() {
     let session = edit(cube(1.0).unwrap(), crooked());
-    let (mut found, mut memory) = (vec![], KnifeMemory::default());
+    let mut found = vec![];
     let eye = crooked().apply([0.3, -0.4, 5.0]).map(f64::from);
     let mut path = vec![];
     for place in [
@@ -501,7 +501,7 @@ fn the_window_learns_which_place_is_meant() {
         path.push(hit.place);
         if path.len() == 3 {
             let line = session.document();
-            let line = line.knife_line(&path, sight, &mut memory).unwrap();
+            let line = line.knife_line(&path, sight).unwrap();
             assert_eq!(line.len(), 4);
             let mut session = edit(cube(1.0).unwrap(), crooked());
             let command = Command::Knife {
@@ -511,9 +511,8 @@ fn the_window_learns_which_place_is_meant() {
             };
             run(&mut session, command);
             assert_eq!(counts(mesh(&session)), (10, 15, 7));
-            // The edge is in two parts now, whatever the memory knows about the mesh before.
-            let line = session.document().knife_line(&path, sight, &mut memory);
-            assert!(line.is_err());
+            // The edge is in two parts now.
+            assert!(session.document().knife_line(&path, sight).is_err());
         }
     }
     assert_eq!(found, ["point", "face", "middle", "edge"]);
@@ -561,22 +560,13 @@ fn measure_the_knife() {
         timed("query", &|| _ = place([0.21, -0.12]));
         // The eye of both is the same, and the direction does not matter then.
         let (path, sight) = ([place([-0.2, -0.3]), place([0.3, 0.2])], look([0.0; 2]).1);
-        let memory = std::cell::RefCell::new(KnifeMemory::default());
-        let line = || {
-            document
-                .knife_line(&path, sight, &mut memory.borrow_mut())
-                .unwrap()
-        };
+        let line = || document.knife_line(&path, sight).unwrap();
         println!(
             "{} triangles, {} pieces",
             mesh(&session).triangle_count(),
             line().len() / 2
         );
         timed("line", &|| _ = line());
-        timed("line, without the memory", &|| {
-            memory.take();
-            line();
-        });
         let start = std::time::Instant::now();
         run(
             &mut session.clone(),

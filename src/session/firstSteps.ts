@@ -10,7 +10,7 @@ import type { Command, CoreSession, Ray, Sight } from './types';
 export function takeFirstSteps(session: CoreSession): void {
   const look = () => {
     session.objects().forEach(({ meshId }) => {
-      session.withRenderBuffers(meshId, () => undefined);
+      session.withMeshDrawing(meshId, false, { whole: () => undefined, part: () => undefined });
     });
     session.groups();
     session.images();
@@ -18,6 +18,7 @@ export function takeFirstSteps(session: CoreSession): void {
     session.steps();
     session.counts();
     if (session.isModified()) session.takeJournal();
+    session.needsCopy();
   };
   const run = (command: Command) => {
     session.execute(command);

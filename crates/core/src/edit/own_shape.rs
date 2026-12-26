@@ -10,6 +10,7 @@ use super::check_range;
 use super::space::exact;
 use crate::document::{Document, MeshId, ObjectId};
 use crate::error::CoreError;
+use crate::modifiers::{self, Moved};
 use crate::transform::Transform;
 
 /// Which parts of the transform go into the geometry.
@@ -143,6 +144,13 @@ pub(crate) fn apply_transform(
             }
         }
         for (id, to) in objects {
+            if !reshape.moves_nothing() {
+                let moved = Moved {
+                    turn: reshape.turn,
+                    shift: reshape.shift,
+                };
+                modifiers::follow(document, id, moved)?;
+            }
             let object = document.object_mut(id)?;
             object.transform = to;
             object.mesh = own;

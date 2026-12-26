@@ -3,8 +3,9 @@
 use crate::clip::Clip;
 use crate::document::{Document, ObjectId};
 use crate::error::CoreError;
-use crate::mesh::Bounds;
+use crate::mesh::{Bounds, MeshData};
 use crate::shapes::Shape;
+use crate::text::Text;
 
 /// How many steps to look in every direction before giving up.
 const REACH: i32 = 20;
@@ -12,7 +13,16 @@ const REACH: i32 = 20;
 impl Document {
     /// A free place on the ground for the middle of a new shape, as close to `near` as possible.
     pub fn place_for(&self, shape: &Shape, near: [f32; 2]) -> Result<[f32; 3], CoreError> {
-        let bounds = shape.mesh()?.bounds().unwrap_or_default();
+        Ok(self.place_for_mesh(&shape.mesh()?, near))
+    }
+
+    /// The same for the middle of a new text.
+    pub fn place_for_text(&self, text: &Text, near: [f32; 2]) -> Result<[f32; 3], CoreError> {
+        Ok(self.place_for_mesh(&text.mesh()?, near))
+    }
+
+    fn place_for_mesh(&self, mesh: &MeshData, near: [f32; 2]) -> [f32; 3] {
+        let bounds = mesh.bounds().unwrap_or_default();
         let size = bounds.size();
         // Round numbers that suit the size: half metres for something of one metre.
         let unit = 10_f32.powf(size[0].max(size[1]).max(1e-6).log10().floor()) / 2.0;
@@ -21,7 +31,7 @@ impl Document {
             if value.is_finite() { value } else { 0.0 }
         });
         let [x, y] = self.free_shift(shifted(bounds, start), true);
-        Ok([start[0] + x, start[1] + y, 0.0])
+        [start[0] + x, start[1] + y, 0.0]
     }
 
     /// How far to move copies of these objects so that they stand beside everything else.

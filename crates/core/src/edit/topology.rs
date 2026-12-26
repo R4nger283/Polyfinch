@@ -46,7 +46,7 @@ pub(crate) struct Topology<'a> {
     links: Arc<Links>,
 }
 
-/// The table without its mesh, for whoever wants to keep it.
+/// The table without its mesh, for whoever wants to keep it ([`Topology::of`]).
 #[derive(Debug)]
 pub(crate) struct Links {
     /// Lower point first, in rising order. Also the loose ones.
@@ -58,8 +58,8 @@ pub(crate) struct Links {
     edges_of_point: Lists,
 }
 
-impl<'a> Topology<'a> {
-    pub fn of(mesh: &'a MeshData) -> Self {
+impl Links {
+    fn of(mesh: &MeshData) -> Self {
         let corners = mesh.corners();
         let point_count = mesh.point_count();
         let mut face_of_corner = Vec::with_capacity(corners.len());
@@ -96,32 +96,31 @@ impl<'a> Topology<'a> {
 
         let ends = edges.iter().zip(0_u32..);
         let ends = ends.flat_map(|(&[a, b], edge)| [(a, edge), (b, edge)]);
-        let links = Links {
+        Self {
             corners_of_edge: Lists::new(edges.len(), edge_of_corner.iter().copied().zip(0..)),
             corners_of_point: Lists::new(point_count, corners.iter().copied().zip(0..)),
             edges_of_point: Lists::new(point_count, ends),
             edges,
             edge_of_corner,
             face_of_corner,
-        };
-        Self::with(mesh, Arc::new(links))
+        }
     }
+}
 
-    /// With a table that was made from this very mesh.
-    pub fn with(mesh: &'a MeshData, links: Arc<Links>) -> Self {
+impl<'a> Topology<'a> {
+    /// Costs nothing as long as somebody keeps the table of this mesh or of one in which only
+    /// points are elsewhere.
+    pub fn of(mesh: &'a MeshData) -> Self {
+        let links = mesh.links().unwrap_or_else(|| {
+            let links = Arc::new(Links::of(mesh));
+            mesh.remember_links(&links);
+            links
+        });
         Self { mesh, links }
     }
 
     pub fn links(&self) -> Arc<Links> {
         self.links.clone()
-    }
-
-    /// The table of another mesh, often one in which only points have moved.
-    pub fn for_mesh(self, mesh: &MeshData) -> Topology<'_> {
-        match mesh.has_parts_of(self.mesh) {
-            true => Topology { mesh, ..self },
-            false => Topology::of(mesh),
-        }
     }
 
     pub fn edge_count(&self) -> usize {

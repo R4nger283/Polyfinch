@@ -1,0 +1,10 @@
+
+{"n":0,"do":"new","journal":2,"app":"0.1.0","document":{"lastId":2,"selection":[],"objects":[{"id":2,"name":{"key":"shape.cube","custom":null,"number":1},"transform":{"position":[0.0,0.0,0.0],"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0]},"visible":true,"data":1,"group":null,"follows":null}],"removedObjects":[],"groups":[],"removedGroups":[],"data":[{"id":1,"kind":"mesh","content":{"corners":24,"faces":6,"points":8},"buffer":"AAAAvwAAAL8AAAAAAAAAPwAAAL8AAAAAAAAAPwAAAD8AAAAAAAAAvwAAAD8AAAAAAAAAvwAAAL8AAIA/AAAAPwAAAL8AAIA/AAAAPwAAAD8AAIA/AAAAvwAAAD8AAIA/AAAAAAQAAAAIAAAADAAAABAAAAAUAAAAGAAAAAAAAAADAAAAAgAAAAEAAAAEAAAABQAAAAYAAAAHAAAAAAAAAAEAAAAFAAAABAAAAAEAAAACAAAABgAAAAUAAAACAAAAAwAAAAcAAAAGAAAAAwAAAAAAAAAEAAAABwAAAA=="}],"removedData":[]}}
+{"n":1,"do":"execute","command":{"name":"object.duplicate","params":{"objects":[2],"offset":[0.0,3.0,0.0],"linked":true}}}
+{"n":2,"do":"execute","command":{"name":"modifier.add","params":{"objects":[2,3],"modifier":{"kind":"mirror","axis":"x","keep":"positive","offset":1.5}}}}
+{"n":3,"do":"execute","command":{"name":"modifier.add","params":{"objects":[2,3],"modifier":{"kind":"mirror","axis":"z","keep":"negative","offset":0.25}}}}
+{"n":4,"do":"execute","command":{"name":"modifier.setEnabled","params":{"objects":[2,3],"index":1,"enabled":false}}}
+{"n":5,"do":"execute","command":{"name":"edit.start","params":{"object":3,"kind":"faces"}}}
+{"n":6,"do":"execute","command":{"name":"edit.select","params":{"elements":{"faces":[1]},"how":"replace"}}}
+{"n":7,"do":"execute","command":{"name":"mesh.move","params":{"offset":[0.0,0.0,0.5]}}}
+{"n":8,"do":"saved","file":"2d75b6071d2dd42d"}

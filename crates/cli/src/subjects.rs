@@ -15,11 +15,11 @@ pub struct Subject {
     commands: &'static [&'static str],
 }
 
-pub const SUBJECTS: [Subject; 7] = [
+pub const SUBJECTS: [Subject; 8] = [
     Subject {
         name: "objects",
-        about: "Whole objects: add ready-made shapes, give them exact sizes, places and turns, copy, name, hide and delete them. Enough for models out of simple shapes, such as furniture.",
-        commands: &["object.", "selection."],
+        about: "Whole objects: add ready-made shapes and words in thick letters, give them exact sizes, places and turns, copy, name, hide and delete them. Enough for models out of simple shapes, such as furniture.",
+        commands: &["object.", "text.", "selection."],
     },
     Subject {
         name: "arranging",
@@ -35,16 +35,23 @@ pub const SUBJECTS: [Subject; 7] = [
     },
     Subject {
         name: "geometry",
-        about: "What an object is made of, as a whole: build it from points and faces, join several into one, move its origin, make its surface look smooth or flat.",
+        about: "What an object is made of, as a whole: build it from points and faces, join several into one, cut holes with other objects, move its origin, make its surface look smooth or flat.",
         commands: &[
             "object.import",
             "object.join",
+            "object.combine",
+            "object.setHole",
             "object.setOrigin",
             "object.applyTransform",
             "object.makeUnique",
             "object.setSmooth",
             "object.smoothByAngle",
         ],
+    },
+    Subject {
+        name: "effects",
+        about: "Effects on whole objects that never change their geometry and can be adjusted or removed at any time: a mirror image of one side. Better than doing the same by hand.",
+        commands: &["modifier."],
     },
     Subject {
         name: "selecting",

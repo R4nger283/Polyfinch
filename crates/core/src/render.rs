@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use glam::{DVec3, Vec3};
 
 use crate::edit::{Sets, Topology};
@@ -94,35 +96,141 @@ pub(crate) fn curved_normals(mesh: &MeshData) -> Option<Vec<[f32; 3]>> {
         return None;
     }
     let topology = Topology::of(mesh);
-    let place = |corner: u32| {
-        let point = mesh.points()[topology.point(corner) as usize];
-        Vec3::from(point).as_dvec3()
-    };
     let flat = face_normals(mesh);
-    let normal = |corner: u32| Vec3::from(flat[topology.face(corner) as usize]).as_dvec3();
-    let is_smooth = |corner: u32| mesh.is_smooth(topology.face(corner) as usize);
-
-    let mut joined = Sets::new(mesh.corner_count());
-    each_curve(&topology, &flat, |[a, b]| {
-        joined.join(a, topology.next(b));
-        joined.join(topology.next(a), b);
+    let mut curves = vec![false; topology.edge_count()];
+    each_curve(&topology, &flat, |[a, _]| {
+        curves[topology.edge(a) as usize] = true;
     });
-    let corners = 0..mesh.corner_count() as u32;
-    let mut sums = vec![DVec3::ZERO; mesh.corner_count()];
-    for corner in corners.clone().filter(|&corner| is_smooth(corner)) {
-        let next = place(topology.next(corner)) - place(corner);
-        let previous = place(topology.previous(corner)) - place(corner);
-        if next.length_squared() * previous.length_squared() > 0.0 {
-            let angle = next.angle_between(previous);
-            sums[joined.find(corner) as usize] += normal(corner) * angle;
+    let faces = (0..).zip(mesh.faces());
+    let mut normals: Vec<_> = faces
+        .flat_map(|(face, corners): (usize, _)| corners.iter().map(move |_| face))
+        .map(|face| flat[face])
+        .collect();
+    let mut fan = Fan::default();
+    for point in 0..mesh.point_count() as u32 {
+        let is_curve = |edge: u32, _| curves[edge as usize];
+        fan.at(&topology, point, &flat, is_curve, |corner, normal| {
+            normals[corner as usize] = normal;
+        });
+    }
+    Some(normals)
+}
+
+/// The same for some corners only. `normals` has those of all `runs`, one after the other, as
+/// they are if the faces are flat.
+pub(crate) fn curve_normals(mesh: &MeshData, runs: &[Range<u32>], normals: &mut [[f32; 3]]) {
+    let topology = Topology::of(mesh);
+    let corners = runs.iter().cloned().flatten();
+    let mut points: Vec<_> = corners.map(|corner| topology.point(corner)).collect();
+    points.sort_unstable();
+    points.dedup();
+    let mut flat = vec![None; mesh.face_count()];
+    let mut positions = Vec::new();
+    for &point in &points {
+        for &corner in topology.corners_at(point) {
+            let face = topology.face(corner);
+            flat[face as usize].get_or_insert_with(|| {
+                positions.clear();
+                let points = topology.points(face).iter();
+                positions.extend(points.map(|&point| mesh.points()[point as usize]));
+                face_normal(&positions)
+            });
         }
     }
-    let normals = corners.map(|corner| {
-        let flat = flat[topology.face(corner) as usize];
-        let sum = sums[joined.find(corner) as usize].try_normalize();
-        sum.map_or(flat, |sum| sum.as_vec3().into())
-    });
-    Some(normals.collect())
+    let flat: Vec<_> = flat.into_iter().map(Option::unwrap_or_default).collect();
+    // Where the corners of each run begin in `normals`.
+    let mut starts = vec![];
+    let mut count = 0;
+    for run in runs {
+        starts.push(count);
+        count += run.len();
+    }
+    let mut fan = Fan::default();
+    for point in points {
+        let is_curve = |edge: u32, sides| {
+            let [a, b] = topology.ends(edge);
+            is_curve(&topology, &flat, mesh.edge_look(a, b), sides)
+        };
+        fan.at(&topology, point, &flat, is_curve, |corner, normal| {
+            let run = runs.partition_point(|run| run.end <= corner);
+            if let Some(range) = runs.get(run).filter(|range| range.contains(&corner)) {
+                normals[starts[run] + (corner - range.start) as usize] = normal;
+            }
+        });
+    }
+}
+
+/// The faces around one point after the other; kept so that not every point needs memory anew.
+#[derive(Default)]
+struct Fan {
+    joined: Vec<u32>,
+    sums: Vec<DVec3>,
+}
+
+impl Fan {
+    /// Calls `found` with every corner of a smooth face at this point and with its normal. `flat`:
+    /// the normals of the faces. `is_curve`: whether a curved surface goes on across an edge, of
+    /// which it gets the number and both sides.
+    fn at(
+        &mut self,
+        topology: &Topology,
+        point: u32,
+        flat: &[[f32; 3]],
+        is_curve: impl Fn(u32, [u32; 2]) -> bool,
+        mut found: impl FnMut(u32, [f32; 3]),
+    ) {
+        let mesh = topology.mesh;
+        let corners = topology.corners_at(point);
+        let Self { joined, sums } = self;
+        joined.clear();
+        joined.extend(0..corners.len() as u32);
+        sums.clear();
+        sums.resize(corners.len(), DVec3::ZERO);
+        let first_of = |joined: &[u32], mut item: u32| {
+            while joined[item as usize] != item {
+                item = joined[item as usize];
+            }
+            item
+        };
+        for &edge in topology.edges_at(point) {
+            let Some([a, b]) = topology.joined_sides(edge) else {
+                continue;
+            };
+            if !is_curve(edge, [a, b]) {
+                continue;
+            }
+            // One of the two faces comes here along the edge, the other one leaves.
+            let here = match topology.point(a) == point {
+                true => [a, topology.next(b)],
+                false => [topology.next(a), b],
+            };
+            let [Ok(a), Ok(b)] = here.map(|corner| corners.binary_search(&corner)) else {
+                continue;
+            };
+            let [a, b] = [a, b].map(|item| first_of(joined, item as u32));
+            joined[a.max(b) as usize] = a.min(b);
+        }
+        let place = |corner: u32| {
+            let point = mesh.points()[topology.point(corner) as usize];
+            Vec3::from(point).as_dvec3()
+        };
+        let smooth = |item: &u32| mesh.is_smooth(topology.face(corners[*item as usize]) as usize);
+        for item in (0..corners.len() as u32).filter(smooth) {
+            let corner = corners[item as usize];
+            let next = place(topology.next(corner)) - place(corner);
+            let previous = place(topology.previous(corner)) - place(corner);
+            if next.length_squared() * previous.length_squared() > 0.0 {
+                let normal = Vec3::from(flat[topology.face(corner) as usize]).as_dvec3();
+                sums[first_of(joined, item) as usize] += normal * next.angle_between(previous);
+            }
+        }
+        for item in (0..corners.len() as u32).filter(smooth) {
+            let corner = corners[item as usize];
+            if let Some(sum) = sums[first_of(joined, item) as usize].try_normalize() {
+                found(corner, sum.as_vec3().into());
+            }
+        }
+    }
 }
 
 /// Calls `found` with both sides of every edge across which a curved surface goes on, by the look
@@ -130,8 +238,6 @@ pub(crate) fn curved_normals(mesh: &MeshData) -> Option<Vec<[f32; 3]>> {
 /// three times as long.
 fn each_curve(topology: &Topology, normals: &[[f32; 3]], mut found: impl FnMut([u32; 2])) {
     let mesh = topology.mesh;
-    let is_smooth = |corner: u32| mesh.is_smooth(topology.face(corner) as usize);
-    let normal = |corner: u32| normals[topology.face(corner) as usize];
     // Both lists are sorted, and every edge with a look is there.
     let mut looks = mesh.edge_looks();
     for edge in 0..topology.edge_count() as u32 {
@@ -145,16 +251,26 @@ fn each_curve(topology: &Topology, normals: &[[f32; 3]], mut found: impl FnMut([
         let Some([a, b]) = topology.joined_sides(edge) else {
             continue;
         };
-        if !is_smooth(a) || !is_smooth(b) {
-            continue;
-        }
-        let is_curve = match look {
-            Some(look) => look == Look::Soft,
-            None => !looks_sharp(normal(a), normal(b)),
-        };
-        if is_curve {
+        if is_curve(topology, normals, look, [a, b]) {
             found([a, b]);
         }
+    }
+}
+
+/// Whether a curved surface goes on across an edge that looks like this and has these two sides.
+fn is_curve(
+    topology: &Topology,
+    normals: &[[f32; 3]],
+    look: Option<Look>,
+    sides: [u32; 2],
+) -> bool {
+    let faces = sides.map(|corner| topology.face(corner) as usize);
+    if !faces.iter().all(|&face| topology.mesh.is_smooth(face)) {
+        return false;
+    }
+    match look {
+        Some(look) => look == Look::Soft,
+        None => !looks_sharp(normals[faces[0]], normals[faces[1]]),
     }
 }
 
