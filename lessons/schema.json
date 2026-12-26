@@ -56,6 +56,10 @@
       "type": "string",
       "description": "A .polyfinch file beside this one. Without it the lesson begins with the document of a new user."
     },
+    "forPrinting": {
+      "const": true,
+      "description": "Begins like \"New for 3D Printing\": a cube of 5 cm on the plate of the printer. Not with startScene."
+    },
     "steps": {
       "type": "array",
       "minItems": 1,
@@ -141,6 +145,10 @@
         },
         "of": {
           "$ref": "#/$defs/ref"
+        },
+        "at": {
+          "$ref": "#/$defs/vector",
+          "description": "Where to look, as shares of the box around the object: from the left, from the front, from below. In the middle if it is left out."
         }
       }
     },
@@ -236,9 +244,14 @@
                 "object.size",
                 "object.place",
                 "object.turn",
+                "object.effects",
+                "object.text",
+                "object.hole",
+                "object.within",
                 "object.gap",
                 "object.support",
                 "edit.mode",
+                "edit.parts",
                 "edit.selection"
               ]
             },
@@ -267,7 +280,8 @@
                 "camera.zoom",
                 "camera.slide",
                 "camera.side",
-                "camera.framing"
+                "camera.framing",
+                "print.verdict"
               ]
             },
             "where": {
@@ -439,6 +453,22 @@
           "properties": {
             "ui": {
               "const": "history.undo"
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ui", "params"],
+          "properties": {
+            "ui": {
+              "const": "print.check"
             },
             "params": {
               "type": "object",

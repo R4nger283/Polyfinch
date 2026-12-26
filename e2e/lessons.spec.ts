@@ -47,6 +47,31 @@ async function expectInPlace(app: Page): Promise<void> {
     .toBe(true);
 }
 
+/** What a step points at can be seen: no panel has scrolled it away, and nothing covers it. */
+async function expectInSight(app: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      app.evaluate(() => {
+        const frames = [...document.querySelectorAll('[data-highlight]')];
+        const hidden = frames.flatMap((frame) => {
+          const id = frame.getAttribute('data-highlight') ?? '';
+          const element = document.querySelector(`[data-tutorial-id="${id}"]`);
+          const {
+            left = 0,
+            top = 0,
+            width = 0,
+            height = 0,
+          } = element?.getBoundingClientRect() ?? {};
+          const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+          // In the 3D view the panel of the lesson may lie over the middle.
+          return id === 'viewport.canvas' || element?.contains(hit) ? [] : [id];
+        });
+        return frames.length > 0 ? hidden : 'no frame';
+      }),
+    )
+    .toEqual([]);
+}
+
 /** Presses its way through the lesson that is open; every step has to come to its end. */
 async function playThrough(app: Page): Promise<void> {
   const panel = byId(app, 'lesson.panel');
@@ -55,7 +80,9 @@ async function playThrough(app: Page): Promise<void> {
     await expect(counter).toContainText(`Adım ${String(index)} `);
     const count = Number(/\/ *(\d+)/.exec((await counter.textContent()) ?? '')?.[1]);
     const next = byId(app, 'lesson.next');
-    await ((await next.count()) > 0 ? next : byId(app, 'lesson.doIt')).click();
+    const isReading = (await next.count()) > 0;
+    if (!isReading) await expectInSight(app);
+    await (isReading ? next : byId(app, 'lesson.doIt')).click();
     if (index === count) return;
   }
 }
@@ -179,13 +206,14 @@ test('an exercise can be begun again and shows an example', async ({ app }) => {
   expect(await getObjects(app)).toHaveLength(9);
 });
 
-for (const lesson of ['01-arayuz', '02-masa', '03-bardak']) {
+const lessons = ['01-arayuz', '02-masa', '03-bardak', '04-ucak', '05-vazo', '06-isimlik'];
+for (const lesson of lessons) {
   test(`lesson ${lesson} can be played to its end`, async ({ app }) => {
     await byId(app, 'tool.lessons').click();
     await byId(app, `lesson.start.${lesson}`).click();
     await playThrough(app);
     await step(app, 'tamamladın');
-    await expect(byId(app, 'lesson.following')).toHaveCount(1);
+    await expect(byId(app, 'lesson.following')).toHaveCount(lesson === lessons.at(-1) ? 0 : 1);
   });
 }
 

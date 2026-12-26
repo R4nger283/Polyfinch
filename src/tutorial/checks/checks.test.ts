@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { EditInfo, ObjectInfo } from '../../session';
+import type { EditInfo, Modifier, ObjectInfo } from '../../session';
 import type { CameraState } from '../../viewport';
 import type { Facts } from '../types';
 import { checks, passes, type CheckContext } from './index';
@@ -35,7 +35,7 @@ function box(id: number, size: Vec3, position: Vec3, extra: Partial<ObjectInfo> 
 const camera: CameraState = { target: [0, 0, 0], distance: 6, yaw: 0, pitch: 0.5, flat: false };
 const facts = (change: Partial<Facts> = {}): Facts => ({
   ...{ objects: [], edit: null, history: { done: 0, undone: 0 }, camera, overview: null },
-  ...change,
+  ...{ print: null, ...change },
 });
 
 function measure(name: string, now: Facts, more: Partial<CheckContext> = {}) {
@@ -128,6 +128,64 @@ describe('checks of objects', () => {
   });
 });
 
+describe('checks of effects, texts and holes', () => {
+  it('object.effects counts those that are switched on', () => {
+    const effect = (modifier: Modifier, enabled = true) => ({
+      ...{ modifier, enabled, problem: null },
+      ...{ inputMin: table.localMin, inputMax: table.localMax },
+    });
+    const mirror: Modifier = { kind: 'mirror' };
+    const modifiers = [
+      ...[effect(mirror), effect(mirror)],
+      effect({ kind: 'thicken', thickness: 0.1 }, false),
+    ];
+    expect(measure('object.effects', facts(), { target: { ...table, modifiers } })).toMatchObject({
+      ...{ mirror: 2, thicken: 0, smoothSurface: 0 },
+    });
+  });
+
+  it('object.text notices other words, whatever they are', () => {
+    const says = (words: string) => ({ ...table, text: { words, size: 0.015, depth: 0.003 } });
+    const changedFrom = (...objects: ObjectInfo[]) =>
+      measure('object.text', facts(), { target: says('Ada'), before: facts({ objects }) });
+    expect(changedFrom(says('Yazı'))).toEqual({ changed: true, size: 0.015, depth: 0.003 });
+    expect(changedFrom(says('Ada'))).toMatchObject({ changed: false });
+    // It came in this step: there were no other words.
+    expect(changedFrom()).toMatchObject({ changed: false });
+    expect(measure('object.text', facts(), { target: table })).toBeNull();
+  });
+
+  it('object.hole wants something that has the hole', () => {
+    const grouped = { ...table, group: 1 };
+    const drill = box(2, [0.1, 0.1, 1], [0, 0, 0], { hole: true, role: 'hole' });
+    const inGroup: ObjectInfo = { ...drill, role: 'tool', group: 1 };
+    const hole = (target: ObjectInfo, ...objects: ObjectInfo[]) =>
+      measure('object.hole', facts({ objects: [target, ...objects] }), { target });
+    expect(hole(table)).toEqual({ hole: false, cuts: false });
+    expect(hole(drill, table)).toEqual({ hole: true, cuts: false });
+    expect(hole(inGroup, grouped)).toEqual({ hole: true, cuts: true });
+    const beside = box(3, [1, 1, 1], [5, 0, 0], { group: 1 });
+    expect(hole(inGroup, beside)).toEqual({ hole: true, cuts: false });
+    expect(hole(inGroup, { ...grouped, uncut: 'notClosed' })).toMatchObject({ cuts: false });
+  });
+
+  it('object.within looks from above', () => {
+    const shareOf = (x: number, height = 5) => {
+      const target = box(2, [0.2, 0.2, 0.2], [x, 0, height]);
+      return measure('object.within', facts(), { target, other: table })?.share;
+    };
+    expect([shareOf(0), shareOf(0.9), shareOf(1), shareOf(3)]).toEqual([
+      ...[1, 1, 0.5, 0].map((share) => expect.closeTo(share) as number),
+    ]);
+    expect(measure('object.within', facts(), { target: table })).toBeNull();
+  });
+
+  it('print.verdict is what the panel says, and nothing while it is closed', () => {
+    expect(measure('print.verdict', facts({ print: 'look' }))).toEqual({ verdict: 'look' });
+    expect(measure('print.verdict', facts())).toBeNull();
+  });
+});
+
 describe('checks of editing', () => {
   const cup = box(7, [1, 1, 2], [0, 0, 1]);
   const edit: EditInfo = {
@@ -146,16 +204,54 @@ describe('checks of editing', () => {
     expect(measure('edit.mode', facts(), { target: cup })).toEqual(none);
   });
 
+  it('edit.parts counts what can be selected', () => {
+    const now = facts({ edit });
+    const parts = { points: 8, edges: 12, faces: 6, openEdges: 0 };
+    expect(measure('edit.parts', now, { target: cup })).toEqual(parts);
+    expect(measure('edit.parts', now, { target: table })).toBeNull();
+    expect(measure('edit.parts', facts(), { target: cup })).toBeNull();
+  });
+
   it('edit.selection says where the selected part is and where it looks', () => {
+    const near = (value: number) => expect.closeTo(value) as number;
     expect(measure('edit.selection', facts({ edit }), { target: cup })).toEqual({
-      ...{ kind: 'faces', count: 1, up: 1 },
-      ...{ height: 0.25, share: expect.closeTo(0.8) as number },
+      ...{ kind: 'faces', count: 1, right: 0, back: 0, up: 1 },
+      ...{ fromLeft: near(0.5), fromFront: near(0.5), height: 0.25 },
+      ...{ share: near(0.8), shareDepth: near(0.8), shareHeight: 0, grown: 1, moved: 0 },
     });
     const nothing = { middle: null, boundsMin: null, boundsMax: null, direction: null };
     const empty = facts({ edit: { ...edit, ...nothing, selected: 0 } });
     expect(measure('edit.selection', empty, { target: cup })).toMatchObject({ count: 0, up: 0 });
     expect(measure('edit.selection', facts(), { target: cup })).toBeNull();
     expect(measure('edit.selection', facts({ edit }), { target: table })).toBeNull();
+  });
+
+  it('edit.selection tells how far it is from where it was when the step began', () => {
+    const at = (x: number): EditInfo => ({ ...edit, middle: [x, 0, 0.5] });
+    const moved = (before: Facts) =>
+      measure('edit.selection', facts({ edit: at(0.75) }), { target: cup, before })?.moved;
+    expect(moved(facts({ edit: at(0.2) }))).toBeCloseTo(0.55);
+    const others = [facts(), facts({ edit: { ...at(0), object: 1 } })];
+    expect([...others, facts({ edit: { ...edit, middle: null } })].map(moved)).toEqual([0, 0, 0]);
+  });
+
+  it('edit.selection compares its size with that of when the step began', () => {
+    const wide = (half: number): EditInfo => ({
+      ...edit,
+      ...{ boundsMin: [-half, -half, 1.5], boundsMax: [half, half, 1.5] },
+    });
+    const grown = (before: Facts) =>
+      measure('edit.selection', facts({ edit: wide(0.2) }), { target: cup, before })?.grown;
+    expect(grown(facts({ edit: wide(0.4) }))).toBeCloseTo(0.5);
+    expect(grown(facts({ edit: wide(0.1) }))).toBeCloseTo(2);
+    // Nothing to compare it with: not edited yet, another object, or nothing was selected.
+    const nothing = { ...edit, boundsMin: null, boundsMax: null };
+    const others = [
+      facts(),
+      facts({ edit: { ...wide(0.4), object: 1 } }),
+      facts({ edit: nothing }),
+    ];
+    expect(others.map(grown)).toEqual([1, 1, 1]);
   });
 });
 

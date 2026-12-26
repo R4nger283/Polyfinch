@@ -4,6 +4,11 @@
       "id": "ilk-adimlar",
       "title": { "tr": "İlk adımlar", "en": "First steps" },
       "lessons": ["01-arayuz", "02-masa", "03-bardak", "03b-tabure"]
+    },
+    {
+      "id": "efektler-baski",
+      "title": { "tr": "Efektler ve 3D baskı", "en": "Effects and 3D printing" },
+      "lessons": ["04-ucak", "05-vazo", "06-isimlik"]
     }
   ]
 }

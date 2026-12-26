@@ -58,6 +58,7 @@ describe('lessonProblems', () => {
       'adım 1 (ekle) · text.en: metin eksik',
     ]);
     expect([sentencesIn('0,5 cm yaz. Sonra dur!'), sentencesIn('Bas…')]).toEqual([2, 1]);
+    expect(sentencesIn('**Hazır mı?** satırına, sonra **Kaydet…** düğmesine bas. Bitti!')).toBe(2);
   });
 
   it('knows what is written on the screen', () => {
@@ -81,6 +82,22 @@ describe('lessonProblems', () => {
       'adım 1 (ekle) · highlight: button.cube arayüzde yok',
       'adım 1 (ekle) · auto[0]: object.explode diye bir komut yok',
     ]);
+  });
+
+  it('knows where on a face to look, and how a lesson about printing begins', () => {
+    const picked = (at: unknown) =>
+      problemsWith((_, [, second]) => {
+        if (second) second.viewport = { pick: { face: 'top', of: '@kup', at } };
+      });
+    expect(picked([0.5, 0.9, 1])).toEqual([]);
+    expect(picked([0.5, 0.9])).toEqual([expect.stringContaining('"at": [0–1, 0–1, 0–1]')]);
+    const begins = (change: object) =>
+      problemsWith((lesson) => {
+        Object.assign(lesson, change);
+      });
+    expect(begins({ forPrinting: true })).toEqual([]);
+    expect(begins({ forPrinting: false })).toHaveLength(1);
+    expect(begins({ forPrinting: true, startScene: 'lesson.json' })).toHaveLength(1);
   });
 
   it('lets a name be used only after the step that gives it', () => {

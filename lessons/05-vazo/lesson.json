@@ -1,0 +1,341 @@
+{
+  "$schema": "../schema.json",
+  "id": "05-vazo",
+  "version": 1,
+  "kind": "guided",
+  "title": { "tr": "Pürüzsüz yüzeyler: vazo", "en": "Smooth surfaces: a vase" },
+  "summary": {
+    "tr": "Köşeli bir küpü yuvarlat, boyun ve ağız ekle, vazo olsun.",
+    "en": "Round off a cube, then give it a neck and a mouth to make a vase."
+  },
+  "minutes": 9,
+  "level": "basic",
+  "requires": ["03-bardak"],
+  "steps": [
+    {
+      "id": "yuvarla",
+      "text": {
+        "tr": "Küpe tıkla. Sağda **Efekt Ekle** düğmesine bas ve **Pürüzsüzleştir** seçeneğine tıkla: köşeli küp yuvarlanır.",
+        "en": "Click the cube. On the right press **Add Effect** and choose **Smooth Surface**: the cube turns round."
+      },
+      "hint": {
+        "tr": "**Efekt Ekle**, **Özellikler** panelinin alt kısmındadır ve yalnızca bir nesne seçiliyken görünür.",
+        "en": "**Add Effect** is in the lower part of the **Properties** panel, and only there while an object is selected."
+      },
+      "highlight": ["tool.addEffect", "tool.smoothSurfaceEffect"],
+      "viewport": { "focus": "@start" },
+      "complete": {
+        "type": "scene",
+        "check": "object.effects",
+        "target": "@start",
+        "where": { "smoothSurface": { "gt": 0 } }
+      },
+      "auto": [
+        { "name": "selection.set", "params": { "objects": ["@start"] } },
+        {
+          "name": "modifier.add",
+          "params": { "objects": ["@start"], "modifier": { "kind": "smoothSurface" } }
+        }
+      ]
+    },
+    {
+      "id": "puruzsuzluk",
+      "text": {
+        "tr": "Kenarında hâlâ küçük köşeler var: **Pürüzsüzlük** değerini 3 yap. Efektin ayarı hep burada durur, istediğin zaman değiştirirsin.",
+        "en": "There are still small corners along its edge: set **Smoothness** to 3. The settings of an effect stay here, so you can change them at any time."
+      },
+      "hint": {
+        "tr": "Kutuya 3 yazıp [Enter] tuşuna basabilir ya da yanındaki kaydırıcıyı sağa çekebilirsin.",
+        "en": "Type 3 into the field and press [Enter], or drag the slider to the right."
+      },
+      "highlight": ["effect.1.level"],
+      "complete": {
+        "type": "command",
+        "name": "modifier.set",
+        "where": {
+          "modifier.kind": { "eq": "smoothSurface" },
+          "modifier.level": { "gt": 2 }
+        }
+      },
+      "auto": [
+        {
+          "name": "modifier.set",
+          "params": {
+            "objects": ["@start"],
+            "index": 0,
+            "modifier": { "kind": "smoothSurface", "level": 3 }
+          }
+        }
+      ]
+    },
+    {
+      "id": "duzenle",
+      "text": {
+        "tr": "Üstteki **Düzenle** düğmesine bas. Çevrede küpün kafesi belirir: sen kafesi değiştirirsin, içindeki yuvarlak şekil ona uyar.",
+        "en": "Press **Edit** at the top. The cage of the cube appears around it: you change the cage, and the round shape inside follows."
+      },
+      "hint": {
+        "tr": "Şekil seçili olmalı: değilse önce üstüne tıkla. Klavyede [Tab] de aynı işi yapar.",
+        "en": "The shape must be selected: if it is not, click it first. The [Tab] key does the same."
+      },
+      "highlight": ["mode.edit"],
+      "complete": {
+        "type": "scene",
+        "check": "edit.mode",
+        "target": "@start",
+        "where": { "editing": { "eq": true } }
+      },
+      "auto": [{ "name": "edit.start", "params": { "object": "@start", "kind": "faces" } }]
+    },
+    {
+      "id": "uzat",
+      "text": {
+        "tr": "**Dışa Çek** aracını seç, kafesin üst yüzünü tut ve yukarı çek. Yuvarlak gövde de uzar.",
+        "en": "Choose **Pull Out**, take the upper face of the cage and pull it up. The round body grows with it."
+      },
+      "hint": {
+        "tr": "Kafesin tepesindeki yüzü, köşelerine yakın bir yerden de tutabilirsin.",
+        "en": "You can take the face at the top of the cage near its corners as well."
+      },
+      "highlight": ["tool.extrude", "viewport.canvas"],
+      "viewport": {
+        "pick": { "face": "top", "of": "@start" },
+        "arrow": { "from": { "in": "@start", "at": [0.5, 0.5, 1] }, "direction": [0, 0, 1] }
+      },
+      "complete": {
+        "type": "all",
+        "of": [
+          {
+            "type": "scene",
+            "check": "object.size",
+            "target": "@start",
+            "where": { "z": { "gt": 1.05 } }
+          },
+          {
+            "type": "scene",
+            "check": "edit.selection",
+            "target": "@start",
+            "where": { "count": { "eq": 1 }, "up": { "gt": 0.9 } }
+          }
+        ]
+      },
+      "auto": [
+        { "name": "edit.selectKind", "params": { "kind": "faces" } },
+        {
+          "name": "edit.select",
+          "params": { "elements": { "faces": [{ "face": "top", "of": "@start" }] } }
+        },
+        { "name": "mesh.extrude", "params": { "distance": 0.6 } }
+      ]
+    },
+    {
+      "id": "boyun",
+      "text": {
+        "tr": "Vazonun boynu ince olur: **Boyutlandır** aracını seç ve ortadaki küpü aşağı sürükle.",
+        "en": "A vase has a thin neck: choose **Resize** and drag the cube in the middle down."
+      },
+      "hint": {
+        "tr": "Küpü yukarı ya da sağa sürüklersen yüz büyür, aşağı ya da sola sürüklersen küçülür.",
+        "en": "Dragging the cube up or to the right makes the face larger, down or to the left smaller."
+      },
+      "highlight": ["tool.resize", "viewport.canvas"],
+      "viewport": { "focus": "@start" },
+      "complete": {
+        "type": "scene",
+        "check": "edit.selection",
+        "target": "@start",
+        "where": { "count": { "eq": 1 }, "up": { "gt": 0.9 }, "grown": { "lt": 0.75 } }
+      },
+      "auto": [
+        {
+          "name": "mesh.resize",
+          "params": {
+            "factor": [0.4, 0.4, 1],
+            "pivot": { "in": "@start", "at": [0.5, 0.5, 1] }
+          }
+        }
+      ]
+    },
+    {
+      "id": "yukselt",
+      "text": {
+        "tr": "Boynun üstüne ağız gelecek: aynı yüzü **Dışa Çek** ile bir kez daha yukarı çek.",
+        "en": "The mouth comes on top of the neck: pull the same face up once more with **Pull Out**."
+      },
+      "hint": {
+        "tr": "Kafesin en üstündeki küçük yüzü tut. Çok çektiysen **Geri Al** düğmesine bas ve yeniden dene.",
+        "en": "Take the small face at the very top of the cage. If you pulled too far, press **Undo** and try again."
+      },
+      "highlight": ["tool.extrude", "viewport.canvas"],
+      "viewport": { "focus": "@start", "pick": { "face": "top", "of": "@start" } },
+      "complete": {
+        "type": "all",
+        "of": [
+          {
+            "type": "scene",
+            "check": "edit.parts",
+            "target": "@start",
+            "where": { "faces": { "gt": 13 } }
+          },
+          {
+            "type": "scene",
+            "check": "edit.selection",
+            "target": "@start",
+            "where": { "count": { "eq": 1 }, "up": { "gt": 0.9 } }
+          }
+        ]
+      },
+      "auto": [
+        { "name": "edit.selectKind", "params": { "kind": "faces" } },
+        {
+          "name": "edit.select",
+          "params": { "elements": { "faces": [{ "face": "top", "of": "@start" }] } }
+        },
+        { "name": "mesh.extrude", "params": { "distance": 0.5 } }
+      ]
+    },
+    {
+      "id": "agiz",
+      "text": {
+        "tr": "Ağız boyundan geniştir: **Boyutlandır** aracını seç, ortadaki küpü bu kez yukarı sürükle.",
+        "en": "The mouth is wider than the neck: choose **Resize** and this time drag the cube in the middle up."
+      },
+      "hint": {
+        "tr": "Üstteki yüz seçili kalmalı. Değilse önce o yüze tıkla.",
+        "en": "The upper face must stay selected. If it is not, click it first."
+      },
+      "highlight": ["tool.resize", "viewport.canvas"],
+      "viewport": { "focus": "@start" },
+      "complete": {
+        "type": "scene",
+        "check": "edit.selection",
+        "target": "@start",
+        "where": { "count": { "eq": 1 }, "up": { "gt": 0.9 }, "grown": { "gt": 1.25 } }
+      },
+      "auto": [
+        {
+          "name": "mesh.resize",
+          "params": { "factor": [2, 2, 1], "pivot": { "in": "@start", "at": [0.5, 0.5, 1] } }
+        }
+      ]
+    },
+    {
+      "id": "ac",
+      "text": {
+        "tr": "Vazonun ağzı hâlâ kapalı. En üstteki yüz seçiliyken **Sil** düğmesine bas.",
+        "en": "The mouth of the vase is still closed. While the face at the very top is selected, press **Delete**."
+      },
+      "hint": {
+        "tr": "Başka bir yer seçiliyse önce **Yüz** düğmesine bas ve en üstteki yüze tıkla.",
+        "en": "If something else is selected, press **Face** first and click the face at the very top."
+      },
+      "highlight": ["tool.delete"],
+      "viewport": { "focus": "@start", "pick": { "face": "top", "of": "@start" } },
+      "complete": {
+        "type": "scene",
+        "check": "edit.parts",
+        "target": "@start",
+        "where": { "openEdges": { "gt": 0 } }
+      },
+      "auto": [
+        { "name": "edit.selectKind", "params": { "kind": "faces" } },
+        {
+          "name": "edit.select",
+          "params": { "elements": { "faces": [{ "face": "top", "of": "@start" }] } }
+        },
+        { "name": "mesh.delete", "params": {} }
+      ]
+    },
+    {
+      "id": "taban",
+      "text": {
+        "tr": "Altı yuvarlak bir vazo devrilir. **Halka Kesim** aracını seç, gövdenin dik bir kenarına bas ve çizgiyi dibe kadar indir: taban düzleşir.",
+        "en": "A vase with a round base falls over. Choose **Loop Cut**, press on an upright edge of the body and drag the line down to the bottom: the base gets flat."
+      },
+      "hint": {
+        "tr": "Çizgi dibe ne kadar yakınsa taban o kadar düz olur. Çizgi yanlış yere çıktıysa **Geri Al** düğmesine bas.",
+        "en": "The closer the line is to the bottom, the flatter the base. If it ended up in the wrong place, press **Undo**."
+      },
+      "highlight": ["tool.cutLoop", "viewport.canvas"],
+      "viewport": { "focus": "@start" },
+      "complete": {
+        "type": "all",
+        "of": [
+          {
+            "type": "scene",
+            "check": "edit.parts",
+            "target": "@start",
+            "where": { "faces": { "gt": 15 } }
+          },
+          {
+            "type": "scene",
+            "check": "edit.selection",
+            "target": "@start",
+            "where": {
+              "count": { "gt": 0 },
+              "height": { "lt": 0.2 },
+              "shareHeight": { "lt": 0.1 }
+            }
+          }
+        ]
+      },
+      "auto": [{ "name": "mesh.cutLoop", "params": { "edge": [0, 4], "cuts": 1, "slide": -0.7 } }]
+    },
+    {
+      "id": "nesne",
+      "text": {
+        "tr": "Şekil tamam. Üstteki **Nesne** düğmesine basıp düzenlemeyi bitir.",
+        "en": "The shape is complete. Press **Object** at the top to finish editing."
+      },
+      "hint": {
+        "tr": "**Düzenle** düğmesinin hemen solunda. Klavyede [Tab] de geri döndürür.",
+        "en": "It is just to the left of **Edit**. The [Tab] key takes you back as well."
+      },
+      "highlight": ["mode.object"],
+      "complete": {
+        "type": "scene",
+        "check": "edit.mode",
+        "target": "@start",
+        "where": { "editing": { "eq": false } }
+      },
+      "auto": [{ "name": "edit.stop", "params": {} }]
+    },
+    {
+      "id": "kalinlik",
+      "text": {
+        "tr": "Vazonun duvarları kâğıt kadar ince. **Efekt Ekle** düğmesine yeniden bas ve **Kalınlık Ver** seçeneğine tıkla.",
+        "en": "The walls of the vase are as thin as paper. Press **Add Effect** again and choose **Add Thickness**."
+      },
+      "hint": {
+        "tr": "Efektler üst üste durur: önce şekil yuvarlanır, sonra kalınlaşır. Vazo seçili değilse önce üstüne tıkla.",
+        "en": "Effects work one after the other: first the shape turns round, then it gets thick. If the vase is not selected, click it first."
+      },
+      "highlight": ["tool.addEffect", "tool.thickenEffect"],
+      "complete": {
+        "type": "scene",
+        "check": "object.effects",
+        "target": "@start",
+        "where": { "thicken": { "gt": 0 } }
+      },
+      "auto": [
+        {
+          "name": "modifier.add",
+          "params": {
+            "objects": ["@start"],
+            "modifier": { "kind": "thicken", "thickness": 0.05 }
+          }
+        }
+      ]
+    },
+    {
+      "id": "bitti",
+      "text": {
+        "tr": "Vazon hazır, **Çevir** ile içine bak! Bir dahaki sefere **Şekil Çiz** aracını dene: yalnızca yan çizgisini çizersin, **Vazo gibi** seçeneği onu döndürür.",
+        "en": "Your vase is ready, so look inside with **Turn**! Next time try **Draw Shape**: you only draw the line of its side, and **Like a vase** turns it round."
+      },
+      "highlight": ["nav.orbit"],
+      "viewport": { "focus": "@start" },
+      "complete": { "type": "manual" }
+    }
+  ]
+}

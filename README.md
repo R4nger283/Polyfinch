@@ -2,7 +2,7 @@
 
 I'm making a Windows program for people who have never done any 3D modelling. If you once opened Blender, saw all those buttons and closed it again, give this a try.
 
-It comes with a few short lessons. You start by finding your way around, then you build a table and a cup. Not into lessons? Skip them and just poke around.
+It comes with a few short lessons. You start by finding your way around, then you build a table, a cup and a toy plane. In the last one you make a name tag for a 3D printer. Not into lessons? Skip them and just poke around.
 
 There are a few finished models in it too, like this rocket. Open one and take it apart if you want to see how it's made. You can also [turn the rocket around on the website](https://r4nger283.github.io/Polyfinch/).
 
@@ -12,11 +12,11 @@ There are a few finished models in it too, like this rocket. Open one and take i
 
 Windows will probably warn you about an "unknown publisher". Getting rid of that takes a paid certificate and I don't have one yet. Click "More info", then "Run anyway". You need 64-bit Windows, and so far it has only been tried on Windows 11.
 
-I'm working on Linux and Mac versions too. Linux comes first, then Mac. There's nothing to download for them yet.
+I want to make Linux and Mac versions too, Linux first. There's nothing to download for them yet.
 
 You only have to download it once. When there's a new version the program fetches it by itself and installs it after you close it. You can turn that off in the settings. Apart from that it never goes online, and there's no account to create.
 
-It opens and saves glTF, OBJ and STL, so you can take your model to a game engine or a 3D printing program.
+It opens and saves glTF, OBJ, STL and PLY, so you can take your model to a game engine or another 3D program. It can open SVG drawings too, and it saves 3MF for 3D printing. The 3MF and STL files I tried open fine in PrusaSlicer, but I haven't printed anything on a real printer yet.
 
 ![The cup lesson: the step on the left, a cylinder in the middle](images/lesson.webp)
 
@@ -24,14 +24,7 @@ It's still an early version and something will break. When it does, [tell me her
 
 ### What's new
 
-- 0.1.3: If you have animations turned off in Windows, the box you drag to select things used to stand still until you stopped moving the mouse. Now it follows the mouse.
-- 0.1.2: The first click on an object used to freeze the program for a moment. That's gone.
-
-[All versions](../../releases)
-
-### What I'm working on
-
-The next bigger version is 0.2. These things already work on my computer:
+0.2.0 is the biggest update so far:
 
 - Effects you can change later, like mirror, repeat, smooth, bend and twist
 - Cutting holes and joining shapes
@@ -40,12 +33,18 @@ The next bigger version is 0.2. These things already work on my computer:
 - Stars, gears that fit into each other, and screws with their nuts
 - 3D text
 - Turning an SVG drawing, like a logo, into a 3D shape
-- A check that shows what would go wrong if you 3D printed your model, and fixes most of it with one click
 - Starting a model for your 3D printer, with the printer's bed drawn on the ground
-- Saving 3MF for 3D printing, and PLY
+- A check that shows what would go wrong if you 3D printed your model, and can fix most of it
+- Three new lessons: a toy plane, a vase and a name tag
 - Scenes with hundreds of objects run a lot smoother
 
-I still want to add three more lessons. Linux comes after that, then colours and materials.
+0.1.3 fixed the box you drag to select things. If you had animations turned off in Windows, it stood still until you stopped moving the mouse.
+
+[All versions](../../releases)
+
+### What I'm working on
+
+Linux is next, then the Mac. After that come colours and materials.
 
 ### What you need
 

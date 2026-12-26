@@ -1,5 +1,6 @@
 /** Turns what lessons write instead of numbers into objects, points and faces of the scene. */
 import type { CoreSession, ObjectId, ObjectInfo } from '../session';
+import { asEdited } from '../viewport';
 import { carriersOf } from './checks/scene.ts';
 import type { Aliases, FaceOf, FaceSide, Place, PlaceIn } from './types';
 
@@ -51,10 +52,10 @@ export function pointOf(
   const free = cornersInOrder.find((corner) => !taken.has(String(corner)));
   if (!free) return null;
   const [x, y] = free.map((isFar) => (isFar ? 1 - NEAR_EDGE : NEAR_EDGE));
-  return pointIn({ in: '@start', at: [x ?? 0, y ?? 0] }, owner);
+  return pointIn({ at: [x ?? 0, y ?? 0] }, owner);
 }
 
-function pointIn({ at }: PlaceIn, { boundsMin, boundsMax }: ObjectInfo): Vec3 {
+function pointIn({ at }: Pick<PlaceIn, 'at'>, { boundsMin, boundsMax }: ObjectInfo): Vec3 {
   const along = (axis: 0 | 1 | 2, share: number) =>
     boundsMin[axis] + share * (boundsMax[axis] - boundsMin[axis]);
   const [x, y, z] = at;
@@ -71,19 +72,34 @@ const eyes: Record<FaceSide, Vec3> = {
   right: [1, 0, 0],
 };
 
-/** The number of the face, which only counts until the shape of the object changes. */
-export function faceOf(session: CoreSession, side: FaceSide, object: ObjectInfo): number | null {
-  const { boundsMin, boundsMax } = object;
-  const eye = eyes[side];
+/**
+ * The number of the face, which only counts until the shape of the object changes. While the object
+ * is being edited it is one of those that can be selected, not of what its effects make of them.
+ */
+export function faceOf(
+  session: CoreSession,
+  { face, at = [0.5, 0.5, 0.5] }: Omit<FaceOf, 'of'>,
+  object: ObjectInfo,
+): number | null {
+  const isEdited = session.editInfo()?.object === object.id;
+  const eye = eyes[face];
+  const place = pointIn({ at }, object);
+  // Its effects may have made it smaller.
+  const { boundsMin, boundsMax } = isEdited ? asEdited(object) : object;
   const size = Math.max(...boundsMax.map((high, axis) => high - (boundsMin[axis] ?? 0)));
-  const from = (axis: 0 | 1 | 2) =>
+  const from = (axis: 0 | 1 | 2) => {
+    if (eye[axis] === 0) return place[axis];
     // Just outside the box, so that nothing that stands around it is in the way.
-    (boundsMin[axis] + boundsMax[axis]) / 2 +
-    eye[axis] * ((boundsMax[axis] - boundsMin[axis]) / 2 + size * 1e-3);
-  const hit = session.rayQuery({
-    origin: [from(0), from(1), from(2)],
-    direction: [-eye[0], -eye[1], -eye[2]],
-  });
+    return (eye[axis] > 0 ? boundsMax : boundsMin)[axis] + eye[axis] * size * 1e-3;
+  };
+  const origin: Vec3 = [from(0), from(1), from(2)];
+  const direction: Vec3 = [-eye[0], -eye[1], -eye[2]];
+  if (isEdited) {
+    const sight = { eye: null, direction, through: false };
+    const found = session.elementQuery({ origin, direction }, 'faces', 0, sight)?.elements;
+    return found && 'faces' in found ? (found.faces[0] ?? null) : null;
+  }
+  const hit = session.rayQuery({ origin, direction });
   return hit?.object === object.id ? hit.face : null;
 }
 
@@ -114,9 +130,9 @@ export function resolveParams(value: unknown, session: CoreSession, aliases: Ali
       return point;
     }
     if ('face' in part) {
-      const { face, of } = part as FaceOf;
-      const found = faceOf(session, face, find(of));
-      if (found === null) throw new MissingObject(`${of} (${face})`);
+      const { of, ...where } = part as FaceOf;
+      const found = faceOf(session, where, find(of));
+      if (found === null) throw new MissingObject(`${of} (${where.face})`);
       return found;
     }
     return Object.fromEntries(Object.entries(part).map(([key, inner]) => [key, resolve(inner)]));

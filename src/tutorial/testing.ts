@@ -2,8 +2,18 @@
 import { readFileSync } from 'node:fs';
 import { initSync } from '../../crates/core-wasm/pkg/polyfinch_core.js';
 import { createSession, type CoreSession } from '../session';
+import { carryOut } from '../session/job';
+import { parsePrintCheck } from '../session/printCheck';
+import { rowsOf, verdictOf } from '../ui/printing/rows';
+import { defaultSettings } from '../ui/state/settings';
 import type { CameraState } from '../viewport';
-import { createTutorial, type LessonCamera, type Tutorial } from './engine';
+import {
+  createTutorial,
+  scaleOf,
+  type LessonCamera,
+  type LessonPrint,
+  type Tutorial,
+} from './engine';
 import type { Lesson } from './types';
 
 /** Node cannot fetch file URLs, so the core gets its bytes by hand. Call it in `beforeAll`. */
@@ -53,10 +63,36 @@ export function fakeCamera(session: CoreSession): LessonCamera {
   };
 }
 
+/** Looks at once, with the real core and the printer of a new user. */
+export function fakePrint(session: CoreSession): LessonPrint {
+  const { printPlate: plate, printThinnest: thinnest } = defaultSettings('en');
+  const listeners = new Set<() => void>();
+  let isOpen = false;
+  return {
+    getVerdict() {
+      if (!isOpen) return null;
+      const options = JSON.stringify({ plate, thinnest });
+      const job = { name: 'checkPrint', file: session.snapshot(), options } as const;
+      return verdictOf(rowsOf(parsePrintCheck(carryOut(job, () => undefined)).report));
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    open() {
+      isOpen = true;
+      listeners.forEach((listener) => {
+        listener();
+      });
+    },
+  };
+}
+
 export interface Bench {
   session: CoreSession;
   camera: LessonCamera;
   tutorial: Tutorial;
+  print: LessonPrint;
   /** Everything that was saved, the last one at the end. */
   saved: string[];
   clock: { time: number };
@@ -68,18 +104,21 @@ export async function createBench(
 ): Promise<Bench> {
   const session = await createSession();
   const camera = fakeCamera(session);
+  const print = fakePrint(session);
   const saved: string[] = [];
   const clock = { time: 0 };
   const tutorial = createTutorial({
-    ...{ session, lessons, progress },
+    ...{ session, lessons, progress, print },
     saveProgress: (contents) => saved.push(contents),
-    openScene: ({ id, startScene }) => {
-      if (startScene === undefined) session.begin();
+    openScene: (lesson) => {
+      const { id, startScene, forPrinting } = lesson;
+      if (forPrinting) session.open(session.startingFile(scaleOf(lesson)));
+      else if (startScene === undefined) session.begin();
       else session.open(readScene(id, startScene));
       return Promise.resolve(true);
     },
     now: () => clock.time,
   });
   tutorial.attachCamera(camera);
-  return { session, camera, tutorial, saved, clock };
+  return { session, camera, print, tutorial, saved, clock };
 }

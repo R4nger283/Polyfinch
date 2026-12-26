@@ -4,6 +4,8 @@
  * "skip" or by going on with a lesson.
  */
 import type { Command, CoreSession, ObjectId } from '../session';
+import { FIRST_SIZE } from '../ui/printing/newPrint';
+import type { Verdict } from '../ui/printing/rows';
 import type { CameraState, Viewport } from '../viewport';
 import { act } from './actions';
 import {
@@ -34,15 +36,24 @@ export type LessonCamera = Pick<
   'getCamera' | 'setCamera' | 'subscribeCamera' | 'viewFrom' | 'showAll' | 'whereAllIsSeen'
 >;
 
+/** "Ready to Print?", as far as lessons look at it. */
+export interface LessonPrint {
+  /** Null while it is closed or still looking. */
+  getVerdict(): Verdict | null;
+  subscribe(listener: () => void): () => void;
+  open(): void;
+}
+
 export interface TutorialOptions {
   session: CoreSession;
+  print: LessonPrint;
   lessons: readonly Lesson[];
   /** What `saveProgress` was given last, also in an earlier run of the program. */
   progress: string | null;
   saveProgress(contents: string): void;
   /**
-   * Opens the scene in which a lesson begins: that file of the lesson, or the document of a new
-   * user. False when the user would rather keep the open one.
+   * Opens the scene in which a lesson begins: that file of the lesson, the plate of the printer or
+   * the document of a new user. False when the user would rather keep the open one.
    */
   openScene(lesson: Lesson): Promise<boolean>;
   /** In milliseconds. */
@@ -113,18 +124,24 @@ export interface Tutorial {
   dispose: () => void;
 }
 
-/** With these the document changes for good; `preview` and `cancel` leave nothing behind. */
+/** Edges of the cube with which a lesson begins, in metres; everything new in it is like that. */
+export const scaleOf = ({ forPrinting }: Lesson): number => (forPrinting ? FIRST_SIZE : 1);
+
 /**
  * Every lesson begins with the same look from above and the side. Whatever was left behind may
  * hide what the first steps speak of: straight from the front, no top face can be clicked.
  */
-const lessonView: CameraState = {
-  ...{ target: [0, 0, 0.3], distance: 6, yaw: 0.6, pitch: 0.5, flat: false },
-};
+function firstView(lesson: Lesson): CameraState {
+  const scale = scaleOf(lesson);
+  const look = { yaw: 0.6, pitch: 0.5, flat: false };
+  return { target: [0, 0, 0.3 * scale], distance: 6 * scale, ...look };
+}
+
+/** With these the document changes for good; `preview` and `cancel` leave nothing behind. */
 const carriedOut = new Set(['execute', 'commit', 'adjust', 'redo']);
 
 export function createTutorial(options: TutorialOptions): Tutorial {
-  const { session, lessons } = options;
+  const { session, lessons, print } = options;
   const listeners = new Set<() => void>();
   let camera: LessonCamera | null = null;
   let leaveCamera = () => {};
@@ -141,6 +158,7 @@ export function createTutorial(options: TutorialOptions): Tutorial {
     return {
       ...{ objects: session.objects(), edit: session.editInfo() },
       history: { done: done.length, undone: undone.length },
+      print: print.getVerdict(),
       ...readView(),
     };
   }
@@ -210,6 +228,11 @@ export function createTutorial(options: TutorialOptions): Tutorial {
     else see(carriedOut.has(kind) ? command : null);
   });
 
+  const stopWatchingPrint = print.subscribe(() => {
+    if (state.phase !== 'running' || isIgnoring) return;
+    if (print.getVerdict() !== state.now.print) see(null);
+  });
+
   function see(command: Command | null) {
     if (state.phase !== 'running') return;
     const seen = { now: readFacts(), command, time: options.now() };
@@ -228,7 +251,7 @@ export function createTutorial(options: TutorialOptions): Tutorial {
     try {
       let { aliases } = running;
       for (const action of step.auto ?? []) {
-        act(action, session, camera, aliases);
+        act(action, { session, view: camera, print }, aliases);
         const chosen = session.objects().filter(({ selected }) => selected);
         const [last] = chosen;
         if (last && chosen.length === 1) aliases = { ...aliases, last: last.id };
@@ -360,7 +383,7 @@ export function createTutorial(options: TutorialOptions): Tutorial {
       const target = from === 'whereLeft' ? stepToResume(progress, lesson) : 0;
       if (!(await options.openScene(lesson))) return false;
       state = { phase: 'idle' };
-      camera?.setCamera(lessonView);
+      camera?.setCamera(firstView(lesson));
       enterState(begin(lesson, readFacts(), options.now()));
       fastForward(target);
       return true;
@@ -400,6 +423,7 @@ export function createTutorial(options: TutorialOptions): Tutorial {
     },
     dispose() {
       stopWatching();
+      stopWatchingPrint();
       leaveCamera();
       listeners.clear();
     },
@@ -449,7 +473,7 @@ function resolveHints(
   const picked = find(pick?.of);
   const from = arrow && point(arrow.from);
   const direction = arrow && from && directionOf(arrow.direction, from);
-  const face = pick && picked ? faceOf(session, pick.face, picked) : null;
+  const face = pick && picked ? faceOf(session, pick, picked) : null;
   /** Null where the arrow would have no length. */
   function directionOf(where: Vec3 | Place, start: Vec3): Vec3 | null {
     if (Array.isArray(where)) return where;

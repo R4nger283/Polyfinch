@@ -1,15 +1,17 @@
 import type { Command, CoreSession } from '../session';
-import type { LessonCamera } from './engine';
+import type { LessonCamera, LessonPrint } from './engine';
 import { resolveParams } from './refs';
 import type { Aliases, AutoAction } from './types';
 
-/** Does one thing of an `auto` list. Without a 3D view nothing happens to the view. */
-export function act(
-  action: AutoAction,
-  session: CoreSession,
-  view: LessonCamera | null,
-  aliases: Aliases,
-): void {
+interface Stage {
+  session: CoreSession;
+  /** Null without a 3D view; then nothing happens to the view. */
+  view: LessonCamera | null;
+  print: LessonPrint;
+}
+
+/** Does one thing of an `auto` list. */
+export function act(action: AutoAction, { session, view, print }: Stage, aliases: Aliases): void {
   if ('name' in action) {
     const { name, params } = action;
     // Lessons are played on the real core in `lessons.test.ts`, which would refuse a wrong one.
@@ -18,6 +20,10 @@ export function act(
   }
   if (action.ui === 'history.undo') {
     session.undo();
+    return;
+  }
+  if (action.ui === 'print.check') {
+    print.open();
     return;
   }
   if (!view) return;

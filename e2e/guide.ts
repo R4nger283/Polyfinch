@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { metresPerPixel, project } from '../src/viewport/camera';
 import type { ObjectInfo } from '../src/session';
-import { byId, getCamera, pagePoint, settle, type Point } from './app';
+import { byId, getCamera, getEditInfo, pagePoint, settle, type Point } from './app';
 import { expect } from './test';
 
 export const step = (app: Page, text: string) =>
@@ -49,8 +49,18 @@ export async function pull(app: Page, id: string, right: number, down: number): 
 }
 
 /** A place on the arrow of a tool, `pixels` from the middle of the object. */
-export async function onArrow(app: Page, object: ObjectInfo, axis: number, pixels: number) {
+export function onArrow(app: Page, object: ObjectInfo, axis: number, pixels: number) {
   const middle = object.boundsMin.map((low, side) => (low + (object.boundsMax[side] ?? 0)) / 2);
+  return besideMiddle(app, middle, axis, pixels);
+}
+
+/** The same for the parts that are being edited; without an axis the cube in the middle. */
+export async function onHandle(app: Page, axis: number | null = null, pixels = 88) {
+  const middle = (await getEditInfo(app))!.middle!;
+  return axis === null ? inSight(app, middle) : besideMiddle(app, middle, axis, pixels);
+}
+
+async function besideMiddle(app: Page, middle: number[], axis: number, pixels: number) {
   const [x = 0, y = 0, z = 0] = middle;
   const box = (await byId(app, 'viewport.canvas').boundingBox())!;
   const { depth } = project(await getCamera(app), box, [x, y, z])!;

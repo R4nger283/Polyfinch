@@ -4,7 +4,7 @@
  */
 import type { Page } from '@playwright/test';
 import { byId, getEditInfo, getObjects, pagePoint, settle } from './app';
-import { begin, drag, inSight, onArrow, picture, pull, step, type } from './guide';
+import { begin, drag, inSight, onArrow, onHandle, picture, pull, step, type } from './guide';
 import { expect, test } from './test';
 
 const first = async (app: Page) => (await getObjects(app))[0]!;
@@ -18,6 +18,33 @@ async function clickOn(app: Page, point: readonly number[]): Promise<void> {
   const { x, y } = await inSight(app, point);
   await app.mouse.click(x, y);
   await settle(app);
+}
+
+async function chooseEffect(app: Page, id: string): Promise<void> {
+  await press(app, 'tool.addEffect');
+  await inFrame(app, `menuItem.${id}`);
+  await press(app, `menuItem.${id}`);
+}
+/** The lesson points at it, and nothing covers the frame. */
+async function inFrame(app: Page, id: string): Promise<void> {
+  const frame = app.locator(`[data-highlight="${id}"]`);
+  await expect(frame).toBeVisible();
+  const [around, item] = [await frame.boundingBox(), await byId(app, id).boundingBox()];
+  expect(around!.x).toBeCloseTo(item!.x - 3, 0);
+  expect(around!.y).toBeCloseTo(item!.y - 3, 0);
+  const layer = (selector: string) =>
+    app.locator(selector).evaluate((element) => Number(getComputedStyle(element).zIndex));
+  expect(await layer(`[data-highlight="${id}"]`)).toBeGreaterThan(await layer('[role="menu"]'));
+}
+/** With the cube in the middle: so many pixels up, or down if it is negative. */
+async function resizePart(app: Page, up: number): Promise<void> {
+  await press(app, 'tool.resize');
+  const from = await onHandle(app);
+  await drag(app, from, { x: from.x, y: from.y - up });
+}
+async function pullOut(app: Page, from: readonly number[], to: readonly number[]): Promise<void> {
+  await press(app, 'tool.extrude');
+  await drag(app, await inSight(app, from), await pagePoint(app, to));
 }
 
 for (const size of [
@@ -157,6 +184,142 @@ for (const size of [
       await picture(app, '03-10-focus');
       await press(app, 'lesson.next');
       await step(app, 'tamamladın');
+    });
+
+    test('the plane', async ({ app }) => {
+      const at = (number: number) => reach(app, '04', number, 12);
+      /** From the rim of a face towards its middle: the size of a thin wing. */
+      async function inset(from: readonly number[], to: readonly number[]) {
+        await press(app, 'tool.inset');
+        await drag(app, await inSight(app, from), await inSight(app, to));
+      }
+      await begin(app, '04-ucak');
+      await at(1);
+      await clickOn(app, [0, 0, 1]);
+      await type(app, 'object.size.x', '40 cm');
+      await type(app, 'object.size.z', '40 cm');
+      await type(app, 'object.size.y', '2,4 m');
+      await at(2);
+      await press(app, 'tool.addEffect');
+      await inFrame(app, 'menuItem.mirrorEffect');
+      await picture(app, '04-02-menu');
+      await press(app, 'menuItem.mirrorEffect');
+      await at(3);
+      await press(app, 'mode.edit');
+      await at(4);
+      await press(app, 'tool.cutLoop');
+      await clickOn(app, [0.2, 0.3, 0.4]);
+      await picture(app, '04-04-one');
+      await type(app, 'lastOperation.cuts', '3');
+      await at(5);
+      await press(app, 'tool.editFaces');
+      await press(app, 'tool.resize');
+      await clickOn(app, [0, -1.2, 0.2]);
+      await resizePart(app, -90);
+      await at(6);
+      await inset([0.2, -0.3, 0.38], [0.2, -0.3, 0.26]);
+      await at(7);
+      await pullOut(app, [0.2, -0.3, 0.2], [1.4, -0.3, 0.2]);
+      await at(8);
+      await inset([0.2, 0.9, 0.38], [0.2, 0.9, 0.26]);
+      await at(9);
+      await pullOut(app, [0.2, 0.9, 0.2], [0.75, 0.9, 0.2]);
+      await at(10);
+      await inset([0, 0.62, 0.4], [0, 0.74, 0.4]);
+      await at(11);
+      await pullOut(app, [0, 0.9, 0.4], [0, 0.9, 1]);
+      await at(12);
+      await press(app, 'mode.object');
+      await picture(app, '04-12-boxes');
+      await chooseEffect(app, 'smoothSurfaceEffect');
+      await step(app, 'tamamladın');
+      await picture(app, '04-end');
+      const { boundsMin, boundsMax } = await first(app);
+      expect(boundsMin[0]).toBeCloseTo(-boundsMax[0]);
+    });
+
+    test('the vase', async ({ app }) => {
+      const at = (number: number) => reach(app, '05', number, 12);
+      await begin(app, '05-vazo');
+      await at(1);
+      await clickOn(app, [0, 0, 1]);
+      await chooseEffect(app, 'smoothSurfaceEffect');
+      await at(2);
+      await type(app, 'effect.1.level', '3');
+      await at(3);
+      await press(app, 'mode.edit');
+      await at(4);
+      await pullOut(app, [0.3, -0.3, 1], [0.3, -0.3, 1.6]);
+      await at(5);
+      await resizePart(app, -110);
+      await at(6);
+      const [, , top] = (await getEditInfo(app))!.middle!;
+      await pullOut(app, [0, 0, top], [0, 0, top + 0.5]);
+      await at(7);
+      await resizePart(app, 80);
+      await at(8);
+      await press(app, 'tool.delete');
+      await at(9);
+      await press(app, 'tool.cutLoop');
+      await drag(app, await inSight(app, [0.5, -0.5, 0.5]), await pagePoint(app, [0.5, -0.5, 0.1]));
+      await at(10);
+      await press(app, 'mode.object');
+      await at(11);
+      await chooseEffect(app, 'thickenEffect');
+      await at(12);
+      await pull(app, 'nav.orbit', 0, 60);
+      await picture(app, '05-12-inside');
+      await press(app, 'lesson.next');
+      await step(app, 'tamamladın');
+    });
+
+    test('the name tag', async ({ app }) => {
+      const at = (number: number) => reach(app, '06', number, 12);
+      await begin(app, '06-isimlik');
+      await at(1);
+      await clickOn(app, [0, 0, 0.05]);
+      await type(app, 'object.size.x', '10 cm');
+      await type(app, 'object.size.y', '3 cm');
+      await type(app, 'object.size.z', '4 mm');
+      await at(2);
+      await press(app, 'tool.addText');
+      await at(3);
+      // The box is ready for it: nothing has to be clicked.
+      await app.keyboard.type('Ömer');
+      await picture(app, '06-03-typed');
+      await app.keyboard.press('Tab');
+      await at(4);
+      await type(app, 'object.text.size', '15 mm');
+      await type(app, 'object.text.depth', '3 mm');
+      await at(5);
+      await type(app, 'object.position.x', '5 mm');
+      await type(app, 'object.position.y', '0');
+      await type(app, 'object.position.z', '4 mm');
+      await at(6);
+      await press(app, 'tool.addCylinder');
+      await at(7);
+      await type(app, 'object.size.x', '5 mm');
+      await type(app, 'object.size.y', '5 mm');
+      await at(8);
+      await press(app, 'tool.move');
+      const [x, y] = (await chosen(app)).transform.position;
+      await drag(app, await inSight(app, [x, y, 0.02]), await inSight(app, [-0.045, 0, 0.02]));
+      await at(9);
+      await press(app, 'tool.makeHole');
+      await at(10);
+      await press(app, 'tool.selectAll');
+      await picture(app, '06-10-all');
+      await press(app, 'tool.group');
+      await at(11);
+      await press(app, 'menu.file');
+      await inFrame(app, 'menuItem.printCheck');
+      await picture(app, '06-11-menu');
+      await press(app, 'menuItem.printCheck');
+      await at(12);
+      await expect(byId(app, 'print.verdict')).toContainText('Baskıya hazır');
+      await press(app, 'lesson.next');
+      await step(app, 'tamamladın');
+      await picture(app, '06-end');
     });
 
     test('the exercise with the pointer', async ({ app }) => {

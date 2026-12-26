@@ -3,7 +3,7 @@ import type { Command, CoreSession } from '../session';
 import { createTutorial } from './engine';
 import { HINT_AFTER_MS } from './machine';
 import { rawLessons } from './lessons';
-import { createBench, loadCore, type Bench } from './testing';
+import { createBench, fakePrint, loadCore, type Bench } from './testing';
 import type { Condition, Lesson, LessonStep, SceneCondition } from './types';
 
 beforeAll(loadCore);
@@ -475,11 +475,43 @@ it('begins with a look from which the top of things can be seen', async () => {
   expect(bench.camera.getCamera().pitch).toBeGreaterThan(0.3);
 });
 
+describe('a lesson about printing', () => {
+  const check = step(
+    'denetle',
+    { type: 'ui', check: 'print.verdict', where: { verdict: { in: ['ready', 'look'] } } },
+    [{ ui: 'print.check', params: {} }],
+  );
+  async function forPrinting(...steps: LessonStep[]): Promise<Bench> {
+    const bench = await createBench([{ ...lessonOf(steps), forPrinting: true }]);
+    await bench.tutorial.start('x');
+    return bench;
+  }
+
+  it('begins with a small cube, and as close to it as other lessons are to theirs', async () => {
+    const [small, large] = [await forPrinting(add), await running(add)];
+    const [cube] = small.session.objects();
+    expect(cube?.size.map((length) => length.toFixed(3))).toEqual(['0.050', '0.050', '0.050']);
+    const [near, far] = [small, large].map(({ camera }) => camera.getCamera());
+    expect(near?.distance).toBeCloseTo((far?.distance ?? 0) * 0.05);
+    expect([near?.yaw, near?.pitch]).toEqual([far?.yaw, far?.pitch]);
+  });
+
+  it('hears what the check says as soon as the user opens it, or lets it be opened', async () => {
+    const byHand = await forPrinting(check, read);
+    expect(at(byHand)).toBe(0);
+    byHand.print.open();
+    expect(at(byHand)).toBe(1);
+    const byItself = await forPrinting(check, read);
+    expect(byItself.tutorial.doStep()).toBe(true);
+    expect(at(byItself)).toBe(1);
+  });
+});
+
 it('does not begin when the user keeps the open document', async () => {
   const { session } = await createBench([]);
   const before = session.objects();
   const tutorial = createTutorial({
-    ...{ session, lessons: [lessonOf([add])], progress: null },
+    ...{ session, lessons: [lessonOf([add])], progress: null, print: fakePrint(session) },
     saveProgress: () => undefined,
     openScene: () => Promise.resolve(false),
     now: () => 0,

@@ -50,7 +50,7 @@ export function readFacts(session: CoreSession): Facts {
   return {
     ...{ objects: session.objects(), edit: session.editInfo() },
     ...{ history: { done: done.length, undone: undone.length } },
-    ...{ camera: null, overview: null },
+    ...{ camera: null, overview: null, print: null },
   };
 }
 
@@ -167,7 +167,7 @@ function sidesOf(session: CoreSession): Map<number, FaceSide> {
   const found = new Map<number, FaceSide>();
   if (!object) return found;
   for (const side of faceSides) {
-    const face = faceOf(session, side, object);
+    const face = faceOf(session, { face: side }, object);
     if (face !== null) found.set(face, side);
   }
   return found;

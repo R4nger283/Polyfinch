@@ -315,7 +315,7 @@ describe('editing the parts of an object', () => {
     run({ name: 'object.rename', params: { object: cup, text: 'Bardak' } });
     run({ name: 'edit.start', params: { object: cup, kind: 'points' } });
     const [object] = session.objects();
-    const top = object && faceOf(session, 'top', object);
+    const top = object && faceOf(session, { face: 'top' }, object);
     run({ name: 'edit.selectKind', params: { kind: 'faces' } });
     run({ name: 'edit.select', params: { elements: { faces: [0] } } });
     run({ name: 'edit.select', params: { elements: { faces: [top ?? NaN] } } });

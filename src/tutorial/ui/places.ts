@@ -1,6 +1,7 @@
 /** Where things are on the screen that a lesson points at. */
-import { tools } from '../../ui/tools/registry';
 import type { Level } from '../../ui/state/settings';
+import { tools } from '../../ui/tools/registry';
+import { taughtAs } from '../../ui/tools/toolText';
 import { revealersOf } from '../targets';
 
 export interface ScreenPlace {
@@ -13,6 +14,8 @@ export interface Mark extends ScreenPlace {
   id: string;
   /** Only when there are several, in the order in which they are used. */
   number: number | null;
+  /** Menus cover everything else, so its frame has to lie above them. */
+  inMenu: boolean;
 }
 
 export function findOnScreen(id: string): HTMLElement | null {
@@ -26,26 +29,80 @@ export function placeOf(id: string): ScreenPlace | null {
 }
 
 /** The element, or whatever has to be pressed first to see it. */
-export function findOrReveal(id: string, situation: { level: Level; isEditing: boolean }) {
-  return [id, ...revealersOf(id, tools, situation)].find((candidate) => findOnScreen(candidate));
+function findOrReveal(id: string, situation: { level: Level; isEditing: boolean }) {
+  const tool = tools.find(({ tutorialId }) => tutorialId === id);
+  // It may be in a menu, which has just been opened.
+  const names = tool ? taughtAs(tool) : [id];
+  const all = [...names, ...revealersOf(id, tools, situation)];
+  return all.find((candidate) => findOnScreen(candidate));
+}
+
+/** Everything around an element that scrolls, or cuts off what is too large for it. */
+function clippersOf(element: HTMLElement): HTMLElement[] {
+  const parent = element.parentElement;
+  if (!parent) return [];
+  const isClipper = getComputedStyle(parent).overflowY !== 'visible';
+  return [...(isClipper ? [parent] : []), ...clippersOf(parent)];
+}
+
+/** The part of an element that can be seen; nothing if most of it is scrolled out of sight. */
+function visiblePlaceOf(element: HTMLElement): ScreenPlace | null {
+  const whole = element.getBoundingClientRect();
+  const boxes = [whole, ...clippersOf(element).map((clipper) => clipper.getBoundingClientRect())];
+  const [left, top] = [
+    Math.max(...boxes.map((box) => box.left)),
+    Math.max(...boxes.map((box) => box.top)),
+  ];
+  const width = Math.min(...boxes.map((box) => box.right)) - left;
+  const height = Math.min(...boxes.map((box) => box.bottom)) - top;
+  const isInSight = width > whole.width / 2 && height > whole.height / 2;
+  return isInSight ? { left, top, width, height } : null;
 }
 
 /**
- * What to frame. A tool that is on already has done its part, so the frame goes on to the next
- * one; the last one keeps its frame.
+ * Scrolls panels until what comes next can be seen, the first of them before all others. Only when
+ * that is something new or a panel has another height: what the user scrolls stays where it is.
  */
-export function findMarks(
+export function createFollower(): (ids: readonly string[]) => void {
+  let last = '';
+  return (ids) => {
+    const elements = ids.flatMap((id) => findOnScreen(id) ?? []);
+    const heights = elements.map((element) =>
+      clippersOf(element).map(({ clientHeight, scrollHeight }) => [clientHeight, scrollHeight]),
+    );
+    const now = JSON.stringify([ids, heights]);
+    if (now === last) return;
+    last = now;
+    for (const element of elements.reverse()) element.scrollIntoView({ block: 'nearest' });
+  };
+}
+
+/** Of a tool that it is on, of a menu that it is open. */
+function hasDoneItsPart(id: string): boolean {
+  const element = findOnScreen(id);
+  return ['aria-pressed', 'aria-expanded'].some((name) => element?.getAttribute(name) === 'true');
+}
+
+/**
+ * What is still to be used. What has done its part already leaves the frame to the next one; the
+ * last one keeps it.
+ */
+export function findNext(
   targets: readonly string[],
   situation: { level: Level; isEditing: boolean },
-): Mark[] {
-  const open = targets.filter(
-    (id, index) =>
-      index === targets.length - 1 || findOnScreen(id)?.getAttribute('aria-pressed') !== 'true',
-  );
-  const ids = open.flatMap((id) => findOrReveal(id, situation) ?? []);
-  return [...new Set(ids)].flatMap((id, index, all) => {
-    const place = placeOf(id);
-    return place ? [{ id, ...place, number: all.length > 1 ? index + 1 : null }] : [];
+): string[] {
+  const open = targets.filter((id, index) => index === targets.length - 1 || !hasDoneItsPart(id));
+  return [...new Set(open.flatMap((id) => findOrReveal(id, situation) ?? []))];
+}
+
+/** Frames for those that can be seen. */
+export function findMarks(ids: readonly string[]): Mark[] {
+  return ids.flatMap((id, index) => {
+    const element = findOnScreen(id);
+    const place = element && visiblePlaceOf(element);
+    if (!place) return [];
+    const inMenu = element.closest('[role="menu"]') !== null;
+    return [{ id, ...place, number: ids.length > 1 ? index + 1 : null, inMenu }];
   });
 }
 

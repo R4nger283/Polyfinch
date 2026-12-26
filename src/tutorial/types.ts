@@ -1,5 +1,6 @@
 /** What a lesson file contains, and what the engine knows while it runs. */
 import type { CommandName, EditInfo, ObjectId, ObjectInfo } from '../session';
+import type { Verdict } from '../ui/printing/rows';
 import type { CameraState } from '../viewport';
 
 type Vec3 = [number, number, number];
@@ -28,10 +29,12 @@ export interface FreeCorner {
 }
 export type Place = PlaceIn | FreeCorner;
 export type FaceSide = 'top' | 'bottom' | 'front' | 'back' | 'left' | 'right';
-/** The face that is met first when looking at the middle of an object from this side. */
+/** The face that is met first when looking at an object from this side. */
 export interface FaceOf {
   face: FaceSide;
   of: Ref;
+  /** Where to look, as in `PlaceIn`; at the middle if it is left out. */
+  at?: Vec3;
 }
 
 export type Value = string | number | boolean | null;
@@ -95,7 +98,7 @@ export type AutoAction =
   | { ui: 'camera.zoom'; params: { times: number } }
   | { ui: 'camera.slide'; params: { share: number } }
   | { ui: 'camera.side'; params: { side: FaceSide } }
-  | { ui: 'camera.showAll' | 'history.undo'; params: Record<string, never> };
+  | { ui: 'camera.showAll' | 'history.undo' | 'print.check'; params: Record<string, never> };
 
 /** Hints in the 3D view. */
 export interface ViewportHints {
@@ -137,6 +140,8 @@ export interface Lesson {
   requires: string[];
   /** A file beside `lesson.json`; without it the lesson begins with the document of a new user. */
   startScene?: string;
+  /** Begins like "New for 3D Printing" instead: small, and with the plate of the printer. */
+  forPrinting?: true;
   steps: LessonStep[];
 }
 
@@ -154,5 +159,7 @@ export interface Facts {
   camera: CameraState | null;
   /** Where the view would be if it showed everything; null without a view or anything in it. */
   overview: CameraState | null;
+  /** What "Ready to Print?" says; null while it is closed or still looking. */
+  print: Verdict | null;
 }
 export type Aliases = Readonly<Record<string, ObjectId>>;

@@ -1,0 +1,388 @@
+{
+  "$schema": "../schema.json",
+  "id": "04-ucak",
+  "version": 1,
+  "kind": "guided",
+  "title": { "tr": "Ayna: oyuncak uçak", "en": "Mirror: a toy plane" },
+  "summary": {
+    "tr": "Tek kanat yap, karşısındaki eşini ayna çizsin. Sonunda kutudan yaptığın uçak yuvarlanır.",
+    "en": "Make one wing and let the mirror draw the other one. In the end your boxy plane turns round."
+  },
+  "minutes": 9,
+  "level": "basic",
+  "requires": ["03-bardak"],
+  "steps": [
+    {
+      "id": "govde",
+      "text": {
+        "tr": "Küpe tıkla: uçağın gövdesi bu olacak. Sağda **Genişlik** ve **Yükseklik** için 40 cm, **Derinlik** için 2,4 m yaz.",
+        "en": "Click the cube: it will be the body of the plane. On the right type 40 cm for **Width** and **Height**, and 2.4 m for **Depth**."
+      },
+      "hint": {
+        "tr": "Her sayıdan sonra [Enter] tuşuna bas. Alanlar yoksa küp seçili değildir, yeniden üstüne tıkla.",
+        "en": "Press [Enter] after every number. If the fields are not there, the cube is not selected: click it again."
+      },
+      "highlight": ["object.size.x", "object.size.y", "object.size.z"],
+      "viewport": { "focus": "@start" },
+      "complete": {
+        "type": "scene",
+        "check": "object.size",
+        "target": "@start",
+        "where": { "x": { "lt": 0.75 }, "y": { "gt": 1.2 }, "z": { "lt": 0.75 } }
+      },
+      "auto": [
+        { "name": "selection.set", "params": { "objects": ["@start"] } },
+        { "name": "object.setSize", "params": { "object": "@start", "size": [0.4, 2.4, 0.4] } }
+      ]
+    },
+    {
+      "id": "ayna",
+      "text": {
+        "tr": "Uçağın iki yanı birbirinin aynısıdır. **Efekt Ekle** düğmesine bas ve **Ayna Efekti** seçeneğine tıkla: bir yanda yaptığın öteki yanda da olacak.",
+        "en": "Both sides of a plane are the same. Press **Add Effect** and choose **Mirror Effect**: whatever you do on one side also happens on the other."
+      },
+      "hint": {
+        "tr": "**Efekt Ekle**, sağdaki **Özellikler** panelinin alt kısmındadır. Yoksa önce gövdeye tıkla.",
+        "en": "**Add Effect** is in the lower part of the **Properties** panel on the right. If it is not there, click the body first."
+      },
+      "highlight": ["tool.addEffect", "tool.mirrorEffect"],
+      "complete": {
+        "type": "scene",
+        "check": "object.effects",
+        "target": "@start",
+        "where": { "mirror": { "gt": 0 } }
+      },
+      "auto": [
+        {
+          "name": "modifier.add",
+          "params": { "objects": ["@start"], "modifier": { "kind": "mirror" } }
+        }
+      ]
+    },
+    {
+      "id": "duzenle",
+      "text": {
+        "tr": "Üstteki **Düzenle** düğmesine bas. Gövdenin parçalarını artık tek tek değiştirebilirsin.",
+        "en": "Press **Edit** at the top. Now you can change the parts of the body one by one."
+      },
+      "hint": {
+        "tr": "Gövde seçili olmalı: değilse önce üstüne tıkla. Klavyede [Tab] de aynı işi yapar.",
+        "en": "The body must be selected: if it is not, click it first. The [Tab] key does the same."
+      },
+      "highlight": ["mode.edit"],
+      "complete": {
+        "type": "scene",
+        "check": "edit.mode",
+        "target": "@start",
+        "where": { "editing": { "eq": true } }
+      },
+      "auto": [{ "name": "edit.start", "params": { "object": "@start", "kind": "faces" } }]
+    },
+    {
+      "id": "bol",
+      "text": {
+        "tr": "**Halka Kesim** aracını seçip uzun kenarlardan birine tıkla, sonra **Kesim sayısı** için 3 yaz. Gövde dört parçaya bölünür; kanatlar ve kuyruk bunlardan çıkacak.",
+        "en": "Choose **Loop Cut** and click one of the long edges, then type 3 for **Cuts**. The body is divided into four parts, from which wings and tail will grow."
+      },
+      "hint": {
+        "tr": "**Kesim sayısı**, sağdaki **Son işlemi ayarla** panelinde. Gövdeyi boydan boya kestiysen **Geri Al** düğmesine bas ve uzun bir kenara tıkla.",
+        "en": "**Cuts** is in the **Adjust last action** panel on the right. If the line runs along the body, press **Undo** and click a long edge."
+      },
+      "highlight": ["tool.cutLoop", "viewport.canvas", "lastOperation.cuts"],
+      "viewport": { "focus": "@start" },
+      "complete": {
+        "type": "all",
+        "of": [
+          {
+            "type": "scene",
+            "check": "edit.parts",
+            "target": "@start",
+            "where": { "faces": { "gt": 17 } }
+          },
+          {
+            "type": "scene",
+            "check": "edit.selection",
+            "target": "@start",
+            "where": { "count": { "gt": 0 }, "shareDepth": { "lt": 0.9 } }
+          }
+        ]
+      },
+      "auto": [{ "name": "mesh.cutLoop", "params": { "edge": [0, 3], "cuts": 3 } }]
+    },
+    {
+      "id": "burun",
+      "text": {
+        "tr": "Soldan önce **Yüz**, sonra **Boyutlandır** düğmesine bas. En öndeki yüze tıkla ve ortadaki küpü aşağı sürükle: burun incelsin.",
+        "en": "On the left press **Face**, then **Resize**. Click the face at the very front and drag the cube in the middle down: the nose gets thinner."
+      },
+      "hint": {
+        "tr": "**Halka Kesim** açık kalırsa tıkladığın yer yine kesilir: önce **Boyutlandır** seçili olmalı. Öyle olduysa **Geri Al** düğmesine bas.",
+        "en": "As long as **Loop Cut** is on, a click cuts once more, so **Resize** has to be on first. If that happened, press **Undo**."
+      },
+      "highlight": ["tool.editFaces", "tool.resize", "viewport.canvas"],
+      "viewport": { "pick": { "face": "front", "of": "@start" } },
+      "complete": {
+        "type": "scene",
+        "check": "edit.selection",
+        "target": "@start",
+        "where": {
+          "kind": { "eq": "faces" },
+          "count": { "eq": 1 },
+          "back": { "lt": -0.9 },
+          "share": { "lt": 0.9 }
+        }
+      },
+      "auto": [
+        { "name": "edit.selectKind", "params": { "kind": "faces" } },
+        {
+          "name": "edit.select",
+          "params": { "elements": { "faces": [{ "face": "front", "of": "@start" }] } }
+        },
+        {
+          "name": "mesh.resize",
+          "params": { "factor": [0.4, 1, 0.4], "pivot": { "in": "@start", "at": [0.5, 0, 0.5] } }
+        }
+      ]
+    },
+    {
+      "id": "kanat-yeri",
+      "text": {
+        "tr": "Sıra kanatta: **İçe Yüz** aracını seç, gövdenin sağındaki işaretli yüzü kenarından tut ve ortasına doğru biraz sürükle. İçinde beliren küçük yüz, kanadın kalınlığı olacak.",
+        "en": "Now the wing: choose **Inset**, take the marked face on the right side of the body near its edge and drag a little towards its middle. The small face that appears inside will be as thick as the wing."
+      },
+      "hint": {
+        "tr": "Küçük yüz neredeyse kaybolduysa **Geri Al** düğmesine bas ve daha az sürükle. Soldaki yüzü seçme: ayna yalnızca sağ yanı kopyalar.",
+        "en": "If the small face has almost disappeared, press **Undo** and do not drag as far. Do not use the face on the left: the mirror only copies the right side."
+      },
+      "highlight": ["tool.inset", "viewport.canvas"],
+      "viewport": { "pick": { "face": "right", "of": "@start", "at": [1, 0.375, 0.5] } },
+      "complete": {
+        "type": "scene",
+        "check": "edit.selection",
+        "target": "@start",
+        "where": {
+          "count": { "eq": 1 },
+          "right": { "gt": 0.8 },
+          "fromFront": { "between": [0.25, 0.5] },
+          "shareDepth": { "between": [0.1, 0.21] }
+        }
+      },
+      "auto": [
+        { "name": "edit.selectKind", "params": { "kind": "faces" } },
+        {
+          "name": "edit.select",
+          "params": {
+            "elements": { "faces": [{ "face": "right", "of": "@start", "at": [1, 0.375, 0.5] }] }
+          }
+        },
+        { "name": "mesh.inset", "params": { "thickness": 0.13 } }
+      ]
+    },
+    {
+      "id": "kanat",
+      "text": {
+        "tr": "Şimdi **Dışa Çek** aracını seç, o küçük yüzü tut ve yana doğru uzun uzun çek. Sol kanadı ayna kendisi yapar.",
+        "en": "Now choose **Pull Out**, take that small face and pull it far outwards. The mirror makes the left wing by itself."
+      },
+      "hint": {
+        "tr": "Kanat kısa kaldıysa ucundan tutup biraz daha çek. Yanlış yüzü çektiysen **Geri Al** düğmesine bas.",
+        "en": "If the wing is too short, take its end and pull it a bit further. If you pulled the wrong face, press **Undo**."
+      },
+      "highlight": ["tool.extrude", "viewport.canvas"],
+      "viewport": {
+        "pick": { "face": "right", "of": "@start", "at": [1, 0.375, 0.5] },
+        "arrow": { "from": { "in": "@start", "at": [1, 0.375, 0.5] }, "direction": [1, 0, 0] }
+      },
+      "complete": {
+        "type": "scene",
+        "check": "object.size",
+        "target": "@start",
+        "where": { "x": { "gt": 1.5 } }
+      },
+      "auto": [
+        { "name": "edit.selectKind", "params": { "kind": "faces" } },
+        {
+          "name": "edit.select",
+          "params": {
+            "elements": { "faces": [{ "face": "right", "of": "@start", "at": [1, 0.375, 0.5] }] }
+          }
+        },
+        { "name": "mesh.extrude", "params": { "distance": 1.3 } }
+      ]
+    },
+    {
+      "id": "arka-yeri",
+      "text": {
+        "tr": "Uçağın arkasında iki küçük kanat daha olur. Gövdenin en arkasındaki işaretli yüzü de **İçe Yüz** ile küçült.",
+        "en": "A plane has two smaller wings at the back. Use **Inset** on the marked face at the very back of the body, too."
+      },
+      "hint": {
+        "tr": "Yine kenarından tut ve ortasına doğru biraz sürükle. Yüzü göremiyorsan **Çevir** ile gövdeyi döndür.",
+        "en": "Take it near its edge again and drag a little towards its middle. If you cannot see the face, use **Turn** to look from another side."
+      },
+      "highlight": ["tool.inset", "viewport.canvas"],
+      "viewport": { "pick": { "face": "right", "of": "@start", "at": [1, 0.875, 0.5] } },
+      "complete": {
+        "type": "scene",
+        "check": "edit.selection",
+        "target": "@start",
+        "where": {
+          "count": { "eq": 1 },
+          "right": { "gt": 0.8 },
+          "fromFront": { "gt": 0.75 },
+          "shareDepth": { "between": [0.1, 0.21] }
+        }
+      },
+      "auto": [
+        { "name": "edit.selectKind", "params": { "kind": "faces" } },
+        {
+          "name": "edit.select",
+          "params": {
+            "elements": { "faces": [{ "face": "right", "of": "@start", "at": [1, 0.875, 0.5] }] }
+          }
+        },
+        { "name": "mesh.inset", "params": { "thickness": 0.13 } }
+      ]
+    },
+    {
+      "id": "arka-kanat",
+      "text": {
+        "tr": "Küçük yüzü yine **Dışa Çek** ile yana çek. Bu kanat öndekinin yarısından kısa olsun.",
+        "en": "Pull the small face outwards with **Pull Out** again. This wing should be less than half as long as the one in front."
+      },
+      "hint": {
+        "tr": "Küçük yüz seçili duruyor: üstünden tutup sürüklemen yeter. Fazla uzadıysa **Geri Al** düğmesine bas.",
+        "en": "The small face is still selected, so just take it and drag. If it became too long, press **Undo**."
+      },
+      "highlight": ["tool.extrude", "viewport.canvas"],
+      "viewport": {
+        "pick": { "face": "right", "of": "@start", "at": [1, 0.875, 0.5] },
+        "arrow": { "from": { "in": "@start", "at": [0.567, 0.875, 0.5] }, "direction": [1, 0, 0] }
+      },
+      "complete": {
+        "type": "scene",
+        "check": "edit.selection",
+        "target": "@start",
+        "where": {
+          "count": { "eq": 1 },
+          "right": { "gt": 0.8 },
+          "fromFront": { "gt": 0.75 },
+          "moved": { "gt": 0.2 }
+        }
+      },
+      "auto": [
+        { "name": "edit.selectKind", "params": { "kind": "faces" } },
+        {
+          "name": "edit.select",
+          "params": {
+            "elements": { "faces": [{ "face": "right", "of": "@start", "at": [1, 0.875, 0.5] }] }
+          }
+        },
+        { "name": "mesh.extrude", "params": { "distance": 0.55 } }
+      ]
+    },
+    {
+      "id": "kuyruk-yeri",
+      "text": {
+        "tr": "Kuyruk da aynı yolla çıkar: bu kez **İçe Yüz** ile gövdenin üstündeki, en arkada duran işaretli yüzü küçült.",
+        "en": "The tail is made in the same way: this time use **Inset** on the marked face on top of the body, at the very back."
+      },
+      "hint": {
+        "tr": "İşaretli yüz görünmüyorsa **Çevir** ile gövdeye biraz daha üstten bak.",
+        "en": "If you cannot see the marked face, use **Turn** to look at the body from further above."
+      },
+      "highlight": ["tool.inset", "viewport.canvas"],
+      "viewport": { "pick": { "face": "top", "of": "@start", "at": [0.5, 0.875, 1] } },
+      "complete": {
+        "type": "scene",
+        "check": "edit.selection",
+        "target": "@start",
+        "where": {
+          "count": { "eq": 1 },
+          "up": { "gt": 0.8 },
+          "fromFront": { "gt": 0.75 },
+          "shareDepth": { "between": [0.1, 0.21] }
+        }
+      },
+      "auto": [
+        { "name": "edit.selectKind", "params": { "kind": "faces" } },
+        {
+          "name": "edit.select",
+          "params": {
+            "elements": { "faces": [{ "face": "top", "of": "@start", "at": [0.5, 0.875, 1] }] }
+          }
+        },
+        { "name": "mesh.inset", "params": { "thickness": 0.13 } }
+      ]
+    },
+    {
+      "id": "kuyruk",
+      "text": {
+        "tr": "Küçük yüzü **Dışa Çek** ile yukarı çek. Kutulardan bir uçak çıktı!",
+        "en": "Pull the small face up with **Pull Out**. The boxes have become a plane!"
+      },
+      "hint": {
+        "tr": "Kuyruk, gövdenin yüksekliğinden biraz uzun olursa güzel durur.",
+        "en": "The tail looks good when it is a little higher than the body."
+      },
+      "highlight": ["tool.extrude", "viewport.canvas"],
+      "viewport": {
+        "pick": { "face": "top", "of": "@start", "at": [0.5, 0.875, 1] },
+        "arrow": { "from": { "in": "@start", "at": [0.5, 0.875, 1] }, "direction": [0, 0, 1] }
+      },
+      "complete": {
+        "type": "scene",
+        "check": "object.size",
+        "target": "@start",
+        "where": { "z": { "gt": 0.65 } }
+      },
+      "auto": [
+        { "name": "edit.selectKind", "params": { "kind": "faces" } },
+        {
+          "name": "edit.select",
+          "params": {
+            "elements": { "faces": [{ "face": "top", "of": "@start", "at": [0.5, 0.875, 1] }] }
+          }
+        },
+        { "name": "mesh.extrude", "params": { "distance": 0.6 } }
+      ]
+    },
+    {
+      "id": "yuvarla",
+      "text": {
+        "tr": "Üstteki **Nesne** düğmesine bas, sonra **Efekt Ekle** ile **Pürüzsüzleştir** seçeneğini ekle. Kutu gibi duran uçağın her yeri yuvarlanır.",
+        "en": "Press **Object** at the top, then choose **Smooth Surface** under **Add Effect**. Your boxy plane turns round all over."
+      },
+      "hint": {
+        "tr": "**Efekt Ekle**, sağdaki **Özellikler** panelinin alt kısmındadır. Yoksa önce uçağa tıkla.",
+        "en": "**Add Effect** is in the lower part of the **Properties** panel on the right. If it is not there, click the plane first."
+      },
+      "highlight": ["mode.object", "tool.addEffect", "tool.smoothSurfaceEffect"],
+      "viewport": { "focus": "@start" },
+      "complete": {
+        "type": "all",
+        "of": [
+          {
+            "type": "scene",
+            "check": "edit.mode",
+            "target": "@start",
+            "where": { "editing": { "eq": false } }
+          },
+          {
+            "type": "scene",
+            "check": "object.effects",
+            "target": "@start",
+            "where": { "smoothSurface": { "gt": 0 } }
+          }
+        ]
+      },
+      "auto": [
+        { "name": "edit.stop", "params": {} },
+        {
+          "name": "modifier.add",
+          "params": { "objects": ["@start"], "modifier": { "kind": "smoothSurface" } }
+        }
+      ]
+    }
+  ]
+}

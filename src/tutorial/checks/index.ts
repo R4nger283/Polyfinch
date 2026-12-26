@@ -7,12 +7,13 @@
 import { cameraChecks } from './camera.ts';
 import type { Check } from './check.ts';
 import { editChecks } from './edit.ts';
+import { printChecks } from './print.ts';
 import { sceneChecks } from './scene.ts';
 
 /** By the `type` of the condition that uses them. */
 export const checks: Record<'scene' | 'ui', Record<string, Check>> = {
   scene: { ...sceneChecks, ...editChecks },
-  ui: cameraChecks,
+  ui: { ...cameraChecks, ...printChecks },
 };
 
 export { operators, passes } from './compare.ts';

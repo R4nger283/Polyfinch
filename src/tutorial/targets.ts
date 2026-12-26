@@ -24,6 +24,12 @@ export const otherTargets: Readonly<Record<string, string>> = {
   'object.size.*': 'tutorialId={`object.${id}.${letters[axis].toLowerCase()}`}',
   'object.position.*': 'tutorialId={`object.${id}.${letters[axis].toLowerCase()}`}',
   'object.rotation.*': 'tutorialId={`object.${id}.${letters[axis].toLowerCase()}`}',
+  'object.text.words': 'data-tutorial-id="object.text.words"',
+  'object.text.size': 'tutorialId={`object.text.${part}`}',
+  'object.text.depth': 'tutorialId={`object.text.${part}`}',
+  'effect.1.*': 'const id = `effect.${index + 1}`;',
+  'effect.2.*': 'const id = `effect.${index + 1}`;',
+  'print.export': 'data-tutorial-id="print.export"',
   'lastOperation.*': 'tutorialId={`lastOperation.${id}`}',
   'scene.object.*': 'tutorialId={`scene.object.${String(id)}`}',
   'level.switch': 'tutorialId="level.switch"',
@@ -49,12 +55,18 @@ export function revealersOf(
     if (tool.group === 'file') return ['menu.file'];
     if (tool.group === 'app') return ['menu.help'];
     if (tool.group === 'moreShapes') return ['tool.moreShapes'];
-    if (['surface', 'origin', 'together', 'selecting', 'cleanup'].includes(tool.group)) {
+    if (tool.group === 'effect') return ['tool.addEffect', 'panel.properties'];
+    if (['surface', 'origin', 'together', 'selecting', 'cleanup', 'effects'].includes(tool.group)) {
       return ['panel.properties'];
     }
     return ['menu.edit'];
   }
   if (id.startsWith('object.')) return ['panel.properties'];
+  // The values of an effect are behind its name.
+  if (id.startsWith('effect.')) {
+    return [`${id.split('.').slice(0, 2).join('.')}.settings`, 'panel.properties'];
+  }
+  if (id.startsWith('print.')) return ['menuItem.printCheck', 'menu.file'];
   if (id.startsWith('lastOperation.')) return ['panel.lastOperation'];
   if (id.startsWith('scene.')) return ['panel.scene'];
   return [];

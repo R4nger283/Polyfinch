@@ -84,9 +84,49 @@ describe('the lessons', () => {
     }
   });
 
+  function lessonAbout(id: string): Lesson {
+    const lesson = shelf.lessons.find((candidate) => candidate.id === id);
+    if (!lesson) throw new Error(`lesson ${id} is missing`);
+    return lesson;
+  }
+
+  it('leave a round plane with two wings and a vase with walls behind', async () => {
+    const [plane, ...others] = (await play(lessonAbout('04-ucak'))).session.objects();
+    expect(others).toEqual([]);
+    expect(plane?.size.map((length) => Number(length.toFixed(2)))).toEqual([2.84, 2.37, 0.98]);
+    expect(plane?.boundsMin[0]).toBeCloseTo(-1.42);
+    // The mirror comes first, so that the middle of the body becomes round with the rest.
+    const onPlane = plane?.modifiers.map(({ modifier, problem }) => [modifier.kind, problem]);
+    expect(onPlane).toEqual([
+      ['mirror', null],
+      ['smoothSurface', null],
+    ]);
+    const { session } = await play(lessonAbout('05-vazo'));
+    const [vase] = session.objects();
+    const effects = vase?.modifiers.map(({ modifier, problem }) => [modifier.kind, problem]);
+    expect(effects).toEqual([
+      ['smoothSurface', null],
+      ['thicken', null],
+    ]);
+    // It stands on its base: that is much more than the point on which a ball lies.
+    const width = vase?.size[0] ?? 0;
+    const ground = session.rayQuery({ origin: [width / 4, 0, -1], direction: [0, 0, 1] });
+    expect(ground?.point[2]).toBeLessThan(0.03);
+  });
+
+  it('leave a name tag behind that can be printed as it is', async () => {
+    const { session, print } = await play(lessonAbout('06-isimlik'));
+    expect(print.getVerdict()).toBe('ready');
+    const [tag, letters, drill] = session.objects();
+    expect(tag?.size.map((length) => Number(length.toFixed(4)))).toEqual([0.1, 0.03, 0.004]);
+    expect([letters?.text?.words, letters?.boundsMin[2]]).toEqual(['Ada', expect.closeTo(0.004)]);
+    expect([drill?.role, tag?.uncut]).toEqual(['tool', null]);
+  });
+
   it('leave a table, a cup and a stool beside the table behind', async () => {
-    const [, table, cup, stool] = shelf.lessons;
-    if (!table || !cup || !stool) throw new Error('lessons are missing');
+    const table = lessonAbout('02-masa');
+    const cup = lessonAbout('03-bardak');
+    const stool = lessonAbout('03b-tabure');
     const furniture = (await play(table)).session.objects();
     expect(furniture).toHaveLength(5);
     expect(furniture.map(({ boundsMin }) => boundsMin[2])).toEqual([

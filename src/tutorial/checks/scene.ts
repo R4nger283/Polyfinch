@@ -1,5 +1,21 @@
-import type { ObjectInfo } from '../../session';
+import type { Modifier, ObjectInfo } from '../../session';
 import { defineCheck, distance, type Check, type CheckContext } from './check.ts';
+
+type Effect = Modifier['kind'];
+/** An effect that is missing here is a mistake that `tsc` finds. */
+const everyEffect: Record<Effect, true> = {
+  ...{ mirror: true, repeat: true, repeatAround: true, smoothSurface: true, thicken: true },
+  ...{ roundEdges: true, bend: true, twist: true, taper: true, simplify: true },
+  ...{ triangulate: true, mergeNear: true, combine: true },
+};
+const effects = Object.keys(everyEffect) as Effect[];
+
+/** The length along one axis that the boxes around both have in common; negative with a gap. */
+const shared = (axis: 0 | 1 | 2, one: ObjectInfo, other: ObjectInfo): number =>
+  Math.min(one.boundsMax[axis], other.boundsMax[axis]) -
+  Math.max(one.boundsMin[axis], other.boundsMin[axis]);
+const touches = (one: ObjectInfo, other: ObjectInfo): boolean =>
+  ([0, 1, 2] as const).every((axis) => shared(axis, one, other) > 0);
 
 /** For checks that are about one object: nothing to measure without it. */
 const ofTarget =
@@ -76,6 +92,50 @@ export const sceneChecks = {
       return { angle: 2 * Math.acos(Math.min(Math.abs(same), 1)) };
     }),
   ),
+  /** How many effects of each kind are switched on. */
+  'object.effects': defineCheck(
+    'target',
+    effects,
+    ofTarget(({ modifiers }) => {
+      const active = modifiers.filter(({ enabled }) => enabled);
+      const countOf = (kind: Effect) => active.filter(({ modifier }) => modifier.kind === kind);
+      const counts = effects.map((kind) => [kind, countOf(kind).length]);
+      return Object.fromEntries(counts) as Record<Effect, number>;
+    }),
+  ),
+  /**
+   * Of a text: whether it says something else than when the step began, how high its capital
+   * letters are and how thick, in metres.
+   */
+  'object.text': defineCheck(
+    'target',
+    ['changed', 'size', 'depth'],
+    ofTarget(({ id, text }, { before }) => {
+      if (!text) return null;
+      const old = before.objects.find((object) => object.id === id)?.text ?? text;
+      return { changed: old.words !== text.words, size: text.size, depth: text.depth };
+    }),
+  ),
+  /** Whether it is a hole, and whether something in a group has got that hole. */
+  'object.hole': defineCheck(
+    'target',
+    ['hole', 'cuts'],
+    ofTarget((target, { now }) => {
+      const { hole, role } = target;
+      const isCut = (object: ObjectInfo) =>
+        !object.hole && object.group !== null && !object.uncut && touches(object, target);
+      return { hole, cuts: hole && role === 'tool' && now.objects.some(isCut) };
+    }),
+  ),
+  /** Seen from above, how much of `target` lies in the box around `other`: 1 is all of it. */
+  'object.within': defineCheck('targetAndOther', ['share'], ({ target, other }) => {
+    if (!target || !other) return null;
+    const along = (axis: 0 | 1) => {
+      const whole = target.boundsMax[axis] - target.boundsMin[axis];
+      return Math.max(shared(axis, target, other), 0) / Math.max(whole, 1e-9);
+    };
+    return { share: along(0) * along(1) };
+  }),
   /** Room between the top of `other` and the bottom of `target`; negative if they overlap. */
   'object.gap': defineCheck('targetAndOther', ['gap'], ({ target, other }) =>
     target && other ? { gap: target.boundsMin[2] - other.boundsMax[2] } : null,

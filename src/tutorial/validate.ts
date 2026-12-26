@@ -33,6 +33,7 @@ const uiActions: Record<string, readonly string[]> = {
   'camera.side': ['side'],
   'camera.showAll': [],
   'history.undo': [],
+  'print.check': [],
 };
 export const uiActionNames = Object.keys(uiActions);
 
@@ -51,7 +52,8 @@ const MOST_PARTS = 6;
 const MOST_SENTENCES = 2;
 export const sentencesIn = (text: string): number =>
   text
-    .replaceAll('**', '')
+    // A name from the screen may have a question mark of its own.
+    .replaceAll(/\*\*(.+?)\*\*/g, (_, name: string) => name.replaceAll(/[.!?…]/g, ''))
     .split(/[.!?…]+(?=\s|$)/)
     .filter((part) => /\p{L}/u.test(part)).length;
 
@@ -63,7 +65,7 @@ export function lessonProblems(lesson: unknown, known: Known): string[] {
 
   onlyKeys(lesson, 'ders', report, [
     ...['$schema', 'id', 'version', 'kind', 'title', 'summary', 'minutes', 'level', 'requires'],
-    ...['startScene', 'steps'],
+    ...['startScene', 'forPrinting', 'steps'],
   ]);
   if (!isText(lesson.id)) report('id', 'metin bekleniyor');
   if (!Number.isInteger(lesson.version) || Number(lesson.version) < 1) {
@@ -82,6 +84,12 @@ export function lessonProblems(lesson: unknown, known: Known): string[] {
     else if (known.files && !known.files.has(lesson.startScene)) {
       report('startScene', `${lesson.startScene} ders klasöründe yok`);
     }
+  }
+
+  if (lesson.forPrinting !== undefined) {
+    if (lesson.forPrinting !== true)
+      report('forPrinting', 'yalnızca true olur; gerekmiyorsa yazılmaz');
+    if (lesson.startScene !== undefined) report('forPrinting', 'startScene ile birlikte olmaz');
   }
 
   const steps = listOf(lesson.steps);
@@ -351,9 +359,12 @@ function checkPlace(value: Data, where: string, report: Report) {
   }
 }
 function checkFace(value: Data, where: string, report: Report) {
-  onlyKeys(value, where, report, ['face', 'of']);
+  onlyKeys(value, where, report, ['face', 'of', 'at']);
   if (!isRef(value.of) || !faceSides.includes(String(value.face))) {
     report(where, `yüz { "face": "${faceSides.join('|')}", "of": "@ad" } biçiminde olmalı`);
+  }
+  if (value.at !== undefined && !isVector(value.at, 3)) {
+    report(where, 'yüzün yeri "at": [0–1, 0–1, 0–1] biçiminde olmalı');
   }
 }
 
@@ -392,7 +403,7 @@ function checkHints(hints: unknown, aliases: ReadonlySet<string>, report: Report
   }
   if (pick !== undefined) {
     if (isData(pick)) checkFace(pick, 'viewport.pick', report);
-    else report('viewport.pick', '{ "face", "of" } bekleniyor');
+    else report('viewport.pick', '{ "face", "of", "at"? } bekleniyor');
   }
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Level } from '../../ui/state/settings';
-import { findMarks, findOnScreen, findOrReveal, watchLayout, type Mark } from './places';
+import { createFollower, findMarks, findNext, watchLayout, type Mark } from './places';
 
 interface HighlightProps {
   /** Values of `data-tutorial-id`; the same array as long as the step is the same. */
@@ -13,13 +13,12 @@ interface HighlightProps {
 export function Highlight({ targets, level, isEditing }: HighlightProps) {
   const [marks, setMarks] = useState<readonly Mark[]>([]);
   useEffect(() => {
-    const situation = { level, isEditing };
-    const [first] = targets;
-    const shown = first === undefined ? undefined : findOrReveal(first, situation);
     // Toolbar and panels may be longer than the window.
-    if (shown !== undefined) findOnScreen(shown)?.scrollIntoView({ block: 'nearest' });
+    const keepInSight = createFollower();
     function update() {
-      const next = findMarks(targets, situation);
+      const ids = findNext(targets, { level, isEditing });
+      keepInSight(ids);
+      const next = findMarks(ids);
       // Drawing the same frames again would count as a change of the page, for ever.
       setMarks((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
     }
@@ -31,12 +30,12 @@ export function Highlight({ targets, level, isEditing }: HighlightProps) {
     };
   }, [targets, level, isEditing]);
 
-  return marks.map(({ id, number, left, top, width, height }) => (
+  return marks.map(({ id, number, inMenu, left, top, width, height }) => (
     <div
       key={id}
       aria-hidden
       data-highlight={id}
-      className="pointer-events-none fixed z-30 rounded-lg border-3 border-guide"
+      className={`pointer-events-none fixed rounded-lg border-3 border-guide ${inMenu ? 'z-60' : 'z-30'}`}
       style={{ left: left - 3, top: top - 3, width: width + 6, height: height + 6 }}
     >
       {number !== null && (

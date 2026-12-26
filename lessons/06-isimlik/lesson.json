@@ -1,0 +1,298 @@
+{
+  "$schema": "../schema.json",
+  "id": "06-isimlik",
+  "version": 1,
+  "kind": "guided",
+  "title": { "tr": "İlk 3D baskın: isimlik", "en": "Your first 3D print: a name tag" },
+  "summary": {
+    "tr": "Üstünde adın yazan, delikli küçük bir levha yap ve yazıcıya hazırla.",
+    "en": "Make a small tag with your name and a hole, and get it ready for the printer."
+  },
+  "minutes": 10,
+  "level": "basic",
+  "requires": ["02-masa"],
+  "forPrinting": true,
+  "steps": [
+    {
+      "id": "levha",
+      "text": {
+        "tr": "Yerdeki kare, yazıcının tablası. Küpe tıkla ve sağda ölçülerini yaz: **Genişlik** 10 cm, **Derinlik** 3 cm, **Yükseklik** 4 mm.",
+        "en": "The square on the ground is the bed of the printer. Click the cube and type its size on the right: **Width** 10 cm, **Depth** 3 cm, **Height** 4 mm."
+      },
+      "hint": {
+        "tr": "Birimi de yaz, örneğin \"4 mm\". Her sayıdan sonra [Enter] tuşuna bas.",
+        "en": "Type the unit as well, for example \"4 mm\". Press [Enter] after every number."
+      },
+      "highlight": ["object.size.x", "object.size.y", "object.size.z"],
+      "complete": {
+        "type": "scene",
+        "check": "object.size",
+        "target": "@start",
+        "where": {
+          "x": { "between": [0.06, 0.2] },
+          "y": { "between": [0.015, 0.08] },
+          "z": { "lt": 0.012 }
+        }
+      },
+      "auto": [
+        { "name": "selection.set", "params": { "objects": ["@start"] } },
+        { "name": "object.setSize", "params": { "object": "@start", "size": [0.1, 0.03, 0.004] } }
+      ]
+    },
+    {
+      "id": "yazi-ekle",
+      "text": {
+        "tr": "Şimdi adın gelecek: soldaki şekillerden **Yazı** düğmesine bas.",
+        "en": "Now for your name: press **Text** among the shapes on the left."
+      },
+      "hint": {
+        "tr": "Yazı, levhanın yanına yatık olarak gelir ve hemen seçili olur.",
+        "en": "The letters appear lying beside the tag, and they are selected at once."
+      },
+      "highlight": ["tool.addText"],
+      "viewport": { "focus": "@start" },
+      "complete": { "type": "command", "name": "text.add", "bind": "ad" },
+      "auto": [
+        {
+          "name": "text.add",
+          "params": {
+            "text": { "words": "ABC", "size": 0.025, "depth": 0.01 },
+            "position": [0, -0.05, 0]
+          }
+        }
+      ]
+    },
+    {
+      "id": "adin",
+      "text": {
+        "tr": "Sağdaki kutuya adını yaz: harfler sen yazdıkça değişir. Bitince [Tab] tuşuna bas.",
+        "en": "Type your name into the box on the right: the letters change as you type. Press [Tab] when you are done."
+      },
+      "hint": {
+        "tr": "Kutudaki eski yazı seçili durur, doğrudan yazmaya başla. [Enter] yeni bir satır açar.",
+        "en": "The old words in the box are selected, so just start typing. [Enter] begins a new line."
+      },
+      "highlight": ["object.text.words"],
+      "viewport": { "focus": ["@start", "@ad"] },
+      "complete": {
+        "type": "scene",
+        "check": "object.text",
+        "target": "@ad",
+        "where": { "changed": { "eq": true } }
+      },
+      "auto": [{ "name": "text.set", "params": { "object": "@ad", "words": "Ada" } }]
+    },
+    {
+      "id": "harfler",
+      "text": {
+        "tr": "Harfler levhaya göre büyük: **Harf yüksekliği** için 15 mm, **Kalınlık** için 3 mm yaz.",
+        "en": "The letters are too large for the tag: type 15 mm for **Letter height** and 3 mm for **Thickness**."
+      },
+      "hint": {
+        "tr": "Adın uzunsa harfleri daha da küçült ya da levhayı uzat.",
+        "en": "If your name is long, make the letters even smaller or the tag wider."
+      },
+      "highlight": ["object.text.size", "object.text.depth"],
+      "complete": {
+        "type": "scene",
+        "check": "object.text",
+        "target": "@ad",
+        "where": { "size": { "lt": 0.021 }, "depth": { "lt": 0.0065 } }
+      },
+      "auto": [{ "name": "text.set", "params": { "object": "@ad", "size": 0.015, "depth": 0.003 } }]
+    },
+    {
+      "id": "uste-koy",
+      "text": {
+        "tr": "Yazıyı levhanın üstüne koy: **Konum** için X 5 mm, Y 0, Z 4 mm yaz. Z yerden yüksekliktir; levha 4 mm kalın olduğu için yazı tam üstüne oturur.",
+        "en": "Put the letters on the tag: type 5 mm for X, 0 for Y and 4 mm for Z under **Position**. Z is the height above the ground, and the tag is 4 mm thick, so they rest exactly on it."
+      },
+      "hint": {
+        "tr": "Her sayıdan sonra [Enter] tuşuna bas. Yazının solunda biraz yer kalsın: orada delik açılacak.",
+        "en": "Press [Enter] after every number. Leave a little room to the left of the letters for a hole."
+      },
+      "highlight": ["object.position.x", "object.position.y", "object.position.z"],
+      "viewport": {
+        "focus": ["@start", "@ad"],
+        "ghost": { "of": "@ad", "position": { "in": "@start", "at": [0.55, 0.5, 1] } }
+      },
+      "complete": {
+        "type": "all",
+        "of": [
+          {
+            "type": "scene",
+            "check": "object.within",
+            "target": "@ad",
+            "other": "@start",
+            "where": { "share": { "gt": 0.6 } }
+          },
+          {
+            "type": "scene",
+            "check": "object.gap",
+            "target": "@ad",
+            "other": "@start",
+            "where": { "gap": { "between": [-0.0025, 0.0005] } }
+          }
+        ]
+      },
+      "auto": [
+        {
+          "name": "object.setPosition",
+          "params": { "object": "@ad", "position": { "in": "@start", "at": [0.55, 0.5, 1] } }
+        }
+      ]
+    },
+    {
+      "id": "silindir",
+      "text": {
+        "tr": "Anahtarlığa takmak için bir delik gerek. Delik de bir şekilden olur: **Silindir** düğmesine bas.",
+        "en": "It needs a hole for a key ring. Holes are made from shapes, too: press **Cylinder**."
+      },
+      "hint": {
+        "tr": "Silindir levhanın yanına gelir; yerine sonra taşıyacaksın.",
+        "en": "The cylinder appears beside the tag; you will move it into place later."
+      },
+      "highlight": ["tool.addCylinder"],
+      "complete": {
+        "type": "command",
+        "name": "object.add",
+        "where": { "shape.kind": { "in": ["cylinder", "cube"] } },
+        "bind": "delik"
+      },
+      "auto": [
+        {
+          "name": "object.add",
+          "params": {
+            "shape": { "kind": "cylinder", "radius": 0.025, "height": 0.05, "segments": 32 },
+            "position": [0, -0.06, 0]
+          }
+        }
+      ]
+    },
+    {
+      "id": "incelt",
+      "text": {
+        "tr": "Bu silindir çok kalın: **Genişlik** ve **Derinlik** için 5 mm yaz.",
+        "en": "This cylinder is far too thick: type 5 mm for **Width** and **Depth**."
+      },
+      "hint": {
+        "tr": "Boyu kısalmasın: levhayı bir yandan öbür yana geçmesi gerek.",
+        "en": "Leave its height as it is: it has to go all the way through the tag."
+      },
+      "highlight": ["object.size.x", "object.size.y"],
+      "complete": {
+        "type": "scene",
+        "check": "object.size",
+        "target": "@delik",
+        "where": { "x": { "lt": 0.011 }, "y": { "lt": 0.011 } }
+      },
+      "auto": [
+        {
+          "name": "object.setSize",
+          "params": { "object": "@delik", "size": [0.005, 0.005, 0.05] }
+        }
+      ]
+    },
+    {
+      "id": "yerine",
+      "text": {
+        "tr": "**Taşı** aracıyla silindiri levhanın sol ucuna sürükle. Yazıya değmesin, kenardan da taşmasın.",
+        "en": "With the **Move** tool drag the cylinder to the left end of the tag. It should not touch the letters or stick out over the edge."
+      },
+      "hint": {
+        "tr": "Oklardan değil silindirin kendisinden tut, yerde her yöne kayar. Küçük geliyorsa **Yakınlaştır** ile yaklaş.",
+        "en": "Take the cylinder itself, not one of the arrows, and it slides over the ground in any direction. If it is too small, come closer with **Zoom**."
+      },
+      "highlight": ["tool.move", "viewport.canvas"],
+      "viewport": {
+        "focus": ["@start", "@delik"],
+        "ghost": { "of": "@delik", "position": { "in": "@start", "at": [0.05, 0.5] } }
+      },
+      "complete": {
+        "type": "scene",
+        "check": "object.within",
+        "target": "@delik",
+        "other": "@start",
+        "where": { "share": { "gt": 0.98 } }
+      },
+      "auto": [
+        {
+          "name": "object.setPosition",
+          "params": { "object": "@delik", "position": { "in": "@start", "at": [0.05, 0.5] } }
+        }
+      ]
+    },
+    {
+      "id": "delik",
+      "text": {
+        "tr": "**Delik Yap** düğmesine bas. Silindir artık basılacak bir şekil değil, açılacak bir delik.",
+        "en": "Press **Make Hole**. The cylinder is no longer something to print but a hole to be cut."
+      },
+      "hint": {
+        "tr": "Silindir seçili olmalı: değilse önce üstüne tıkla.",
+        "en": "The cylinder must be selected: if it is not, click it first."
+      },
+      "highlight": ["tool.makeHole"],
+      "complete": {
+        "type": "scene",
+        "check": "object.hole",
+        "target": "@delik",
+        "where": { "hole": { "eq": true } }
+      },
+      "auto": [{ "name": "object.setHole", "params": { "objects": ["@delik"], "hole": true } }]
+    },
+    {
+      "id": "grupla",
+      "text": {
+        "tr": "Sağda, **Sahne Listesi** altında önce **Tümünü Seç**, sonra **Grupla** düğmesine bas. Delik, grubundaki her şeyi deler.",
+        "en": "On the right, below the **Scene List**, press **Select All** and then **Group**. A hole goes through everything in its group."
+      },
+      "hint": {
+        "tr": "Klavyede [Ctrl+A] hepsini seçer, [Ctrl+G] gruplar. Silindirin kaybolması doğrudur: geriye deliği kalır.",
+        "en": "The keys [Ctrl+A] select everything, and [Ctrl+G] makes the group. The cylinder is meant to disappear: only its hole stays."
+      },
+      "highlight": ["tool.selectAll", "tool.group"],
+      "complete": {
+        "type": "scene",
+        "check": "object.hole",
+        "target": "@delik",
+        "where": { "cuts": { "eq": true } }
+      },
+      "auto": [
+        { "name": "selection.set", "params": { "objects": ["@start", "@ad", "@delik"] } },
+        {
+          "name": "group.create",
+          "params": { "objects": ["@start", "@ad", "@delik"], "text": "" }
+        }
+      ]
+    },
+    {
+      "id": "denetle",
+      "text": {
+        "tr": "Basılır mı, programa sor: **Dosya** menüsünden **Baskıya Hazır mı?** satırına bas.",
+        "en": "Can it be printed? Ask the program: press **Ready to Print?** in the **File** menu."
+      },
+      "hint": {
+        "tr": "Bir sorun bulursa yerini gösterir, yanındaki düğme de çoğunu onarır.",
+        "en": "If it finds a problem, it shows you where, and the button beside it repairs most of them."
+      },
+      "highlight": ["tool.printCheck"],
+      "viewport": { "focus": "@start" },
+      "complete": {
+        "type": "ui",
+        "check": "print.verdict",
+        "where": { "verdict": { "in": ["ready", "look"] } }
+      },
+      "auto": [{ "ui": "print.check", "params": {} }]
+    },
+    {
+      "id": "bitti",
+      "text": {
+        "tr": "İsimliğin basılmaya hazır! Paneldeki **Dışa Aktar…** düğmesi onu dosyaya yazar; o dosyayı yazıcının kendi programında açarsın.",
+        "en": "Your name tag is ready to print! The **Export…** button in the panel writes it to a file, which you then open in the program of your printer."
+      },
+      "highlight": ["print.export"],
+      "complete": { "type": "manual" }
+    }
+  ]
+}

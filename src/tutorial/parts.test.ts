@@ -38,7 +38,10 @@ it('everything that lessons may point at besides tools is in the interface', () 
 });
 
 it('knows what is on the screen and behind what it hides', () => {
-  const ids = ['tool.addCube', 'edit.undo', 'object.size.x', 'scene.object.@a', 'view.top'];
+  const ids = [
+    ...['tool.addCube', 'edit.undo', 'object.size.x', 'scene.object.@a', 'view.top'],
+    ...['effect.2.on', 'object.text.words', 'print.export'],
+  ];
   expect(ids.filter((id) => !isTarget(id, tools))).toEqual([]);
   expect(['tool.addCar', 'object.size', 'x'].filter((id) => isTarget(id, tools))).toEqual([]);
 
@@ -52,5 +55,8 @@ it('knows what is on the screen and behind what it hides', () => {
   expect(reveal('tool.smoothLook')).toEqual(['panel.properties']);
   expect(reveal('tool.save')).toEqual(['menu.file']);
   expect(reveal('object.size.x')).toEqual(['panel.properties']);
+  expect(reveal('tool.mirrorEffect')).toEqual(['tool.addEffect', 'panel.properties']);
+  expect(reveal('effect.1.level')).toEqual(['effect.1.settings', 'panel.properties']);
+  expect(reveal('print.export')).toEqual(['menuItem.printCheck', 'menu.file']);
   expect(reveal('viewport.canvas')).toEqual([]);
 });
