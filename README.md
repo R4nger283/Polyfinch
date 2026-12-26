@@ -10,7 +10,7 @@ There are a few finished models in it too, like this rocket. Open one and take i
 
 ### [Download for Windows](../../releases/latest/download/Polyfinch-setup.exe)
 
-Windows will probably warn you about an "unknown publisher". Getting rid of that takes a paid certificate and I don't have one yet. Click "More info", then "Run anyway". You need 64-bit Windows, and so far it has only been tried on Windows 11.
+Windows will probably warn you about an "unknown publisher". Getting rid of that takes a paid certificate and I don't have one yet. Click "More info", then "Run anyway". You need 64-bit Windows 10 or 11.
 
 The Linux version is almost ready, and I want to make one for the Mac too. There's nothing to download for either of them yet.
 
@@ -53,7 +53,7 @@ The Linux version runs and I'm trying it out right now. After that come colours 
 
 ### What you need
 
-I haven't tried it on a slow computer yet, so these are guesses.
+I also test it on a slow cloud computer, with half a processor core, 1 GB of memory and no graphics card. Small models work there, big ones get slow. For normal use:
 
 - At least 64-bit Windows 10, a 2-core processor, 4 GB of memory and a graphics card that can do DirectX 11
 - Better with Windows 11, 4 cores and 8 GB of memory
