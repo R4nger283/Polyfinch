@@ -382,6 +382,22 @@ describe('createSceneMirror', () => {
     expect(isStriped()).toEqual([false, false]);
   });
 
+  it('draws a few objects alone, and afterwards all without reading them again', () => {
+    const { mirror, session, reads, meshes } = setUp([
+      object(1),
+      object(2, { shapeId: 20, meshId: 20 }),
+      object(3, { shapeId: 20, meshId: 20 }),
+    ]);
+    const before = reads.length;
+    mirror.sync(session, new Set(), { only: new Set([2]) });
+    expect(meshes()).toHaveLength(1);
+    mirror.sync(session, new Set(), { inBatches: true });
+    expect(meshes()).toHaveLength(1);
+    mirror.sync(session, new Set());
+    expect(meshes()).toHaveLength(3);
+    expect(reads).toHaveLength(before);
+  });
+
   it('rebuilds everything after `clear`', () => {
     const { session, mirror, meshes } = setUp([object(1), object(2)]);
     mirror.clear();

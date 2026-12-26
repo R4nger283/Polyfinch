@@ -418,6 +418,15 @@ impl Chance {
                     offset: self.lengths(),
                 }
             }
+            Command::AddSaved { clip, name, .. } => {
+                let ids = self.objects(document);
+                let kept = Session::new(document.clone()).copy(&ids);
+                Command::AddSaved {
+                    clip: kept.unwrap_or(clip.clone()),
+                    name: self.text(name),
+                    offset: self.lengths(),
+                }
+            }
             Command::AddImage { data, text, .. } => Command::AddImage {
                 data: data.clone(),
                 text: text.clone(),

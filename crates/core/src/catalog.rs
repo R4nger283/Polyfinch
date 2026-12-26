@@ -14,8 +14,8 @@ use crate::examples;
 
 /// JSON schema (2020-12) of a command. One entry of `oneOf` for each, with `name` and `params`.
 /// Ids are references to `$defs/ObjectId` and `$defs/GroupId`, so that other ways to name an
-/// object can be put there. Without `object.paste`, whose content only the core can make, and
-/// without reference pictures, which are for people to look at.
+/// object can be put there. Without `object.paste` and `object.addSaved`, whose content only the
+/// core can make, and without reference pictures, which are for people to look at.
 pub fn command_schema() -> Value {
     let generator = SchemaSettings::draft2020_12().into_generator();
     generator.into_root_schema_for::<Command>().to_value()
@@ -79,7 +79,12 @@ mod tests {
         let described: BTreeSet<_> = entries(&schema).into_iter().map(|(name, _)| name).collect();
         let (_, examples) = command_examples().unwrap();
         let shown = examples.iter().map(|it| it.command.name().to_owned());
-        let left_out = ["object.paste", "image.add", "image.setLook"];
+        let left_out = [
+            "object.paste",
+            "object.addSaved",
+            "image.add",
+            "image.setLook",
+        ];
         let shown: BTreeSet<_> = shown.filter(|name| !left_out.contains(&&**name)).collect();
         assert_eq!(described, shown);
     }

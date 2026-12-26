@@ -47,7 +47,7 @@ export function ToolMenu({ name, groups, context, children }: ToolMenuProps) {
         >
           {shown.map((group, index) => (
             <Fragment key={group[0]?.id}>
-              {index > 0 && <Separator className="my-1 h-px bg-line" />}
+              {index > 0 && <Separator className="menu-line" />}
               {group.map((tool) => (
                 <Entry key={tool.id} {...{ tool, context }} />
               ))}

@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { MoreShapes } from '../shapes/MoreShapes';
 import { useUi } from '../state/store';
 import { tools, visibleTools, type ToolContext, type ToolDefinition } from '../tools/registry';
 import { ToolButton } from '../tools/ToolButton';
-import { ToolChoices } from '../tools/ToolChoices';
 import { useEditing } from '../tools/useEditing';
 
 const row = { side: 'right', iconSize: 20, className: 'tool-row' } as const;
@@ -54,14 +54,7 @@ export function Toolbar({ context }: { context: ToolContext | null }) {
           <Group
             name={t('toolbar.shapes')}
             more={of('shapeMenu').map((tool) => (
-              <ToolChoices
-                key={tool.id}
-                {...{ tool, context }}
-                side="right"
-                iconSize={14}
-                className="heading-button"
-                text={t('toolbar.more')}
-              />
+              <MoreShapes key={tool.id} {...{ tool, context }} />
             ))}
           >
             <div className="grid grid-cols-2 gap-0.5">{tiles('shape')}</div>

@@ -182,6 +182,33 @@ describe('browser files', () => {
     expect(await names()).toEqual(['b']);
   });
 
+  it('keeps shapes under names of their own, for the next visit too', async () => {
+    const { openPage } = fakeBrowser();
+    const { savedShapes } = openPage();
+    expect(await savedShapes.list()).toEqual([]);
+    const cup = await savedShapes.add('Bardak', Uint8Array.of(1));
+    const second = await savedShapes.add('bardak', Uint8Array.of(2));
+    const table = await savedShapes.add(' 1/2: Masa ', Uint8Array.of(3));
+    expect([cup, second, table].map(({ name }) => name)).toEqual([
+      'Bardak.polyfinch',
+      'bardak 2.polyfinch',
+      '1_2_ Masa.polyfinch',
+    ]);
+
+    // Only the size of its letters: it is not in its own way.
+    const renamed = await savedShapes.rename(cup, 'BARDAK');
+    expect(renamed.name).toBe('BARDAK.polyfinch');
+    expect((await savedShapes.rename(table, 'Bardak')).name).toBe('Bardak 3.polyfinch');
+    await savedShapes.remove(second);
+    const later = openPage();
+    const names = (await later.savedShapes.list()).map(({ name }) => name);
+    expect(names.sort()).toEqual(['BARDAK.polyfinch', 'Bardak 3.polyfinch']);
+    expect((await later.readFile(renamed)).bytes).toEqual(Uint8Array.of(1));
+    await expect(later.readFile(cup)).rejects.toMatchObject({ code: 'file.notFound' });
+    // It is no file that was opened or saved.
+    expect(await later.recentFiles.list()).toEqual([]);
+  });
+
   it('does not offer the work of a page that is still open', async () => {
     const { openPage } = fakeBrowser();
     const { recovery } = openPage();

@@ -1,12 +1,4 @@
-import {
-  Color,
-  Matrix4,
-  OrthographicCamera,
-  PerspectiveCamera,
-  Scene,
-  Vector3,
-  WebGLRenderer,
-} from 'three';
+import { Color, OrthographicCamera, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 
 import type { ImageId, MeshId, ObjectId, ObjectInfo, Ray } from '../session';
 import { createAreaSelector } from './area-select';
@@ -15,9 +7,7 @@ import {
   FIELD_OF_VIEW,
   atLeast,
   blendCameras,
-  cameraBasis,
   clipPlanes,
-  eyePosition,
   frameBounds,
   exactSide,
   isUncovered,
@@ -46,6 +36,7 @@ import { createSelectionOutline } from './outline';
 import { placeForPicture } from './picture-place';
 import { createPictureCards } from './pictures';
 import { createElementPicker } from './picker';
+import { drawAlone, placeAt, toPng } from './portrait';
 import { looksAt, pictureToFollow, viewOf } from './sheet';
 import { createSketcher } from './sketcher';
 import { createSlicer } from './slicer';
@@ -116,8 +107,6 @@ export function createViewport(options: ViewportOptions): Viewport {
     natural: new PerspectiveCamera((FIELD_OF_VIEW * 180) / Math.PI),
     flat: new OrthographicCamera(),
   };
-  const axes = { right: new Vector3(), up: new Vector3(), back: new Vector3() };
-  const rotation = new Matrix4();
 
   let camera = DEFAULT_CAMERA;
   let shading: Shading = 'solid';
@@ -341,12 +330,7 @@ export function createViewport(options: ViewportOptions): Viewport {
 
   function placeEye() {
     const eye = camera.flat ? eyes.flat : eyes.natural;
-    const { right, up, back } = cameraBasis(camera);
-    rotation.makeBasis(axes.right.set(...right), axes.up.set(...up), axes.back.set(...back));
-    // Not `eye.matrix` directly: Three.js would keep the old world matrix and draw an empty view.
-    eye.quaternion.setFromRotationMatrix(rotation);
-    eye.position.set(...eyePosition(camera));
-
+    placeAt(eye, camera);
     const bounds = mirror.bounds();
     const reach = grid.follow(camera, pixelRatio, bounds);
     Object.assign(eye, clipPlanes(camera, bounds, reach));
@@ -879,6 +863,31 @@ export function createViewport(options: ViewportOptions): Viewport {
         picture.toBlob(resolve, 'image/png');
       });
       return png && new Uint8Array(await png.arrayBuffer());
+    },
+    async portrait(ids) {
+      if (renderer.getContext().isContextLost()) return null;
+      const only = new Set(ids);
+      const shown = session.objects().filter(({ id, seen, image }) => {
+        return only.has(id) && seen && !image;
+      });
+      const bounds = boundsOf(shown);
+      if (!bounds) return null;
+      // First what has changed: afterwards nobody would know of it any more.
+      if (sceneIsStale) syncScene();
+      sceneIsStale = true;
+      const others = [grid.mesh, pictures.group].filter(({ visible }) => visible);
+      for (const other of others) other.visible = false;
+      let pixels: Uint8Array;
+      try {
+        pixels = drawAlone(renderer, PICTURE_SIZE, bounds, (eye) => {
+          mirror.sync(session, new Set(), { only });
+          look.draw(renderer, scene, eye, 'solid', { shows: () => false }, false);
+        });
+      } finally {
+        for (const other of others) other.visible = true;
+        requestDraw();
+      }
+      return toPng(pixels, PICTURE_SIZE);
     },
     whenIdle: () =>
       disposed ||

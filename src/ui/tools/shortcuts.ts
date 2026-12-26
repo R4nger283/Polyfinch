@@ -93,10 +93,12 @@ export async function readKeyLabels(): Promise<KeyLabels> {
 
 /** Keys that belong to what has the focus: an open window or menu, or a button to be pressed. */
 export function isMeantForElement(target: EventTarget | null, code: string): boolean {
-  // Function keys are never text, and what is in a popover stays beside the work.
+  // What is in a popover stays beside the work. Function keys are never text, and digits only
+  // where somebody is typing.
   const isInPopover = target instanceof HTMLElement && target.closest('[data-popover]') !== null;
   if (isInPopover && /^F\d/.test(code)) return false;
   if (isTyping(target)) return true;
+  if (isInPopover && /^Digit\d/.test(code)) return false;
   if (!(target instanceof HTMLElement)) return false;
   // They move a slider.
   if (target.matches('input[type="range"]') && /^(Arrow|Page|Home$|End$)/.test(code)) return true;

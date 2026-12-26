@@ -294,6 +294,16 @@ export interface CoreSession {
   needsCopy(): boolean;
   /** After a crash: the last saved file, or null without one, and what the journal adds to it. */
   recover(file: Uint8Array | null, journal: string): Recovery;
+  /**
+   * The file in which objects are kept as a shape for all projects, with a PNG that shows them.
+   * Not compressed yet, like the bytes of `save`.
+   */
+  savedShape(objects: readonly ObjectId[], thumbnail?: Uint8Array): Uint8Array;
+  /**
+   * Adds what is in such a file, or in any other `.polyfinch` file, as one thing with this name. It
+   * stands on the ground, near this place (x, y).
+   */
+  addSaved(file: Uint8Array, name: string, near: readonly [number, number]): Change;
   /** The PNG inside a file, without opening it. */
   thumbnailOf(file: Uint8Array): Uint8Array | null;
 

@@ -1,4 +1,5 @@
 import {
+  BookmarkPlus,
   CircleDot,
   Bug,
   ChevronDown,
@@ -44,6 +45,7 @@ import * as icons from '../icons';
 import type { Project } from '../project/project';
 import type { Level } from '../state/settings';
 import { sceneTree, selectedGroup } from '../scene/tree';
+import { keepSelected, openShapes } from '../shapes/savedShapes';
 import { useUi, type DialogId, type UiState } from '../state/store';
 import { importChosenFile } from '../transfer/importing';
 import { copyObjects } from '../transfer/pasting';
@@ -595,14 +597,28 @@ export const tools: readonly ToolDefinition[] = [
     shortcut: { code: 'Digit0', shift: true },
     i18nKey: 'tool.moreShapes',
     tutorialId: 'tool.moreShapes',
-    // Beginners would find nothing in it yet.
-    level: 'advanced',
+    level: 'basic',
     group: 'shapeMenu',
     menu: 'moreShapes',
     mode: 'object',
     run() {
-      useUi.getState().openToolMenu('moreShapes');
+      const { popover, openPopover } = useUi.getState();
+      if (popover === 'shapes') openPopover(null);
+      else openShapes();
     },
+  },
+  {
+    id: 'keepShape',
+    command: null,
+    icon: BookmarkPlus,
+    shortcut: { code: 'Digit0', ctrl: true },
+    i18nKey: 'tool.keepShape',
+    tutorialId: 'tool.keepShape',
+    alsoAt: ['myShapes.keep'],
+    level: 'basic',
+    group: 'edit',
+    mode: 'object',
+    run: keepSelected,
   },
 
   {

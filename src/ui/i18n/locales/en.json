@@ -30,6 +30,8 @@
     "editingEnded": "Added: {{name}}. Editing has ended. To go on, select your object and press Edit.",
     "pictureAdded": "Picture added: {{name}}. You can type its real width in the properties.",
     "exported": "Exported: {{name}}",
+    "shapeKept": "“{{name}}” is now in My Shapes. Type another name if you like.",
+    "shapeDamaged": "“{{name}}” could not be opened: its file is damaged. Delete it and add the shape again.",
     "linksCut": "Linked copies are not linked any more: editing one no longer changes the other. Undo if you did not want that.",
     "mirrorAdded": "Mirror added. Edit the object: what you do on one side happens on the other as well. You can move the mirror in Properties.",
     "holeMade": "This is a hole now. Hold Shift and also select the object that is to get the hole, then press Group.",
@@ -348,8 +350,13 @@
     },
     "moreShapes": {
       "name": "More Shapes",
-      "description": "Opens the menu with the shapes that are needed less often.",
-      "blender": "Add Mesh"
+      "description": "Shows the shapes that you have kept, and those that are needed less often.",
+      "blender": "Add Mesh, Asset Browser"
+    },
+    "keepShape": {
+      "name": "Add to My Shapes",
+      "description": "Keeps the selected object or group. After that, one click under More, beside \"Add shape\", adds it to any project.",
+      "blender": "Mark as Asset"
     },
     "sketch": {
       "name": "Draw Shape",
@@ -887,6 +894,7 @@
       "distribute": "Equal spacing",
       "import": "Importing",
       "paste": "Pasting",
+      "addSaved": "Adding one of my shapes",
       "attach": "Attaching",
       "detach": "Detaching",
       "join": "Joining",
@@ -1662,6 +1670,20 @@
   },
   "dialog": {
     "close": "Close"
+  },
+  "myShapes": {
+    "title": "My Shapes",
+    "hint": "Click a shape to add it to the scene. They are the same in every project.",
+    "empty": "Select an object or a group that you want to use again, then add it here. One click brings it into any project.",
+    "keep": "Add the selection here",
+    "name": "Name of the shape",
+    "rename": "Rename {{name}}",
+    "remove": "Delete {{name}}",
+    "question": "Delete it?",
+    "yes": "Delete",
+    "no": "Cancel",
+    "unreadable": "Cannot be opened",
+    "unnamed": "My shape"
   },
   "commandSearch": {
     "lessonKey": "[Shift] + [Enter] opens the lesson that teaches this tool: {{title}}",

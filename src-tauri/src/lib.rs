@@ -10,6 +10,7 @@ mod logging;
 mod recent;
 mod recovery;
 mod settings;
+mod shapes;
 mod transfers;
 mod updates;
 
@@ -106,6 +107,10 @@ pub fn run() -> tauri::Result<()> {
             commands::list_recent_files,
             commands::add_recent_file,
             commands::remove_recent_file,
+            commands::list_shapes,
+            commands::add_shape,
+            commands::rename_shape,
+            commands::remove_shape,
             commands::start_recovery,
             commands::write_autosave,
             commands::append_journal,

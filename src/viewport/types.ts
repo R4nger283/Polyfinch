@@ -1,4 +1,4 @@
-import type { Axes, CoreError, CoreSession, SnapTo, Soft } from '../session';
+import type { Axes, CoreError, CoreSession, ObjectId, SnapTo, Soft } from '../session';
 import type { Hints } from './hintShapes';
 import type { PicturePlace } from './picture-place';
 
@@ -293,6 +293,11 @@ export interface Viewport {
   subscribeDrag(listener: (drag: DragInfo | null) => void): () => void;
   /** A small PNG of the model as it is seen now, without handles; null without a picture. */
   picture(): Promise<Uint8Array | null>;
+  /**
+   * A small PNG of these objects alone, from the usual side and on nothing; null if none of them
+   * can be seen. The 3D view stays as it is.
+   */
+  portrait(objects: readonly ObjectId[]): Promise<Uint8Array | null>;
   /** Resolves once every requested frame has been drawn and every picture in it was read. */
   whenIdle(): Promise<void>;
   dispose(): void;

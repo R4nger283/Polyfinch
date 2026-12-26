@@ -20,6 +20,25 @@ test.describe('the toolbar in object mode', () => {
   }
 });
 
+test.describe('the menus of the simple mode', () => {
+  for (const language of ['tr', 'en'] as const) {
+    test.describe(language, () => {
+      test.use({ settings: { language } });
+
+      test('show every entry without scrolling', async ({ app }) => {
+        for (const menu of ['menu.file', 'menu.edit', 'menu.help']) {
+          await byId(app, menu).click();
+          const tooMuch = await app
+            .getByRole('menu')
+            .evaluate((list) => list.scrollHeight - list.clientHeight);
+          expect(tooMuch, menu).toBe(0);
+          await app.keyboard.press('Escape');
+        }
+      });
+    });
+  }
+});
+
 test.describe('the toolbar while editing', () => {
   for (const language of ['tr', 'en'] as const) {
     test.describe(language, () => {

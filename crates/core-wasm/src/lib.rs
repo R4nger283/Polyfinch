@@ -589,6 +589,31 @@ impl Session {
         change_or_throw(self.session.execute(Command::PasteObjects { clip, offset }))
     }
 
+    /// The bytes of a `.polyfinch` file with only these objects, a JSON array of ids, to be kept as
+    /// a shape for all projects. Not compressed yet, like those of `save`.
+    #[wasm_bindgen(js_name = savedShape)]
+    pub fn saved_shape(
+        &self,
+        objects: &str,
+        thumbnail: Option<Vec<u8>>,
+    ) -> Result<Vec<u8>, JsValue> {
+        let objects: Vec<ObjectId> = from_json(objects)?;
+        let file = self.session.saved_shape(&objects, thumbnail.as_deref());
+        file.map_err(throw)
+    }
+
+    /// Adds what is in such a file under this name, on the ground and near this place.
+    #[wasm_bindgen(js_name = addSaved)]
+    pub fn add_saved(
+        &mut self,
+        file: &[u8],
+        name: &str,
+        near_x: f32,
+        near_y: f32,
+    ) -> Result<String, JsValue> {
+        change_or_throw(self.session.add_saved(file, name, [near_x, near_y]))
+    }
+
     /// The bytes of the user's `.polyfinch` file, not compressed yet: see `tighten`. `thumbnail`
     /// is a PNG. First add `takeJournal` to the journal, then write the file, and call
     /// `markSaved` when that has worked.

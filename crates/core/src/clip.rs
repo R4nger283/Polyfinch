@@ -5,9 +5,11 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 
-use crate::document::{Document, GroupId, ImageId, MeshId, Object, ObjectId};
+use crate::document::{Document, GroupId, ImageId, MeshId, Object, ObjectId, ObjectName};
 use crate::error::CoreError;
+use crate::evaluate::Patience;
 use crate::image::{Card, ImageError};
+use crate::io::ImportError;
 use crate::journal::Patch;
 use crate::relations::Group;
 
@@ -19,6 +21,16 @@ pub struct Clip(Arc<Document>);
 impl Clip {
     pub fn document(&self) -> &Document {
         &self.0
+    }
+
+    /// What is seen in a `.polyfinch` file. It may be a whole project.
+    pub(crate) fn from_file(file: &[u8], patience: Patience) -> Result<Self, CoreError> {
+        let document = Document::from_file_with(file, patience)?;
+        let seen: BTreeSet<_> = document.visible_objects().map(|(id, _)| id).collect();
+        if seen.is_empty() {
+            return Err(ImportError::Empty.into());
+        }
+        Ok(document.part(&seen).into())
     }
 }
 
@@ -151,6 +163,48 @@ impl Document {
         let new = self.add_objects(objects);
         self.follow_like(&old.into_iter().zip(new.iter().copied()).collect())?;
         Ok(new)
+    }
+
+    /// The same as one thing with a name: its only object or group is called so, and several
+    /// become a group. Not if a hole lies beside them: in a group it would begin to cut.
+    pub(crate) fn insert_as(
+        &mut self,
+        other: &Self,
+        offset: [f32; 3],
+        name: Option<String>,
+    ) -> Result<BTreeSet<ObjectId>, CoreError> {
+        let ids = self.insert(other, offset)?;
+        if ids.is_empty() {
+            return Err(ImportError::Empty.into());
+        }
+        if name.is_none() {
+            return Ok(ids);
+        }
+        let outermost = |&id: &ObjectId| self.groups_around(id).last().ok_or(id);
+        let things: BTreeSet<_> = ids.iter().map(outermost).collect();
+        let is_hole = |id: &ObjectId| self.object(*id).is_ok_and(|object| object.hole);
+        let has_hole = things
+            .iter()
+            .filter_map(|it| it.as_ref().err())
+            .any(is_hole);
+        let named = |old: &ObjectName| ObjectName::new(&old.key, name.clone());
+        match (things.first().copied(), things.len()) {
+            (Some(Ok(group)), 1) => {
+                let mut name = named(&self.group(group)?.name);
+                name.number = self.free_number(&name, Some(group.0));
+                self.group_mut(group)?.name = name;
+            }
+            (Some(Err(id)), 1) => {
+                let mut name = named(&self.object(id)?.name);
+                name.number = self.free_number(&name, Some(id.0));
+                self.object_mut(id)?.name = name;
+            }
+            _ if has_hole => {}
+            _ => {
+                self.make_group(&ids, name)?;
+            }
+        }
+        Ok(ids)
     }
 
     /// Answers which group became which. `outside` says what to do with a parent that is not
@@ -331,5 +385,130 @@ mod tests {
         let new: Vec<_> = document.selection().iter().copied().collect();
         assert_eq!(document.object(new[0]).unwrap().group, group);
         assert_eq!(document.object(new[1]).unwrap().follows, leader);
+    }
+
+    fn selected(session: &Session) -> Vec<ObjectId> {
+        session.document().selection().iter().copied().collect()
+    }
+
+    fn group_names(session: &Session) -> Vec<Option<String>> {
+        let groups = session.document().group_infos().into_iter();
+        groups.map(|group| group.name.custom).collect()
+    }
+
+    #[test]
+    fn a_kept_shape_comes_into_another_project_as_one_named_thing() {
+        let (session, ids) = lamp();
+        let file = session.saved_shape(&ids[..2], None).unwrap();
+        let mut other = Session::default();
+        other
+            .add_saved(&file, " Okuma lambası ", [3.2, -1.1])
+            .unwrap();
+        assert_eq!(group_names(&other), [Some("Okuma lambası".to_owned())]);
+        assert_eq!(selected(&other).len(), 2);
+        // Its middle is on a round place near the wanted one.
+        let place = |index: usize| {
+            let object = other.document().object(selected(&other)[index]);
+            object.unwrap().transform.position
+        };
+        assert_eq!((place(0), place(1)), ([2.5, -1.0, 0.0], [3.5, -1.0, 0.0]));
+        // Once more: beside the first one, under a name of its own.
+        other.repeat_last().unwrap();
+        let second = other.document().object(selected(&other)[0]).unwrap();
+        assert_ne!(second.transform.position, [2.5, -1.0, 0.0]);
+        assert_eq!(other.document().group_infos()[1].name.number, 2);
+        other.undo().unwrap();
+        other.undo().unwrap();
+        assert_eq!(other.document().object_ids().count(), 0);
+    }
+
+    #[test]
+    fn a_kept_object_stands_on_the_ground_and_stays_what_it_was() {
+        let mut session = Session::default();
+        let shape = Shape::Cube { size: 1.0 };
+        let position = [0.3, 0.0, -7.0];
+        session
+            .execute(Command::AddObject { shape, position })
+            .unwrap();
+        let objects = selected(&session);
+        let modifier = crate::examples::TWIN;
+        session
+            .execute(Command::AddModifier { objects, modifier })
+            .unwrap();
+        let hole = Command::SetHole {
+            objects: selected(&session),
+            hole: true,
+        };
+        session.execute(hole).unwrap();
+        let id = selected(&session)[0];
+        let kept = session.document().object(id).unwrap().clone();
+        let file = session.saved_shape(&[id], None).unwrap();
+
+        let mut other = Session::default();
+        other.add_saved(&file, "Kalıp", [0.0; 2]).unwrap();
+        let id = selected(&other)[0];
+        let object = other.document().object(id).unwrap();
+        assert_eq!(object.name.custom.as_deref(), Some("Kalıp"));
+        assert_eq!((object.hole, &object.modifiers), (true, &kept.modifiers));
+        let bounds = other.document().box_around([id]).unwrap().unwrap();
+        assert_eq!(bounds.min[2], 0.0);
+        assert_eq!(bounds.min[0], -bounds.max[0]);
+    }
+
+    #[test]
+    fn several_things_become_a_group_unless_a_hole_would_begin_to_cut() {
+        let (mut session, ids) = lamp();
+        // The group, the shade that belongs to it and the cube.
+        let file = session.saved_shape(&ids, None).unwrap();
+        let mut other = Session::default();
+        other.add_saved(&file, "Köşe", [0.0; 2]).unwrap();
+        let mut names = group_names(&other);
+        names.sort();
+        assert_eq!(names, [Some("Köşe".to_owned()), Some("Lamba".to_owned())]);
+        let groups = other.document().group_infos();
+        assert_eq!(groups.iter().filter(|it| it.parent.is_none()).count(), 1);
+
+        let hole = Command::SetHole {
+            objects: vec![ids[2]],
+            hole: true,
+        };
+        session.execute(hole).unwrap();
+        let file = session.saved_shape(&ids, None).unwrap();
+        let mut other = Session::default();
+        other.add_saved(&file, "Köşe", [0.0; 2]).unwrap();
+        assert_eq!(group_names(&other), [Some("Lamba".to_owned())]);
+        assert_eq!(selected(&other).len(), 4);
+    }
+
+    #[test]
+    fn of_a_whole_project_only_what_is_seen_is_added() {
+        let (mut session, ids) = lamp();
+        let hide = Command::SetVisible {
+            objects: vec![ids[2]],
+            visible: false,
+        };
+        session.execute(hide).unwrap();
+        let file = session.save_copy(None).unwrap();
+        let mut other = Session::default();
+        other.add_saved(&file, "", [0.0; 2]).unwrap();
+        assert_eq!(other.document().object_ids().count(), 3);
+        // Without a name everything keeps its own.
+        assert_eq!(group_names(&other), [Some("Lamba".to_owned())]);
+
+        let before = other.document().clone();
+        let empty = Session::default().save_copy(None).unwrap();
+        for (file, code) in [
+            (&empty[..], "import.empty"),
+            (&file[..file.len() / 2], "file.unreadable"),
+            (b"nothing", "file.notPolyfinch"),
+        ] {
+            let refused = other.add_saved(file, "x", [0.0; 2]).unwrap_err();
+            assert_eq!(refused.report().code, code);
+        }
+        assert_eq!(other.document(), &before);
+        assert_eq!(
+            session.saved_shape(&[], None),
+            Err(CoreError::NothingSelected)
+        );
     }
 }

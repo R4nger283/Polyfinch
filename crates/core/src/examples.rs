@@ -113,7 +113,7 @@ pub(crate) fn image_command() -> Command {
 }
 
 /// The seat gets a twin 1.5 m to its left.
-const TWIN: Modifier = Modifier::Mirror {
+pub(crate) const TWIN: Modifier = Modifier::Mirror {
     axis: Axis::X,
     keep: AxisSide::Positive,
     offset: -0.75,
@@ -263,6 +263,11 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
         Command::PasteObjects {
             clip: scene()?.0.into(),
             offset: [0.0, 4.0, 0.0],
+        },
+        Command::AddSaved {
+            clip: scene()?.0.into(),
+            name: "Living room".into(),
+            offset: [0.0, -4.0, 0.0],
         },
         image_command(),
         gable_command(),

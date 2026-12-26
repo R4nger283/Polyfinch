@@ -92,6 +92,19 @@ clip: unknown,
 /**
  * From where everything was copied, in metres.
  */
+offset: [number, number, number], } } | { "name": "object.addSaved", "params": { 
+/**
+ * Made by `Clip::from_file`.
+ */
+clip: unknown, 
+/**
+ * What its object or group is called: at most 100 characters. Several things that do not
+ * belong together become a group of this name. An empty text leaves everything as it is.
+ */
+name: string, 
+/**
+ * From where it was when it was kept, in metres.
+ */
 offset: [number, number, number], } } | { "name": "image.add", "params": { 
 /**
  * The unchanged bytes of a PNG or JPEG file as base64 text. At most 20 MB, 16 384 pixels

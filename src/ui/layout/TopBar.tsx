@@ -16,7 +16,7 @@ import { ToolMenu } from './ToolMenu';
 
 const editMenu = [
   ['undo', 'redo', 'repeatLast'],
-  ['cut', 'copy', 'paste', 'duplicate', 'duplicateLinked', 'delete'],
+  ['cut', 'copy', 'paste', 'duplicate', 'duplicateLinked', 'keepShape', 'delete'],
   ['selectAll', 'selectLinked', 'selectInvert', 'selectMore', 'selectLess', 'rename'],
   // Without their heading in the properties, the tools for the centre point would say nothing.
   ['join', 'applyTransform', 'separate'],

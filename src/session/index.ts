@@ -192,6 +192,9 @@ export async function createSession(log?: (message: string) => void): Promise<Co
       tell(recovery.change);
       return recovery;
     },
+    savedShape: (objects, thumbnail) =>
+      callCore(() => core.savedShape(JSON.stringify(objects), thumbnail)),
+    addSaved: (file, name, [x, y]) => mustAnnounce(callCore(() => core.addSaved(file, name, x, y))),
     thumbnailOf: (file) => callCore(() => Session.thumbnailOf(file)) ?? null,
     formats: () => ask<FormatInfo[]>(fileFormats),
     addParcel(parcel) {

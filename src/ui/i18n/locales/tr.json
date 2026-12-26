@@ -30,6 +30,8 @@
     "editingEnded": "Eklendi: {{name}}. Düzenleme bitti; sürdürmek için nesneni seçip Düzenle'ye bas.",
     "pictureAdded": "Resim eklendi: {{name}}. Gerçek genişliğini Özellikler'de yazabilirsin.",
     "exported": "Dışa aktarıldı: {{name}}",
+    "shapeKept": "\"{{name}}\" artık Şekillerim'de. İstersen başka bir ad yaz.",
+    "shapeDamaged": "\"{{name}}\" açılamadı: dosyası bozulmuş. Onu sil, şekli yeniden ekle.",
     "linksCut": "Bağlı kopyaların bağı koptu: artık birini düzenlemek ötekini değiştirmez. İstemediysen geri al.",
     "mirrorAdded": "Ayna eklendi. Nesneyi düzenle: bir yanında yaptığın öteki yanda da olur. Aynanın yerini Özellikler'den kaydırabilirsin.",
     "holeMade": "Bu artık bir delik. Shift'e basılı tutarak delik açmak istediğin nesneyi de seç, sonra Grupla'ya bas.",
@@ -348,8 +350,13 @@
     },
     "moreShapes": {
       "name": "Diğer Şekiller",
-      "description": "Daha seyrek gereken şekillerin menüsünü açar.",
-      "blender": "Add Mesh"
+      "description": "Kendi sakladığın şekilleri ve daha seyrek gerekenleri gösterir.",
+      "blender": "Add Mesh, Asset Browser"
+    },
+    "keepShape": {
+      "name": "Şekillerime Ekle",
+      "description": "Seçtiğin nesneyi ya da grubu saklar. Sonra her projede, \"Şekil ekle\"nin yanındaki Diğer'den bir tıkla eklersin.",
+      "blender": "Mark as Asset"
     },
     "sketch": {
       "name": "Şekil Çiz",
@@ -887,6 +894,7 @@
       "distribute": "Eşit aralıkla dizme",
       "import": "İçe aktarma",
       "paste": "Yapıştırma",
+      "addSaved": "Şekillerimden ekleme",
       "attach": "Bağlama",
       "detach": "Bağı kaldırma",
       "join": "Tek nesne yapma",
@@ -1662,6 +1670,20 @@
   },
   "dialog": {
     "close": "Kapat"
+  },
+  "myShapes": {
+    "title": "Şekillerim",
+    "hint": "Tıkladığın şekil sahneye gelir. Burası her projede aynıdır.",
+    "empty": "Yine kullanmak istediğin bir nesneyi ya da grubu seç, sonra buraya ekle. Her projede bir tıkla gelir.",
+    "keep": "Seçileni buraya ekle",
+    "name": "Şeklin adı",
+    "rename": "{{name}} adını değiştir",
+    "remove": "{{name}} şeklini sil",
+    "question": "Silinsin mi?",
+    "yes": "Sil",
+    "no": "Vazgeç",
+    "unreadable": "Açılamıyor",
+    "unnamed": "Şeklim"
   },
   "commandSearch": {
     "lessonKey": "[Shift] + [Enter] bu aracı öğreten dersi açar: {{title}}",

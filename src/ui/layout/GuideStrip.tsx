@@ -198,6 +198,8 @@ function noticeText(notice: Notice, t: TFunction): string {
     case 'pictureAdded':
     case 'editingEnded':
     case 'exported':
+    case 'shapeKept':
+    case 'shapeDamaged':
       return t(`notice.${notice.kind}`, { name: notice.name });
     case 'wrongMode':
       return t(`notice.wrongMode.${notice.needed}`, { name: toolText(t, notice.tool, 'name') });

@@ -28,6 +28,7 @@ impl Command {
                 degrees,
             } => *position = now.place_for_outline(outline, *position, *degrees)?,
             Self::PasteObjects { clip, offset } => *offset = now.offset_for_clip(clip)?,
+            Self::AddSaved { clip, offset, .. } => *offset = now.offset_near(clip, *offset)?,
             Self::RotateObjects {
                 objects,
                 pivot,

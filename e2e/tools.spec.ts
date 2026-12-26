@@ -25,7 +25,10 @@ test('every basic shape has a button, and new ones stand side by side', async ({
     }
   });
   await expect(byId(app, 'panel.scene')).toContainText('Silindir');
-  await expect(byId(app, 'tool.moreShapes')).toHaveCount(0);
+  // What a beginner does not need is not among the others either.
+  await byId(app, 'tool.moreShapes').click();
+  await expect(byId(app, 'popover.shapes')).toContainText('Şekillerim');
+  await expect(byId(app, 'menuItem.addIcosphere')).toHaveCount(0);
 });
 
 test('undo and redo work with buttons and keys, and say when there is nothing left', async ({

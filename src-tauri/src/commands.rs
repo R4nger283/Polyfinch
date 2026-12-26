@@ -23,7 +23,7 @@ use crate::logging::{self, InterfaceLevel};
 use crate::recovery::{self, About, Recovery};
 use crate::transfers::{Parcel, Transfers};
 use crate::updates::{self, Plan, Search, Updates};
-use crate::{data_dir, recent, settings};
+use crate::{data_dir, recent, settings, shapes};
 
 /// The body of a request is taken up by the bytes, so the rest goes into its headers.
 const UPLOAD_HEADER: &str = "polyfinch-upload";
@@ -189,6 +189,43 @@ pub fn remove_recent_file(
     recent::remove(&own_folder(&app)?, &files.path(&id)?)
 }
 
+/// The shapes that the user keeps for all projects.
+#[tauri::command(async)]
+pub fn list_shapes(app: AppHandle, files: State<'_, Files>) -> Result<Vec<FileRef>, FileError> {
+    let shapes = shapes::list(&shapes_folder(&app)?)?;
+    Ok(shapes.iter().map(|path| files.grant(path)).collect())
+}
+
+#[tauri::command(async)]
+pub fn add_shape(
+    app: AppHandle,
+    window: WebviewWindow,
+    files: State<'_, Files>,
+    transfers: State<'_, Transfers>,
+    name: String,
+    upload: u32,
+) -> Result<FileRef, FileError> {
+    let bytes = transfers.take(window.label(), upload)?;
+    let path = shapes::add(&shapes_folder(&app)?, &name, &bytes)?;
+    Ok(files.grant(&path))
+}
+
+#[tauri::command(async)]
+pub fn rename_shape(
+    app: AppHandle,
+    files: State<'_, Files>,
+    id: String,
+    name: String,
+) -> Result<FileRef, FileError> {
+    let path = shapes::rename(&shapes_folder(&app)?, &files.path(&id)?, &name)?;
+    Ok(files.grant(&path))
+}
+
+#[tauri::command(async)]
+pub fn remove_shape(app: AppHandle, files: State<'_, Files>, id: String) -> Result<(), FileError> {
+    shapes::remove(&shapes_folder(&app)?, &files.path(&id)?)
+}
+
 #[derive(Deserialize)]
 pub struct WorkedOn {
     name: String,
@@ -324,6 +361,10 @@ pub async fn search_update(app: AppHandle) -> Search {
 #[tauri::command]
 pub fn plan_update(updates: State<'_, Updates>, plan: Plan) {
     updates.plan(plan);
+}
+
+fn shapes_folder(app: &AppHandle) -> Result<PathBuf, FileError> {
+    Ok(own_folder(app)?.join("shapes"))
 }
 
 fn own_folder(app: &AppHandle) -> Result<PathBuf, FileError> {

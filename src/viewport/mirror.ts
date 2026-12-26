@@ -72,6 +72,8 @@ interface MirrorOptions {
   inBatches?: boolean;
   /** The object that is being edited. */
   edited?: ObjectId | null | undefined;
+  /** Draws nothing but these. The buffers of the others stay for the next time. */
+  only?: ReadonlySet<ObjectId>;
 }
 
 export interface MirrorMaterials {
@@ -210,7 +212,7 @@ export function createSceneMirror(materials: MirrorMaterials): SceneMirror {
   return {
     group,
     sync(session, changedMeshes, how = {}) {
-      const { withEdges = false, inBatches = false, edited = null } = how;
+      const { withEdges = false, inBatches = false, edited = null, only } = how;
       objects = session.objects();
       const sources = new Map(
         objects
@@ -221,8 +223,9 @@ export function createSceneMirror(materials: MirrorMaterials): SceneMirror {
       showsSelection = objects.some(({ selected, visible }) => selected && visible);
       const solid = objects.filter(({ image }) => !image);
       const usedShapes = new Set([...solid, ...sources.values()].map(({ shapeId }) => shapeId));
-      const same = inBatches ? sameShapes(solid.filter(({ id }) => id !== edited)) : [];
-      const single = new Set(solid);
+      const drawn = only ? solid.filter(({ id }) => only.has(id)) : solid;
+      const same = inBatches ? sameShapes(drawn.filter(({ id }) => id !== edited)) : [];
+      const single = new Set(drawn);
       for (const set of same) for (const object of set) single.delete(object);
       const present = new Set([...single].map(({ id }) => id));
       removeUnless(

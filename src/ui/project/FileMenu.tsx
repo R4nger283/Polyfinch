@@ -23,7 +23,7 @@ const groups = [
 export function FileMenu({ context }: { context: ToolContext | null }) {
   return (
     <ToolMenu name="file" groups={groups} context={context}>
-      <Separator className="my-1 h-px bg-line" />
+      <Separator className="menu-line" />
       <RecentFiles context={context} />
     </ToolMenu>
   );

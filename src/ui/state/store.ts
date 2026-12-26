@@ -16,7 +16,7 @@ export type DialogId =
   | ('firstStart' | 'welcome' | 'lessons')
   | ('about' | 'licences' | 'report');
 /** Small windows below a button; they do not cover the model. */
-export type PopoverId = 'view' | 'soft';
+export type PopoverId = 'view' | 'soft' | 'shapes';
 export type PanelId = 'scene' | 'properties' | 'lastOperation' | 'history';
 
 export type Cleanup = 'closeHoles' | 'mergeNear' | 'dissolveFlat' | 'deleteLoose';
@@ -31,6 +31,8 @@ export type Notice =
   | { kind: 'coreError'; error: CoreError }
   | { kind: 'platformError'; code: FileErrorCode }
   | { kind: 'saved' | 'imported' | 'pictureAdded' | 'exported'; name: string }
+  /** One of the shapes that the user keeps for all projects. */
+  | { kind: 'shapeKept' | 'shapeDamaged'; name: string }
   /** Something came into the scene, which only whole objects can do. */
   | { kind: 'editingEnded'; name: string }
   | { kind: 'copied'; count: number }

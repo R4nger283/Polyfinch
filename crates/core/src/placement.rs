@@ -40,13 +40,7 @@ impl Document {
 
     fn place_for_mesh(&self, mesh: &MeshData, near: [f32; 2]) -> [f32; 3] {
         let bounds = mesh.bounds().unwrap_or_default();
-        let size = bounds.size();
-        // Round numbers that suit the size: half metres for something of one metre.
-        let unit = 10_f32.powf(size[0].max(size[1]).max(1e-6).log10().floor()) / 2.0;
-        let start = near.map(|value| {
-            let value = (value / unit).round() * unit;
-            if value.is_finite() { value } else { 0.0 }
-        });
+        let start = round_place(bounds, near);
         let [x, y] = self.free_shift(shifted(bounds, start), true);
         [start[0] + x, start[1] + y, 0.0]
     }
@@ -60,10 +54,27 @@ impl Document {
 
     /// How far to move what was copied: not at all if its place is free.
     pub fn offset_for_clip(&self, clip: &Clip) -> Result<[f32; 3], CoreError> {
-        let copied = clip.document();
-        let all = copied.box_around(copied.object_ids())?;
-        let [x, y] = self.free_shift(all.ok_or(CoreError::NothingSelected)?, true);
-        Ok([x, y, 0.0])
+        self.offset_near(clip, [0.0; 3])
+    }
+
+    /// How far to move a shape that was kept, so that it stands on the ground with its middle as
+    /// close to `near` as possible.
+    pub(crate) fn offset_for_saved(
+        &self,
+        clip: &Clip,
+        near: [f32; 2],
+    ) -> Result<[f32; 3], CoreError> {
+        let all = clip.bounds()?;
+        let [x, y] = round_place(all, near);
+        let middle = |axis: usize| (all.min[axis] + all.max[axis]) / 2.0;
+        self.offset_near(clip, [x - middle(0), y - middle(1), -all.min[2]])
+    }
+
+    /// The offset with room for the clip that is nearest to the wanted one.
+    pub(crate) fn offset_near(&self, clip: &Clip, wanted: [f32; 3]) -> Result<[f32; 3], CoreError> {
+        let [x, y, z] = wanted;
+        let shift = self.free_shift(shifted(clip.bounds()?, [x, y]), true);
+        Ok([x + shift[0], y + shift[1], z])
     }
 
     /// `None` without any objects.
@@ -120,6 +131,13 @@ impl Document {
     }
 }
 
+impl Clip {
+    fn bounds(&self) -> Result<Bounds, CoreError> {
+        let all = self.document().box_around(self.document().object_ids())?;
+        all.ok_or(CoreError::NothingSelected)
+    }
+}
+
 impl Imported {
     /// Adds what was found to this document. What has no place of its own stands beside
     /// everything else.
@@ -144,6 +162,16 @@ impl Imported {
         }
         command
     }
+}
+
+/// Round numbers that suit the size: half metres for something of one metre.
+fn round_place(bounds: Bounds, near: [f32; 2]) -> [f32; 2] {
+    let size = bounds.size();
+    let unit = 10_f32.powf(size[0].max(size[1]).max(1e-6).log10().floor()) / 2.0;
+    near.map(|value| {
+        let value = (value / unit).round() * unit;
+        if value.is_finite() { value } else { 0.0 }
+    })
 }
 
 fn shifted(bounds: Bounds, [x, y]: [f32; 2]) -> Bounds {

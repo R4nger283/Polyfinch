@@ -631,6 +631,33 @@ impl Session {
             .into())
     }
 
+    /// The file in which objects are kept as a shape for all projects; `thumbnail` is a PNG. Its
+    /// parts are [`Packing::Loose`], like those of [`save`].
+    ///
+    /// [`save`]: Session::save
+    pub fn saved_shape(
+        &self,
+        objects: &[ObjectId],
+        thumbnail: Option<&[u8]>,
+    ) -> Result<Vec<u8>, CoreError> {
+        let clip = self.copy(objects)?;
+        clip.document().packed(thumbnail, Packing::Loose)
+    }
+
+    /// Adds what is in such a file, or in any other one, under this name. It comes to stand on the
+    /// ground, near this place.
+    pub fn add_saved(
+        &mut self,
+        file: &[u8],
+        name: &str,
+        near: [f32; 2],
+    ) -> Result<Change, CoreError> {
+        let clip = Clip::from_file(file, self.patience)?;
+        let offset = self.document.offset_for_saved(&clip, near)?;
+        let name = name.to_owned();
+        self.execute(Command::AddSaved { clip, name, offset })
+    }
+
     /// Does what the last step did once more, now with what is selected. After copying something
     /// to the side it makes a row of copies. While an object is edited, only what was done to its
     /// parts counts: adding or deleting whole objects once more would end the editing.

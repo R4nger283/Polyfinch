@@ -7,6 +7,7 @@ import type {
   RecoveryEntry,
 } from '../../platform';
 import type { CoreSession, JobControl } from '../../session';
+import { compressed } from '../jobs/compressed';
 import { createJournalKeeper, type OpenDocument } from './journalKeeper';
 
 export interface ProjectState extends OpenDocument {
@@ -143,15 +144,6 @@ export function createProject(options: ProjectOptions): Project {
     if (current.file) remember(file);
   }
 
-  /** Large is better than not at all. */
-  const compressed = (file: FileRef, bytes: Uint8Array) =>
-    options
-      .working('saving', file.name, (control) => session.jobs.tighten(bytes, control))
-      .catch((error: unknown) => {
-        platform.log('warn', `The file could not be compressed: ${String(error)}`);
-        return bytes;
-      });
-
   /** The list is a convenience; trouble with it must not look like trouble with the file. */
   function remember(file: FileRef) {
     platform.recentFiles.add(file).catch((error: unknown) => {
@@ -169,7 +161,7 @@ export function createProject(options: ProjectOptions): Project {
     // A picture must never be the reason why somebody cannot save.
     const thumbnail = await options.picture().catch(() => null);
     await keeper.save(document, thumbnail, async (bytes) => {
-      await platform.saveFile(file, await compressed(file, bytes));
+      await platform.saveFile(file, await compressed(options, file.name, bytes));
     });
     current = document;
     tellState();

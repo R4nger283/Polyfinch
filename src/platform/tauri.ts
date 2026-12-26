@@ -170,6 +170,13 @@ export function createTauriPlatform(): Platform {
       add: ({ id }) => untilWritten(call<void>('add_recent_file', { id })),
       remove: ({ id }) => untilWritten(call<void>('remove_recent_file', { id })),
     },
+    savedShapes: {
+      list: () => call<FileRef[]>('list_shapes'),
+      add: (name, bytes) =>
+        untilWritten(send(bytes).then((upload) => call<FileRef>('add_shape', { name, upload }))),
+      rename: ({ id }, name) => untilWritten(call<FileRef>('rename_shape', { id, name })),
+      remove: ({ id }) => untilWritten(call<void>('remove_shape', { id })),
+    },
     recovery: createRecovery(store),
     copyText,
 

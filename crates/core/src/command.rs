@@ -146,6 +146,19 @@ pub enum Command {
         /// From where everything was copied, in metres.
         offset: [f32; 3],
     },
+    /// Adds a shape that the user has kept for all projects, and selects it.
+    #[serde(rename = "object.addSaved")]
+    #[cfg_attr(feature = "catalog", schemars(skip))]
+    AddSaved {
+        /// Made by `Clip::from_file`.
+        #[cfg_attr(test, ts(type = "unknown"))]
+        clip: Clip,
+        /// What its object or group is called: at most 100 characters. Several things that do not
+        /// belong together become a group of this name. An empty text leaves everything as it is.
+        name: String,
+        /// From where it was when it was kept, in metres.
+        offset: [f32; 3],
+    },
     /// Adds a reference picture and selects it: a photo, a drawing or a plan that stands in the
     /// scene as a flat card, to model along it. It is an object like any other, but has no
     /// geometry that could be edited or exported.
@@ -1049,6 +1062,7 @@ impl Command {
             Self::AddOutline { .. } => "outline.add",
             Self::ImportObjects { .. } => "object.import",
             Self::PasteObjects { .. } => "object.paste",
+            Self::AddSaved { .. } => "object.addSaved",
             Self::AddImage { .. } => "image.add",
             Self::SetImageLook { .. } => "image.setLook",
             Self::DeleteObjects { .. } => "object.delete",
@@ -1194,6 +1208,11 @@ impl Command {
                 clip: Clip::default(),
                 offset: *offset,
             },
+            Self::AddSaved { name, offset, .. } => Self::AddSaved {
+                clip: Clip::default(),
+                name: name.clone(),
+                offset: *offset,
+            },
             Self::AddImage { .. } => {
                 let mut light = self.clone();
                 if let Self::AddImage { data, .. } = &mut light {
@@ -1211,7 +1230,7 @@ impl Command {
         let size = |mesh: &MeshData| mesh.bytes_beyond(None);
         match self {
             Self::ImportObjects { meshes, .. } => meshes.iter().map(size).sum(),
-            Self::PasteObjects { clip, .. } => {
+            Self::PasteObjects { clip, .. } | Self::AddSaved { clip, .. } => {
                 let meshes = clip.document().meshes();
                 meshes.map(|(_, mesh)| size(mesh)).sum()
             }
@@ -1222,7 +1241,10 @@ impl Command {
     pub fn carries_geometry(&self) -> bool {
         matches!(
             self,
-            Self::ImportObjects { .. } | Self::PasteObjects { .. } | Self::AddImage { .. }
+            Self::ImportObjects { .. }
+                | Self::PasteObjects { .. }
+                | Self::AddSaved { .. }
+                | Self::AddImage { .. }
         )
     }
 
@@ -1316,6 +1338,10 @@ impl Command {
                 if ids.is_empty() {
                     return Err(CoreError::NothingSelected);
                 }
+                document.select(ids);
+            }
+            Self::AddSaved { clip, name, offset } => {
+                let ids = document.insert_as(clip.document(), *offset, custom_name(name)?)?;
                 document.select(ids);
             }
             Self::AddImage {
@@ -1923,8 +1949,8 @@ mod tests {
     fn commands_refuse_missing_objects_and_empty_lists() {
         let missing = ObjectId(99);
         let commands = all_commands([missing; 5], GroupId(99));
-        // The first seven add something and need no object.
-        for command in commands.into_iter().skip(7) {
+        // The first eight add something and need no object.
+        for command in commands.into_iter().skip(8) {
             if matches!(
                 command,
                 Command::RenameGroup { .. }

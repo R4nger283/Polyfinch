@@ -58,6 +58,20 @@ export interface RecentFiles {
   remove(file: FileRef): Promise<void>;
 }
 
+/**
+ * What the user keeps for all projects ("My Shapes"): each shape is a `.polyfinch` file in a folder
+ * of the app, called what the user calls the shape. `readFile` reads one.
+ */
+export interface SavedShapes {
+  /** In no particular order. Somebody may have put a file there that cannot be read. */
+  list(): Promise<FileRef[]>;
+  /** `name` can be any text. Never replaces a shape: a second one of that name gets a number. */
+  add(name: string, bytes: Uint8Array): Promise<FileRef>;
+  /** Gives the file under its new name, with the same rules; the old one is not there any more. */
+  rename(file: FileRef, name: string): Promise<FileRef>;
+  remove(file: FileRef): Promise<void>;
+}
+
 /** Work that was not saved when the app ended, found at the next start. */
 export interface RecoveryEntry {
   readonly id: string;
@@ -152,6 +166,7 @@ export interface Platform {
    */
   onFileOpen(listener: FileOpenListener): () => void;
   readonly recentFiles: RecentFiles;
+  readonly savedShapes: SavedShapes;
   readonly recovery: Recovery;
 
   // Clipboard

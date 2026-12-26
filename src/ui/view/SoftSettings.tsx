@@ -1,7 +1,6 @@
-import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Falloff } from '../../session';
-import { Option, Popover } from '../components/Popover';
+import { Option, Popover, useClosedWithButton } from '../components/Popover';
 import type { Settings } from '../state/settings';
 import { useUi } from '../state/store';
 
@@ -44,15 +43,8 @@ export function SoftSettings() {
   const { t } = useTranslation();
   const { softFalloff, softConnected } = useUi((state) => state.settings);
   const changeSettings = useUi((state) => state.changeSettings);
-  // Radix says nothing when it disappears while it is open, for example because another file is
-  // opened from outside. Without this, it would be open again in the next editing mode.
-  useEffect(
-    () => () => {
-      const { popover, openPopover } = useUi.getState();
-      if (popover === 'soft') openPopover(null);
-    },
-    [],
-  );
+  // For example because another file is opened from outside while the settings are open.
+  useClosedWithButton('soft');
   return (
     <Popover
       id="soft"

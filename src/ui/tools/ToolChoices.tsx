@@ -51,7 +51,6 @@ function widthFor(count: number): string {
 }
 
 function Choice({ tool, context }: { tool: ToolDefinition; context: ToolContext | null }) {
-  const { t } = useTranslation();
   return (
     <Item
       data-tutorial-id={`menuItem.${tool.id}`}
@@ -60,12 +59,22 @@ function Choice({ tool, context }: { tool: ToolDefinition; context: ToolContext 
       }}
       className="menu-item py-1.5 whitespace-normal"
     >
+      <ToolSentence tool={tool} />
+    </Item>
+  );
+}
+
+/** A way to do something, with its names and a sentence about it. */
+export function ToolSentence({ tool }: { tool: ToolDefinition }) {
+  const { t } = useTranslation();
+  return (
+    <>
       <tool.icon size={20} aria-hidden />
       <span>
         {toolText(t, tool, 'name')}{' '}
         <span className="text-small text-soft">({blenderName(t, tool)})</span>
         <span className="block text-small text-soft">{toolText(t, tool, 'description')}</span>
       </span>
-    </Item>
+    </>
   );
 }

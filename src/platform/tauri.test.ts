@@ -158,6 +158,25 @@ describe('files', () => {
     expect(sent('save_file')).toHaveLength(3);
   });
 
+  it('keeps shapes by name and changes them by their tickets', async () => {
+    shell.answers = {
+      list_shapes: () => [chair],
+      add_shape: () => chair,
+      rename_shape: () => ({ ...chair, id: '9' }),
+    };
+    const { savedShapes } = createTauriPlatform();
+    expect(await savedShapes.list()).toEqual([chair]);
+    expect(await savedShapes.add('Sandalye', Uint8Array.of(1))).toEqual(chair);
+    expect((await savedShapes.rename(chair, 'Koltuk')).id).toBe('9');
+    await savedShapes.remove(chair);
+    expect(sent('send_bytes')).toHaveLength(1);
+    expect(shell.calls.filter(({ command }) => command.endsWith('_shape'))).toEqual([
+      { command: 'add_shape', args: { name: 'Sandalye', upload: 1 } },
+      { command: 'rename_shape', args: { id: '4', name: 'Koltuk' } },
+      { command: 'remove_shape', args: { id: '4' } },
+    ]);
+  });
+
   it('turns an answer of the shell into an error with its code', async () => {
     shell.answers.save_file = () => {
       // eslint-disable-next-line @typescript-eslint/only-throw-error -- what Tauri really does

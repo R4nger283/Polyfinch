@@ -384,6 +384,15 @@
   .menu-item {
     @apply flex min-h-8 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-body whitespace-nowrap outline-none data-[highlighted]:bg-raised;
   }
+  .menu-line {
+    @apply my-1 h-px bg-line;
+  }
+  /* In a low window every entry of the simple mode is seen without scrolling. */
+  @media (height < 750px) {
+    .menu-line {
+      @apply my-0.5;
+    }
+  }
   /* A name that needs two lines must not make them smaller. */
   .menu-item > svg,
   .tool-row > svg {
@@ -537,6 +546,43 @@
   }
   .popover {
     @apply absolute top-full z-10 mt-2 w-80 rounded-xl border border-line bg-panel p-3 shadow-lg outline-none;
+  }
+  /* Down from the button that opens it if there is room for it, and higher up if not. */
+  .beside-toolbar {
+    /* What the strip at the bottom says must stay in sight. */
+    @apply pointer-events-none fixed top-2 bottom-14 left-39 z-20 flex flex-col;
+    transition-property: none;
+  }
+  .beside-toolbar::before {
+    content: '';
+    flex: 0 1 calc(var(--button-top) - 0.5rem);
+  }
+  .beside-toolbar > .popover {
+    @apply pointer-events-auto static mt-0 max-h-full w-92 overflow-y-auto;
+  }
+  .shape-tile {
+    @apply flex w-full flex-col rounded-lg text-center hover:bg-raised aria-disabled:text-soft;
+  }
+  .shape-picture {
+    @apply flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg;
+    background: var(--viewport-bg);
+  }
+  .shape-name {
+    @apply mt-1 mb-0.5 line-clamp-2 w-full px-1 text-center text-small;
+    overflow-wrap: anywhere;
+    line-height: 1.2;
+  }
+  /* They wait for the pointer or the keyboard, so that the pictures are seen. */
+  .shape-actions {
+    @apply absolute top-1 right-1 flex rounded-md bg-panel opacity-0 group-focus-within:opacity-100 group-hover:opacity-100;
+  }
+  @media (hover: none) {
+    .shape-actions {
+      @apply opacity-100;
+    }
+  }
+  .shape-actions > button {
+    @apply grid size-8 place-items-center rounded-md text-soft hover:bg-raised hover:text-ink;
   }
   /* Its ground cannot be seen beside the model, but keeps it readable in front of it. */
   .statistics {
