@@ -1,6 +1,6 @@
 ![Polyfinch](images/cover.png)
 
-I'm making a program for people who have never done any 3D modelling. If you once opened Blender, saw all those buttons and closed it again, give this a try.
+Polyfinch is a free and open source 3D modeling program for Windows and Linux. I'm making it for people who have never done any 3D modeling. If you once opened Blender, saw all those buttons and closed it again, give this a try.
 
 It comes with a few short lessons. You start by finding your way around, then you build a table, a cup and a toy plane. In the last one you make a name tag for a 3D printer. Not into lessons? Skip them and just poke around.
 
