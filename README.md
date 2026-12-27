@@ -20,7 +20,7 @@ The Linux version is new, so treat it as a trial. It's for Ubuntu 22.04 or newer
 
 When there's a newer version, the program tells you and you install it from Help > About. It asks for your password then, because on Linux the program belongs to the system.
 
-A Mac version comes later. There's nothing to download for it yet.
+A Mac version is in the works. There's nothing to download for it yet.
 
 ### What else to know
 
@@ -44,7 +44,7 @@ A file with colors in it doesn't open in 0.3.0 or older. Files without colors st
 
 ### What I'm working on
 
-Next you'll be able to put pictures on a model, like a label on a box, and paint on it with a brush. The Mac version comes later.
+Next you'll be able to put pictures on a model, like a label on a box, and paint on it with a brush.
 
 ### What you need
 
