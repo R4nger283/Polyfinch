@@ -93,26 +93,26 @@ pub(super) fn thicken(
     let mut corners = Vec::with_capacity(old.corner_count() * 2 + rim * 4);
     let mut starts = Vec::with_capacity(old.face_count() * 2 + rim + 1);
     starts.push(0);
-    let mut smooth = Vec::with_capacity(starts.capacity());
+    let mut face_looks = Vec::with_capacity(starts.capacity());
     let faces = 0..old.face_count() as u32;
     // The old faces keep their numbers.
     for face in faces.clone() {
         corners.extend(topology.corners(face).map(|corner| front[corner as usize]));
         starts.push(corners.len() as u32);
-        smooth.push(old.is_smooth(face as usize));
+        face_looks.push(old.face_look(face as usize));
     }
     for face in faces.clone() {
         let around = topology.corners(face).rev();
         corners.extend(around.map(|corner| back[corner as usize]));
         starts.push(corners.len() as u32);
-        smooth.push(old.is_smooth(face as usize));
+        face_looks.push(old.face_look(face as usize));
     }
     for face in faces {
         for corner in topology.corners(face).filter(|&it| is_rim[it as usize]) {
             let [a, b] = [corner, topology.next(corner)].map(|it| it as usize);
             corners.extend([front[b], front[a], back[a], back[b]]);
             starts.push(corners.len() as u32);
-            smooth.push(old.is_smooth(face as usize));
+            face_looks.push(old.face_look(face as usize));
         }
     }
     let mut looks: Vec<EdgeLook> = Vec::with_capacity(old.edge_looks().len() * 2);
@@ -132,7 +132,7 @@ pub(super) fn thicken(
     let wires = wires.map(|edge| edge.map(|end| kept[end as usize]));
     MeshData::new(points, starts, corners)?
         .with_loose_edges(wires.collect())?
-        .with_smooth(smooth)?
+        .with_face_looks(face_looks)?
         .with_edge_looks(looks)
 }
 

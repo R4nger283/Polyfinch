@@ -19,12 +19,16 @@
 //! 0 1 0
 //! 3 0 1 2
 //! ```
+//!
+//! Faces may have a colour, but nothing says how they shine.
 
-use super::draft::{Draft, MeshBuilder};
+use super::draft::{Draft, MAX_MATERIALS, MeshBuilder};
+use super::finish::{PLAIN_COLOR, from_shown};
 use super::problem::{FilePart, ImportError, Loss};
 use super::space::{Space, Unit, UpAxis, placing, to_f32};
-use super::{ExportOptions, Format, FormatOption, Piece, for_each_triangle};
+use super::{ExportOptions, Format, FormatOption, Model, Piece, for_each_triangle};
 use crate::error::CoreError;
+use crate::material::{Color, MaterialLook};
 
 pub(super) const FORMAT: Format = Format {
     id: "ply",
@@ -34,12 +38,24 @@ pub(super) const FORMAT: Format = Format {
     options: &[FormatOption::Unit, FormatOption::Up],
     read: Some(read),
     write: Some(write),
+    beside: None,
 };
 
 // ---------------------------------------------------------------------------------- writing
 
-fn write(pieces: &[Piece], space: &Space, _: &ExportOptions) -> Result<Vec<u8>, CoreError> {
+fn write(model: &Model, space: &Space, _: &ExportOptions) -> Result<Vec<u8>, CoreError> {
+    let pieces = &model.pieces;
     let sum = |count: fn(&Piece) -> usize| pieces.iter().map(count).sum::<usize>();
+    let colours: Vec<_> = model
+        .finishes
+        .iter()
+        .map(|finish| finish.color().0)
+        .collect();
+    let has_colours = !model.is_plain();
+    let of_faces = match has_colours {
+        true => "property uchar red\nproperty uchar green\nproperty uchar blue\n",
+        false => "",
+    };
     let point_count = sum(|piece| piece.mesh.point_count());
     let triangle_count = sum(|piece| piece.mesh.triangle_count());
     if i32::try_from(point_count).is_err() {
@@ -50,7 +66,7 @@ fn write(pieces: &[Piece], space: &Space, _: &ExportOptions) -> Result<Vec<u8>, 
          element vertex {point_count}\n\
          property float x\nproperty float y\nproperty float z\n\
          element face {triangle_count}\n\
-         property list uchar int vertex_indices\nend_header\n"
+         property list uchar int vertex_indices\n{of_faces}end_header\n"
     )
     .into_bytes();
     for piece in pieces {
@@ -63,13 +79,16 @@ fn write(pieces: &[Piece], space: &Space, _: &ExportOptions) -> Result<Vec<u8>, 
     let mut first = 0;
     for piece in pieces {
         // Not every program knows faces with more corners, or with different numbers of them.
-        for_each_triangle(piece.mesh, |triangle| {
+        for_each_triangle(piece.mesh, |face, triangle| {
             bytes.push(3);
             bytes.extend(
                 triangle
                     .iter()
                     .flat_map(|point| (first + point).to_le_bytes()),
             );
+            if has_colours {
+                bytes.extend(colours[piece.finish(face)]);
+            }
         });
         first += piece.mesh.point_count() as u32;
     }
@@ -107,6 +126,19 @@ impl Number {
             _ => return None,
         })
     }
+
+    /// What stands for as bright as possible: the largest number, or 1 where there are fractions.
+    fn brightest(self) -> f64 {
+        match self {
+            Self::I8 => i8::MAX.into(),
+            Self::U8 => u8::MAX.into(),
+            Self::I16 => i16::MAX.into(),
+            Self::U16 => u16::MAX.into(),
+            Self::I32 => i32::MAX.into(),
+            Self::U32 => u32::MAX.into(),
+            Self::F32 | Self::F64 => 1.0,
+        }
+    }
 }
 
 /// What a property is good for.
@@ -116,6 +148,8 @@ enum Meaning {
     Coordinate(usize),
     /// The points of a face.
     Corners,
+    /// How much red, green or blue a face has.
+    Colour(usize),
     Nothing,
 }
 
@@ -149,12 +183,13 @@ enum Encoding {
 struct Header {
     encoding: Encoding,
     elements: Vec<Element>,
-    has_colours: bool,
+    /// Points may have some too, which are left out.
+    has_point_colours: bool,
 }
 
 fn read(bytes: &[u8], draft: &mut Draft) -> Result<(), ImportError> {
     let (header, rest) = Header::read(bytes)?;
-    draft.lose(Loss::Materials, header.has_colours.into());
+    draft.lose(Loss::Materials, header.has_point_colours.into());
     let mut values = Values {
         rest,
         encoding: header.encoding,
@@ -166,6 +201,7 @@ fn read(bytes: &[u8], draft: &mut Draft) -> Result<(), ImportError> {
     let mut points = vec![];
     let mut starts = vec![0];
     let mut corners: Vec<u32> = vec![];
+    let mut colours: Vec<Option<Color>> = vec![];
     let mut number = 0;
     for element in &header.elements {
         // What takes no space could be there any number of times.
@@ -176,11 +212,16 @@ fn read(bytes: &[u8], draft: &mut Draft) -> Result<(), ImportError> {
             draft.tell(number, bytes.len() - values.rest.len(), bytes.len());
             number += 1;
             let mut position = [0.0; 3];
+            let mut colour = [None; 3];
             for property in &element.properties {
                 let Some(length) = property.length else {
                     let value = values.next(property.number).ok_or_else(incomplete)?;
-                    if let Meaning::Coordinate(axis) = property.meaning {
-                        position[axis] = value as f32;
+                    match property.meaning {
+                        Meaning::Coordinate(axis) => position[axis] = value as f32,
+                        Meaning::Colour(part) => {
+                            colour[part] = Some(value / property.number.brightest());
+                        }
+                        _ => {}
                     }
                     continue;
                 };
@@ -210,10 +251,28 @@ fn read(bytes: &[u8], draft: &mut Draft) -> Result<(), ImportError> {
                     Draft::check_point_count(points.len() + 1)?;
                     points.push(builder.merged_point(position));
                 }
-                Part::Faces => starts.push(corners.len()),
+                Part::Faces => {
+                    starts.push(corners.len());
+                    colours.push(match colour {
+                        [Some(red), Some(green), Some(blue)] => {
+                            let colour = from_shown([red, green, blue]);
+                            Some(colour).filter(|&it| it != PLAIN_COLOR)
+                        }
+                        _ => None,
+                    });
+                }
                 Part::Other => {}
             }
         }
+    }
+
+    // As from a scanner: a few of thousands would only make it spotted.
+    let mut different: Vec<_> = colours.iter().flatten().collect();
+    different.sort_unstable();
+    different.dedup();
+    if different.len() > MAX_MATERIALS {
+        draft.lose(Loss::Materials, 1);
+        colours.clear();
     }
 
     let mut outline = vec![];
@@ -226,6 +285,14 @@ fn read(bytes: &[u8], draft: &mut Draft) -> Result<(), ImportError> {
         outline.extend(known.map_while(|point| point.copied()));
         if outline.len() < numbers.len() {
             return Err(damaged);
+        }
+        if let Some(&colour) = colours.get(index) {
+            let look = |color| MaterialLook {
+                color,
+                ..MaterialLook::default()
+            };
+            let material = colour.and_then(|colour| draft.add_material("", look(colour)));
+            builder.paint(material);
         }
         builder.face(&outline);
     }
@@ -251,7 +318,7 @@ impl Header {
         }
         let mut encoding = None;
         let mut elements: Vec<Element> = vec![];
-        let mut has_colours = false;
+        let mut has_point_colours = false;
         loop {
             let (number, text) = line().ok_or(ImportError::Incomplete { bytes: bytes.len() })?;
             let bad_line = || ImportError::BadLine { line: number };
@@ -286,7 +353,7 @@ impl Header {
                     let known = |name| Number::of(name).ok_or_else(bad_line);
                     let length = length.map(known).transpose()?;
                     let meaning = Meaning::of(element.part, name, length.is_some());
-                    has_colours |= name == "red";
+                    has_point_colours |= element.part == Part::Points && name == "red";
                     element.properties.push(Property {
                         meaning,
                         number: known(number)?,
@@ -299,7 +366,7 @@ impl Header {
         let header = Self {
             encoding: encoding.ok_or(ImportError::WrongFormat)?,
             elements,
-            has_colours,
+            has_point_colours,
         };
         Ok((header, rest))
     }
@@ -312,6 +379,9 @@ impl Meaning {
             (Part::Points, "y", false) => Self::Coordinate(1),
             (Part::Points, "z", false) => Self::Coordinate(2),
             (Part::Faces, "vertex_indices" | "vertex_index", true) => Self::Corners,
+            (Part::Faces, "red", false) => Self::Colour(0),
+            (Part::Faces, "green", false) => Self::Colour(1),
+            (Part::Faces, "blue", false) => Self::Colour(2),
             _ => Self::Nothing,
         }
     }
@@ -456,6 +526,40 @@ mod tests {
             let place = document.object(id).unwrap().transform;
             assert_eq!(place, Transform::at([1.0, 0.5, 0.0]));
         }
+    }
+
+    #[test]
+    fn faces_keep_their_colours() {
+        let of = |kind: &str, colours: [&str; 2]| {
+            let [first, second] = colours;
+            let text = format!(
+                "ply\nformat ascii 1.0\nelement vertex 4\nproperty float x\nproperty float y\n\
+                 property float z\nelement face 2\nproperty {kind} red\n\
+                 property list uchar int vertex_indices\nproperty {kind} green\n\
+                 property {kind} blue\nend_header\n0 0 0 1 0 0 1 1 0 0 1 0\n\
+                 {} 3 0 1 2 {}\n{} 3 0 2 3 {}\n",
+                &first[..first.find(' ').unwrap()],
+                &first[first.find(' ').unwrap()..],
+                &second[..second.find(' ').unwrap()],
+                &second[second.find(' ').unwrap()..],
+            );
+            let (document, warnings) = open(text.as_bytes(), "ply");
+            assert_eq!(warnings, []);
+            let id = document.object_ids().next().unwrap();
+            let palette = document.palette_of(id).unwrap();
+            let mesh = document.mesh_of(id).unwrap();
+            [0, 1].map(|face| {
+                let material = document.material(palette.material(mesh.slot(face))?);
+                Some(material.unwrap().look.color.0)
+            })
+        };
+        let expected = [Some([255, 0, 128]), Some([0, 64, 0])];
+        assert_eq!(of("uchar", ["255 0 128", "0 64 0"]), expected);
+        assert_eq!(of("float", ["1 0 0.502", "0 0.251 0"]), expected);
+        assert_eq!(of("ushort", ["65535 0 32896", "0 16448 0"]), expected);
+        // What we write for a face without any.
+        assert_eq!(of("uchar", ["200 205 214", "0 64 0"])[0], None);
+        assert_eq!(of("float", ["nan 7 -1", "0 0 0"])[0], Some([0, 255, 0]));
     }
 
     #[test]

@@ -86,6 +86,7 @@ export const objectInfo = (id: number, change: Partial<ObjectInfo> = {}): Object
   sourceMin: [0, 0, 0],
   sourceMax: [1, 1, 0],
   modifiers: [],
+  materials: [],
   ...{ hole: false, role: 'solid', uncut: null },
   transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
   degrees: [0, 0, 0],
@@ -113,5 +114,6 @@ export const editInfo = (change: Partial<EditInfo> = {}): EditInfo => ({
   boundsMax: [0.5, 0.5, 1],
   direction: [0, 0, 1],
   mirror: false,
+  materials: [null],
   ...change,
 });

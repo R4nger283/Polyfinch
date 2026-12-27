@@ -67,6 +67,9 @@ export function DragLabel({ viewport }: { viewport: Viewport }) {
         {drag.kind === 'bisect' && drag.onlyFaces && (
           <span className="text-soft">{t('hint.onlySelectedFaces')}</span>
         )}
+        {drag.kind === 'place' && drag.isCentered && (
+          <span className="text-soft">{t('hint.inTheMiddle')}</span>
+        )}
       </output>
     </>
   );
@@ -130,6 +133,10 @@ export function measures(
       const { cuts, slide } = drag;
       const count = { axis: null, text: `× ${typed ?? formatNumber(cuts, language)}` };
       return slide === 0 ? [count] : [count, { axis: null, text: formatPercent(slide, language) }];
+    }
+    case 'place': {
+      if (typed === null && drag.degrees === 0) return [];
+      return [{ axis: null, text: `${typed ?? formatNumber(drag.degrees, language, 0)}°` }];
     }
     case 'weld':
       return []; // The line and the ring around the target say it all.

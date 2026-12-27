@@ -77,7 +77,7 @@ fn add(session: &mut Session, bytes: &[u8]) -> ObjectId {
 
 fn cube(session: &mut Session, position: [f32; 3]) -> ObjectId {
     let shape = Shape::Cube { size: 1.0 };
-    let command = Command::AddObject { shape, position };
+    let command = Command::add(shape, position);
     session.execute(command).unwrap();
     *session.document().selection().first().unwrap()
 }

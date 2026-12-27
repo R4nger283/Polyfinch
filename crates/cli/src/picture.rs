@@ -1,12 +1,12 @@
 //! Pictures without a window and without a graphics card. They are made for judging a model, not
-//! for showing it off: every object has its own colour, edges are drawn, and a grid of known
+//! for showing it off: every object that is not painted has its own colour, edges are drawn, and a grid of known
 //! size lies behind everything.
 
 use std::collections::BTreeSet;
 use std::f64::consts::{FRAC_PI_2, PI};
 
 use glam::{DVec3, Quat, Vec3};
-use polyfinch_core::{Bounds, CoreError, Document, ObjectId, Role};
+use polyfinch_core::{Bounds, CoreError, Document, ObjectId, Palette, Role};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -168,22 +168,25 @@ impl Studio {
             all = Some(all.map_or(bounds, |all| all.joined(bounds)));
             let (name, color) = COLORS[colors.len() % COLORS.len()];
             colors.push((id, name));
-            let color = if is_colorful { color } else { CLAY };
+            let plain = if is_colorful { color } else { CLAY };
+            let palette = document.palette_of(id)?;
 
-            let mesh = document.evaluated(id)?.id;
-            let buffers = document.render_buffers(mesh)?;
+            let shape = document.evaluated(id)?;
+            let buffers = document.render_buffers(shape.id)?;
             let transform = object.transform;
             let rotation = Quat::from_array(transform.rotation);
             let read = |values: &[f32], vertex: u32| -> Option<[f32; 3]> {
                 let start = vertex as usize * 3;
                 values.get(start..start + 3)?.try_into().ok()
             };
-            for &[a, b, c] in buffers.indices.as_chunks::<3>().0 {
+            let triangles_of = buffers.indices.as_chunks::<3>().0.iter();
+            for (&[a, b, c], &face) in triangles_of.zip(&buffers.triangle_faces) {
                 let place = |vertex| {
                     let point = transform.apply(read(&buffers.positions, vertex)?);
                     Some(DVec3::from(point.map(f64::from)))
                 };
                 let normal = read(&buffers.normals, a).unwrap_or([0.0, 0.0, 1.0]);
+                let color = paint_of(document, palette, shape.mesh.slot(face as usize))?;
                 let (Some(a), Some(b), Some(c)) = (place(a), place(b), place(c)) else {
                     continue;
                 };
@@ -191,7 +194,7 @@ impl Studio {
                 triangles.push(Triangle {
                     corners: [a, b, c],
                     normal: normal.normalize_or(Vec3::Z),
-                    color,
+                    color: color.unwrap_or(plain),
                     object: colors.len() as u32,
                 });
             }
@@ -566,6 +569,15 @@ fn grid_line(camera: &Camera, square: f64, x: f64, y: f64) -> Option<GridLine> {
     found
 }
 
+/// What a face of this slot is painted with, if it is.
+fn paint_of(document: &Document, palette: &Palette, slot: u16) -> Result<Option<Vec3>, CoreError> {
+    let Some(material) = palette.material(slot) else {
+        return Ok(None);
+    };
+    let [red, green, blue] = document.material(material)?.look.color.0;
+    Ok(Some(Vec3::from([red, green, blue].map(f32::from))))
+}
+
 #[cfg(test)]
 mod tests {
     use polyfinch_core::{Command, Session, command_examples};
@@ -668,6 +680,50 @@ mod tests {
             picture.caption
         );
         assert!(!picture.caption.contains("pink"));
+    }
+
+    #[test]
+    fn painted_faces_have_their_own_colour() {
+        let step = |name: &str, params| serde_json::json!({ "name": name, "params": params });
+        let blue = serde_json::json!({ "look": { "color": "#0000ff" } });
+        let is_blue = |color: Vec3| color.z > 100.0 && color.x < 1.0 && color.y < 1.0;
+        let cubes = [cube([-1.0, 0.0, 0.0]), cube([1.0, 0.0, 0.0])];
+        let ids: Vec<_> = document(&cubes).roles().into_keys().collect();
+        let [left, right] = ids[..] else {
+            panic!("expected two cubes")
+        };
+        let on_right = |paint| serde_json::json!({ "objects": [right], "paint": paint });
+
+        let mut steps = cubes.to_vec();
+        steps.push(step("object.setMaterial", on_right(blue.clone())));
+        let painted = document(&steps);
+        let red = color_at(&painted, View::Front, [0.3, 0.5]);
+        assert!(is_shade_of(red, "red"), "{red}");
+        assert!(is_blue(color_at(&painted, View::Front, [0.7, 0.5])));
+
+        steps.push(step("object.setMaterial", on_right("plain".into())));
+        steps.push(step(
+            "object.delete",
+            serde_json::json!({ "objects": [left] }),
+        ));
+        steps.push(step(
+            "edit.start",
+            serde_json::json!({ "object": right, "kind": "faces" }),
+        ));
+        steps.push(step(
+            "edit.select",
+            serde_json::json!({ "elements": { "faces": [0] } }),
+        ));
+        steps.push(step(
+            "mesh.setMaterial",
+            serde_json::json!({ "paint": blue }),
+        ));
+        let one_face = document(&steps);
+        let sides = View::ALL.into_iter().filter(|view| view.is_flat());
+        let seen = sides.map(|view| color_at(&one_face, view, [0.5, 0.5]));
+        let (painted, plain): (Vec<_>, Vec<_>) = seen.partition(|color| is_blue(*color));
+        assert_eq!(painted.len(), 1);
+        assert!(plain.iter().all(|color| is_shade_of(*color, "red")));
     }
 
     #[test]

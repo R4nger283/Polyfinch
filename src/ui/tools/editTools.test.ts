@@ -205,6 +205,9 @@ describe('the editing mode', () => {
     expect(usableTool('bisect', false)).toBe('move');
     expect([usableTool('weld', false), usableTool('rip', false)]).toEqual(['move', 'move']);
     expect(usableTool('measure', false)).toBe('measure');
+    // And these need whole objects.
+    expect([usableTool('place', true), usableTool('align', true)]).toEqual(['move', 'move']);
+    expect([usableTool('place', false), usableTool('align', false)]).toEqual(['place', 'align']);
   });
 
   it('goes back to the box when the chosen way to select is chosen again', () => {

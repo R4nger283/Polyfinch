@@ -1,6 +1,6 @@
 import { Content, Portal, Root, Trigger } from '@radix-ui/react-tooltip';
 import { GraduationCap } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLessons } from '../useLessons';
 
@@ -28,11 +28,21 @@ export function Hint(props: HintProps) {
   const { isQuiet = false, children } = props;
   const { t } = useTranslation();
   const [isOpen, setOpen] = useState(false);
+  const element = useRef<HTMLButtonElement>(null);
   const lesson = useLessons().about(taught);
   const words = [title, shortcut, description, note, lesson?.title];
   return (
-    <Root open={isOpen && !isQuiet} onOpenChange={setOpen}>
-      <Trigger asChild>{children}</Trigger>
+    <Root
+      open={isOpen && !isQuiet}
+      onOpenChange={(open) => {
+        // Not where a click somewhere else has put the focus: nobody asked about it, and it would
+        // cover what is beside it.
+        setOpen(open && element.current?.matches(':hover, :focus-visible') !== false);
+      }}
+    >
+      <Trigger ref={element} asChild>
+        {children}
+      </Trigger>
       <Portal>
         <Content
           side={side}

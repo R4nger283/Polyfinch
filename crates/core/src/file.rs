@@ -20,10 +20,11 @@ use serde_json::{Value, json};
 use thiserror::Error;
 
 use self::parts::{
-    Block, StoredData, StoredEdit, StoredGroup, StoredObject, pack, pack_image, unpack,
+    Block, StoredData, StoredEdit, StoredGroup, StoredMaterial, StoredObject, pack, pack_image,
+    unpack,
 };
 use self::zip::{ZipReader, ZipWriter};
-use crate::document::{Document, ImageId, MeshId, Object, ObjectId};
+use crate::document::{Blocks, Document, ImageId, MeshId, Object, ObjectId};
 use crate::error::CoreError;
 use crate::evaluate::Patience;
 use crate::image::ImageFormat;
@@ -31,7 +32,7 @@ use crate::mesh::{MeshData, MeshError};
 
 /// Goes up with every change that an older program would not understand, additions included,
 /// because unknown content is refused. The old form then stays readable: see [`read`].
-pub const FORMAT_VERSION: u64 = 2;
+pub const FORMAT_VERSION: u64 = 3;
 
 /// All parts together, unpacked: about 30 million triangles. It stops a small file that unpacks
 /// to endless data before the memory of the window, 4 GB at most, is full.
@@ -69,6 +70,8 @@ pub enum FileError {
     WrongId { id: u64 },
     #[error("object {id} has an impossible name or place")]
     ImpossibleObject { id: u64 },
+    #[error("material {id} has an impossible name or look")]
+    ImpossibleMaterial { id: u64 },
     #[error("a group is inside itself, or an object follows itself")]
     GoesInCircles,
     #[error("mesh {id}: {error}")]
@@ -94,6 +97,7 @@ impl FileError {
             Self::DuplicateId { .. } => "file.duplicateId",
             Self::WrongId { .. } => "file.wrongId",
             Self::ImpossibleObject { .. } => "file.impossibleObject",
+            Self::ImpossibleMaterial { .. } => "file.impossibleMaterial",
             Self::GoesInCircles => "file.goesInCircles",
             Self::Mesh { error, .. } => error.code(),
         }
@@ -144,6 +148,9 @@ struct StoredDocument {
     edit: Option<StoredEdit>,
     objects: Vec<StoredObject>,
     groups: Vec<StoredGroup>,
+    /// Since version 3.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    materials: Vec<StoredMaterial>,
     data: Vec<StoredData>,
 }
 
@@ -194,8 +201,13 @@ pub fn thumbnail(file: &[u8]) -> Result<Option<Vec<u8>>, CoreError> {
 }
 
 /// The lowest version that can hold the document, so that an older program still opens what it
-/// can understand. 2 brought effects, holes and texts.
+/// can understand. 2 brought effects, holes and texts, 3 materials.
 pub(crate) fn version_for(document: &Document) -> u64 {
+    let has_slots = |mesh: &MeshData| mesh.slot_count() > 1;
+    let mut meshes = document.meshes();
+    if document.materials().next().is_some() || meshes.any(|(_, mesh)| has_slots(mesh)) {
+        return 3;
+    }
     let is_new = |object: &Object| object.hole || !object.modifiers.is_empty();
     let has_new = document.objects().any(|(_, object)| is_new(object));
     match has_new || document.meshes().any(|(_, mesh)| mesh.text().is_some()) {
@@ -275,6 +287,10 @@ fn write(
             .groups()
             .map(|(id, group)| StoredGroup::new(id, group))
             .collect(),
+        materials: document
+            .materials()
+            .map(|(id, material)| StoredMaterial::new(id, material))
+            .collect(),
         data,
     };
     let document = serde_json::to_vec(&document)
@@ -303,9 +319,9 @@ fn read(bytes: &[u8]) -> Result<Document, FileError> {
         return Err(FileError::NotPolyfinch);
     }
     match manifest.get("formatVersion").and_then(Value::as_u64) {
-        // Version 2 only adds to version 1. If a later one changes something, an arm of its own
-        // reads the old form and turns it into the new one.
-        Some(1 | 2) => read_document(&mut archive),
+        // Each version only adds to the one before. If a later one changes something, an arm of its
+        // own reads the old form and turns it into the new one.
+        Some(1..=FORMAT_VERSION) => read_document(&mut archive),
         Some(version) if version > FORMAT_VERSION => Err(FileError::TooNew {
             version,
             supported: FORMAT_VERSION,
@@ -316,7 +332,7 @@ fn read(bytes: &[u8]) -> Result<Document, FileError> {
 
 fn read_document(archive: &mut Archive) -> Result<Document, FileError> {
     let stored: StoredDocument = archive.json(DOCUMENT)?;
-    let (mut meshes, mut images) = (Vec::new(), Vec::new());
+    let mut blocks = Blocks::default();
     let mut known: BTreeMap<String, (StoredData, Block)> = BTreeMap::new();
     for data in stored.data {
         let same = known
@@ -330,23 +346,19 @@ fn read_document(archive: &mut Archive) -> Result<Document, FileError> {
             }
         };
         match block.clone() {
-            Block::Mesh(mesh) => meshes.push((MeshId(data.id), mesh)),
-            Block::Image(image) => images.push((ImageId(data.id), image)),
+            Block::Mesh(mesh) => blocks.meshes.push((MeshId(data.id), mesh)),
+            Block::Image(image) => blocks.images.push((ImageId(data.id), image)),
         }
         known.insert(data.buffer.clone(), (data, block));
     }
-    let objects = stored.objects.into_iter().map(StoredObject::into_object);
-    let groups = stored.groups.into_iter().map(StoredGroup::into_group);
+    let objects = stored.objects.into_iter();
+    blocks.objects = objects.map(StoredObject::into_object).collect();
+    let groups = stored.groups.into_iter();
+    blocks.groups = groups.map(StoredGroup::into_group).collect();
+    let materials = stored.materials.into_iter();
+    blocks.materials = materials.map(StoredMaterial::into_material).collect();
     let edit = stored.edit.map(StoredEdit::into_edit);
-    Document::assemble(
-        objects,
-        groups,
-        meshes,
-        images,
-        stored.selection,
-        edit,
-        stored.last_id,
-    )
+    Document::assemble(blocks, stored.selection, edit, stored.last_id)
 }
 
 struct Archive<'a> {
@@ -403,7 +415,7 @@ mod tests {
         for (index, shape) in shapes.iter().enumerate() {
             let shape: Shape = serde_json::from_str(shape).unwrap();
             let position = [index as f32 / 3.0, -0.0, 1e-3];
-            let objects = run(&mut session, Command::AddObject { shape, position });
+            let objects = run(&mut session, Command::add(shape, position));
             let (axis, factor) = ([0.3, index as f32, 1.0], [0.7, 1.0, 1.3]);
             let (angle, pivot) = (index as f32 * 0.7, [0.1, 0.2, 0.3]);
             let turn = Command::RotateObjects {
@@ -616,6 +628,13 @@ mod tests {
         json!({ "id": id, "name": name, "parent": parent })
     }
 
+    /// A list with one of them.
+    fn material(id: u64, color: &str, roughness: f32) -> Value {
+        let name = json!({ "key": "material.color", "custom": null, "number": 1 });
+        let look = json!({ "color": color, "roughness": roughness });
+        json!([{ "id": id, "name": name, "look": look }])
+    }
+
     fn opened(document: &Value, numbers: &[u8]) -> Result<Document, FileError> {
         let document = document.to_string();
         read(&archive(&[
@@ -735,7 +754,22 @@ mod tests {
             ("/groups/0", group(3, 1, Some(4)), "file.wrongId"),
             ("/groups/0", group(3, 1, Some(3)), "file.goesInCircles"),
             ("/objects", json!({}), "file.unreadable"),
-            ("/materials", json!([]), "file.unreadable"),
+            ("/lights", json!([]), "file.unreadable"),
+            ("/materials", json!({}), "file.unreadable"),
+            ("/materials", material(6, "#ff0000", 0.5), "file.wrongId"),
+            (
+                "/materials",
+                material(2, "#ff0000", 0.5),
+                "file.duplicateId",
+            ),
+            ("/materials", material(3, "red", 0.5), "file.unreadable"),
+            (
+                "/materials",
+                material(3, "#ff0000", 1.5),
+                "file.impossibleMaterial",
+            ),
+            ("/objects/0/materials", json!([3]), "file.wrongId"),
+            ("/objects/0/materials", json!(3), "file.unreadable"),
             ("/data/0/kind", json!("sketch"), "file.unknownContent"),
             ("/data/0/buffer", json!("buffers/9.bin"), "file.missingPart"),
             ("/data/0/buffer", json!(MANIFEST), "file.unreadable"),
@@ -835,12 +869,12 @@ mod tests {
             ];
             read(&archive(&parts)).unwrap_err()
         };
-        let newer = refused(r#"{"format":"polyfinch","formatVersion":3,"new":[]}"#);
+        let newer = refused(r#"{"format":"polyfinch","formatVersion":4,"new":[]}"#);
         assert_eq!(
             newer,
             FileError::TooNew {
-                version: 3,
-                supported: 2
+                version: 4,
+                supported: 3
             }
         );
         for version in ["0", "-1", "1.5", "\"1\"", "null", "1e99"] {
@@ -923,7 +957,7 @@ mod tests {
             }
             let mut session = Session::new(document.clone());
             let (shape, position) = (Shape::Cube { size: 1.0 }, [0.0; 3]);
-            run(&mut session, Command::AddObject { shape, position });
+            run(&mut session, Command::add(shape, position));
             assert_eq!(
                 Document::from_file(&document.to_file(None).unwrap()),
                 Ok(document)

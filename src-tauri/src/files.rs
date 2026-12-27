@@ -9,8 +9,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 
-use crate::disk;
 use crate::error::{Code, FileError};
+use crate::{beside, disk};
 
 /// The page and the core hold a file in memory more than once; beyond this they would run out.
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
@@ -98,6 +98,19 @@ impl Files {
         disk::save(&self.writable_path(id)?, bytes)
     }
 
+    /// The materials that the model with this ticket names; see `beside.rs`.
+    pub fn read_beside(&self, id: &str, name: &str) -> Result<Option<Vec<u8>>, FileError> {
+        beside::read(&self.path(id)?, name)
+    }
+
+    pub fn name_beside(&self, id: &str, name: &str) -> Result<String, FileError> {
+        beside::free_name(&self.writable_path(id)?, name)
+    }
+
+    pub fn save_beside(&self, id: &str, name: &str, bytes: &[u8]) -> Result<(), FileError> {
+        beside::save(&self.writable_path(id)?, name, bytes)
+    }
+
     fn lock(&self) -> MutexGuard<'_, Vec<Grant>> {
         // The list is never left half changed, so a panic elsewhere does not spoil it.
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
@@ -109,7 +122,7 @@ pub fn read(path: &Path) -> Result<Vec<u8>, FileError> {
     read_up_to(path, MAX_FILE_BYTES)
 }
 
-fn read_up_to(path: &Path, limit: u64) -> Result<Vec<u8>, FileError> {
+pub fn read_up_to(path: &Path, limit: u64) -> Result<Vec<u8>, FileError> {
     let limit = limit.min(MAX_FILE_BYTES);
     let failed = |error| match error {
         // Windows calls opening a folder "access denied".
@@ -197,6 +210,27 @@ mod tests {
         files.grant(&model);
         files.save(&opened.id, b"y").unwrap();
         assert_eq!(fs::read(&model).unwrap(), b"y");
+    }
+
+    #[test]
+    fn materials_are_only_written_next_to_a_model_that_may_be_written() {
+        let dir = TempDir::created("materials");
+        let model = dir.0.join("model.obj");
+        let files = Files::default();
+        let opened = files.grant(&model).id;
+        let materials = dir.0.join("model.mtl");
+        fs::write(&materials, "# Made with Polyfinch").unwrap();
+        let read = files.read_beside(&opened, "model.mtl").unwrap();
+        assert_eq!(read.unwrap(), b"# Made with Polyfinch");
+        let refusal = files.save_beside(&opened, "model.mtl", b"x").unwrap_err();
+        assert_eq!(refusal.code, Code::NotAllowed);
+        assert!(files.name_beside(&opened, "model.mtl").is_err());
+
+        let chosen = files.grant_writing(&model).id;
+        let name = files.name_beside(&chosen, "model.mtl").unwrap();
+        files.save_beside(&chosen, &name, b"x").unwrap();
+        assert_eq!(fs::read(&materials).unwrap(), b"x");
+        assert!(files.read_beside("7", "model.mtl").is_err());
     }
 
     #[test]

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The only window may call our own commands; no Tauri core or plugin permission is granted. None of the commands takes a path: files are named by tickets that only a dialog, a drop, the recent list, the kept shapes and the recovery store hand out (src/files.rs). Only a kept shape can be renamed or deleted (src/shapes.rs).",
+  "description": "The only window may call our own commands; no Tauri core or plugin permission is granted. None of the commands takes a path: files are named by tickets that only a dialog, a drop, the recent list, the kept shapes and the recovery store hand out (src/files.rs). Next to a model only its file of materials can be reached (src/beside.rs). Only a kept shape can be renamed or deleted (src/shapes.rs).",
   "windows": ["main"],
   "permissions": [
     "allow-read-settings",
@@ -16,6 +16,9 @@
     "allow-receive-bytes",
     "allow-send-bytes",
     "allow-save-file",
+    "allow-read-beside",
+    "allow-name-beside",
+    "allow-save-beside",
     "allow-list-recent-files",
     "allow-add-recent-file",
     "allow-remove-recent-file",

@@ -12,7 +12,7 @@ use super::topology::{Sets, Topology};
 use super::{Outcome, Work};
 use crate::arrange::Axis;
 use crate::error::CoreError;
-use crate::mesh::{Look, MeshData};
+use crate::mesh::{FaceLook, Look, MeshData};
 
 /// What is nearer to the middle than this part of the object's size lies in it.
 const PRECISION: f64 = 1e-5;
@@ -183,7 +183,7 @@ fn with_image(
     let is_inner = inner_faces(&topology, &is_middle);
     for (face, corners) in half.faces().enumerate() {
         if !is_inner[face] {
-            draft.add_face(&turned(corners, &own), half.is_smooth(face));
+            draft.add_face(&turned(corners, &own), half.face_look(face));
         }
     }
     let first_new = draft.face_count();
@@ -193,7 +193,7 @@ fn with_image(
         }
         let mut corners = turned(corners, &image);
         corners[1..].reverse();
-        draft.add_face(&corners, half.is_smooth(face));
+        draft.add_face(&corners, half.face_look(face));
     }
     let new = (first_new..draft.face_count()).collect();
     for edge in half.loose_edges() {
@@ -339,7 +339,7 @@ fn inner_faces(topology: &Topology, is_middle: &[bool]) -> Vec<bool> {
 
 #[derive(PartialEq, Eq, Hash)]
 enum Part {
-    Face { smooth: bool },
+    Face(FaceLook),
     Wire,
     Look(Look),
     Point,
@@ -363,9 +363,9 @@ fn is_same_shape(a: &MeshData, b: &MeshData) -> bool {
             *parts.entry((part, places)).or_default() += 1;
         };
         for (index, face) in mesh.faces().enumerate() {
-            let smooth = mesh.is_smooth(index);
+            let look = mesh.face_look(index);
             let places = face.iter().map(|&point| place(point));
-            add(Part::Face { smooth }, places.collect());
+            add(Part::Face(look), places.collect());
         }
         for edge in mesh.loose_edges() {
             add(Part::Wire, edge.map(place).to_vec());

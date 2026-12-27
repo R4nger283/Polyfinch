@@ -23,7 +23,8 @@ const screws: AddedScrew[] = [];
 export function watchScrews(session: CoreSession): void {
   session.subscribe(({ kind, command }) => {
     if (kind === 'reset') screws.length = 0;
-    if (command?.name !== 'object.add') return;
+    // On its way from its button it is not there yet.
+    if (kind === 'preview' || command?.name !== 'object.add') return;
     const { shape } = command.params;
     if (shape.kind !== 'screw') return;
     if (kind === 'undo' || kind === 'adjust') screws.pop();
@@ -68,6 +69,7 @@ function partTool(
     level: 'basic',
     group: 'moreShapes',
     mode: 'object',
+    shape,
     run(context) {
       addNew(context, shape(context));
     },

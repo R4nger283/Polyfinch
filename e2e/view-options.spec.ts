@@ -283,18 +283,21 @@ test.describe('the switches above the view', () => {
       test.use({ settings: { level: 'advanced', language } });
 
       test('fit into one row in the smallest window, whatever is on', async ({ app }) => {
-        const switches = ['snap', 'soft', 'mirrorEditing', 'wireframe', 'xray', 'viewSettings'];
+        const views = ['wireframe', 'xray', 'material', 'viewSettings'];
+        const switches = ['snap', 'soft', 'mirrorEditing', ...views];
         const rows = async (ids: string[]) => {
           const boxes = await Promise.all(ids.map((id) => byId(app, `tool.${id}`).boundingBox()));
           return new Set(boxes.map((box) => box?.y)).size;
         };
         await byId(app, 'tool.snap').click();
-        // Even with the choices of the snapping beside them.
         const whole = switches.filter((id) => id !== 'soft' && id !== 'mirrorEditing');
         expect(await rows(whole)).toBe(1);
-        const choice = await byId(app, 'snapTo.face').locator('..').boundingBox();
+        // Their choices and the axes share the row below, and need no third one.
         const button = await byId(app, 'tool.viewSettings').boundingBox();
-        expect(Math.abs((choice?.y ?? 0) - (button?.y ?? 0))).toBeLessThan(10);
+        for (const id of ['snapTo.face', 'frame.axes']) {
+          const box = await byId(app, id).boundingBox();
+          expect(box?.y ?? 999, id).toBeLessThan((button?.y ?? 0) + 80);
+        }
 
         await byId(app, 'mode.edit').click();
         expect(await rows(switches)).toBe(1);

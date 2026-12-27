@@ -22,6 +22,15 @@ const cup = (wall?: number): Command => ({
     position: [1, 2, 3],
   },
 });
+/** A shelf on a wall that faces the viewer. */
+const shelf = (depth?: number): Command => ({
+  name: 'object.placeOn',
+  params: {
+    ...{ objects: [1], at: [0, -1, 2], side: 'back' },
+    on: { facing: [0, -1, 0], along: [1, 0, 0] },
+    ...(depth !== undefined && { depth }),
+  },
+});
 const settings = { language: 'tr', lengthUnit: 'auto' } as const;
 const ids = (command: Command) => adjustableValues(command, settings).map(({ id }) => id);
 
@@ -43,6 +52,27 @@ describe('values of the last command that can be changed', () => {
     const [radius] = adjustableValues(cylinder, { language: 'tr', lengthUnit: 'mm' });
     expect(radius?.quantity.format(radius.value)).toBe('500');
     expect(radius?.quantity.unit).toBe('mm');
+  });
+
+  it('are how something is turned on a face, and how deep it goes into it', () => {
+    const [turn, depth, ...others] = adjustableValues(shelf(), settings);
+    expect(others).toEqual([]);
+    expect(`${turn?.quantity.format(turn.value) ?? ''} ${depth?.quantity.unit ?? ''}`).toBe('0 cm');
+    expect(turn?.with(90)).toMatchObject({
+      params: { on: { facing: [0, -1, 0], along: [1, 0, 0], turn: Math.PI / 2 }, side: 'back' },
+    });
+    expect(depth?.with(0.02)).toEqual(shelf(0.02));
+    const [side] = adjustableChoices(shelf(0.02), 0);
+    expect(side?.value).toBe('back');
+    expect(side?.with('left')).toMatchObject({ params: { side: 'left', depth: 0.02 } });
+  });
+
+  it('are the measures of a shape on a face as well, and keep it there', () => {
+    const on = { facing: [1, 0, 0] as [number, number, number] };
+    const onFace = { ...cylinder, params: { ...cylinder.params, on } } as Command;
+    expect(ids(onFace)).toEqual(['radius', 'height', 'segments', 'turn']);
+    const height = adjustableValues(onFace, settings).find(({ id }) => id === 'height');
+    expect(height?.with(2)).toMatchObject({ params: { shape: { height: 2 }, on } });
   });
 
   it('are the thickness of what was drawn, or how round and how thin it is', () => {
@@ -425,11 +455,11 @@ describe('ways to do it', () => {
       params: { objects: [1, 2], factor: [1, 1, 1], pivot },
     };
     const apply: Command = { name: 'object.applyTransform', params: { objects: [1] } };
-    const shapes = [cup(), extrude, inset, merge, fill, cut, spin, shear, ...alike];
+    const shapes = [cup(), extrude, inset, merge, fill, cut, spin, shear, shelf(), ...alike];
     const texts = [...shapes, trait, similar, resize, apply]
       .flatMap((command) => adjustableChoices(command, 2, 'advanced'))
       .flatMap(({ choices }) => choices.map(({ text }) => text.split('.')));
-    expect(texts).toHaveLength(62);
+    expect(texts).toHaveLength(68);
     for (const path of texts) {
       for (const language of [tr, en]) {
         const text = path.reduce<unknown>(

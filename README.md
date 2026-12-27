@@ -26,7 +26,7 @@ A Mac version comes later. There's nothing to download for it yet.
 
 The program looks for new versions on its own, and you can turn that off in the settings. Apart from that it never goes online, and there's no account to create.
 
-It opens and saves glTF, OBJ, STL and PLY, so you can take your model to a game engine or another 3D program. It can open SVG drawings too, and it saves 3MF for 3D printing. The 3MF and STL files I tried open fine in PrusaSlicer, but I haven't printed anything on a real printer yet.
+It opens and saves glTF, OBJ, STL and PLY, so you can take your model to a game engine or another 3D program. For something with colors, glTF is the best choice. It can open SVG drawings too, and it saves 3MF for 3D printing. The 3MF and STL files I tried open fine in PrusaSlicer, but I haven't printed anything on a real printer yet.
 
 ![The cup lesson: the step on the left, a cylinder in the middle](images/lesson.webp)
 
@@ -34,20 +34,17 @@ It's still an early version and something will break. When it does, [tell me her
 
 ### What's new
 
-0.3.0 is the first version for Linux. Your models are the same files on both, so you can start one on Windows and carry on with it on Linux. On Windows almost nothing has changed.
+0.4.0 brings color. You can color a whole object or just some of its faces, and there are ready-made materials like gold, glass and porcelain. When you export a model its colors go along, and models you open bring theirs.
 
-0.2.1 fixed a few things that went wrong in 0.2.0:
+You can also drag a shape from its button straight into the 3D view, and put things on the faces of other objects.
 
-- If you made a shape smooth three times in a row on a computer with little memory, the program could close. It needs less than half the memory for that now. If that's still too much, it leaves the last effect out and tells you why.
-- The window used to freeze for a second or two while a heavy effect was worked out. It keeps moving now.
-- When the graphics card ran out of memory, the 3D view just stayed empty. Now the program tells you what happened and what you can do.
-- Renaming one of your own shapes could make it show up twice.
+A file with colors in it doesn't open in 0.3.0 or older. Files without colors still do.
 
 [All versions](../../releases)
 
 ### What I'm working on
 
-Colours and materials come next. Everything has the same colour right now. The Mac version comes later.
+Next you'll be able to put pictures on a model, like a label on a box, and paint on it with a brush. The Mac version comes later.
 
 ### What you need
 

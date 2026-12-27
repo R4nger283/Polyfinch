@@ -18,7 +18,7 @@ use super::topology::Topology;
 use super::{ElementKind, Outcome, Work};
 use crate::document::Document;
 use crate::error::CoreError;
-use crate::mesh::MeshData;
+use crate::mesh::{FaceLook, MeshData};
 
 pub(crate) const MAX_SEGMENTS: u32 = 32;
 
@@ -213,7 +213,7 @@ struct Plan<'a> {
     corners: HashMap<u32, Vec<u32>>,
     /// The end of a strip by edge and point, counter-clockwise around the point.
     ends: HashMap<[u32; 2], Vec<u32>>,
-    patches: Vec<(Vec<u32>, bool)>,
+    patches: Vec<(Vec<u32>, FaceLook)>,
 }
 
 impl<'a> Plan<'a> {
@@ -472,9 +472,9 @@ impl<'a> Plan<'a> {
                 *cut = line.iter().rev().copied().collect();
             }
         } else if knots.len() > 2 {
-            let mut faces = topology_faces(topology, &fan.corners);
-            let smooth = faces.any(|face| topology.mesh.is_smooth(face as usize));
-            self.close(point, &knots, arcs, smooth);
+            let faces = topology_faces(topology, &fan.corners);
+            let look = FaceLook::between(faces.map(|face| topology.mesh.face_look(face as usize)));
+            self.close(point, &knots, arcs, look);
         }
         for (&corner, mut cut) in fan.corners.iter().zip(cuts) {
             // Faces run clockwise around their corners.
@@ -490,12 +490,12 @@ impl<'a> Plan<'a> {
         point: u32,
         knots: &[u32],
         arcs: Vec<Option<(Arc, Vec<u32>)>>,
-        smooth: bool,
+        look: FaceLook,
     ) {
         let strips = arcs.iter().flatten().count();
         if strips == knots.len() {
             let (arcs, lines): (Vec<_>, Vec<_>) = arcs.into_iter().flatten().unzip();
-            self.dome(point, &Dome::over(arcs), &lines, smooth);
+            self.dome(point, &Dome::over(arcs), &lines, look);
             return;
         }
         let mut outline = vec![];
@@ -506,7 +506,7 @@ impl<'a> Plan<'a> {
             }
         }
         if self.segments == 1 || self.is_flat(&outline) {
-            self.patches.push((outline, smooth));
+            self.patches.push((outline, look));
             return;
         }
         // Not flat: triangles around the point across from the only strip, or around the middle.
@@ -524,7 +524,7 @@ impl<'a> Plan<'a> {
         for (index, &spot) in outline.iter().enumerate() {
             let next = outline[(index + 1) % outline.len()];
             if spot != hub && next != hub {
-                self.patches.push((vec![hub, spot, next], smooth));
+                self.patches.push((vec![hub, spot, next], look));
             }
         }
     }
@@ -539,7 +539,7 @@ impl<'a> Plan<'a> {
     /// A patch between the ends of three or more strips, out of faces with four corners. Every
     /// knot has a square grid; with an odd number of segments there are rows between the grids
     /// and one face in the middle.
-    fn dome(&mut self, point: u32, dome: &Dome, lines: &[Vec<u32>], smooth: bool) {
+    fn dome(&mut self, point: u32, dome: &Dome, lines: &[Vec<u32>], look: FaceLook) {
         let (count, all) = (lines.len(), self.segments);
         let half = all / 2;
         let is_even = all.is_multiple_of(2);
@@ -585,7 +585,7 @@ impl<'a> Plan<'a> {
                         grid[a + 1][b + 1],
                         grid[a][b + 1],
                     ];
-                    self.patches.push((face.to_vec(), smooth));
+                    self.patches.push((face.to_vec(), look));
                 }
             }
             if !is_even {
@@ -597,13 +597,13 @@ impl<'a> Plan<'a> {
                         next[step + 1][half],
                         grid[half][step + 1],
                     ];
-                    self.patches.push((face.to_vec(), smooth));
+                    self.patches.push((face.to_vec(), look));
                 }
             }
         }
         if !is_even {
             let face = grids.iter().map(|grid| grid[half][half]).collect();
-            self.patches.push((face, smooth));
+            self.patches.push((face, look));
         }
     }
 
@@ -690,26 +690,27 @@ impl<'a> Plan<'a> {
                     None => outline.push(topology.point(corner)),
                 }
             }
-            draft.push(&outline, mesh.is_smooth(face as usize));
+            draft.push(&outline, mesh.face_look(face as usize));
         }
         let first_new = draft.face_count();
         for &edge in edges {
             let Some(sides) = topology.joined_sides(edge) else {
                 continue;
             };
-            let smooth = sides.map(|side| mesh.is_smooth(topology.face(side) as usize));
+            let look =
+                FaceLook::between(sides.map(|side| mesh.face_look(topology.face(side) as usize)));
             let ends = sides.map(|side| self.ends.get(&[edge, topology.point(side)]));
             let [Some(near), Some(far)] = ends else {
                 continue;
             };
             for (near, far) in near.windows(2).zip(far.windows(2).rev()) {
                 let face = [&near[1], &near[0], &far[1], &far[0]].map(point);
-                draft.push(&face, smooth.contains(&true));
+                draft.push(&face, look);
             }
         }
-        for (outline, smooth) in &self.patches {
+        for (outline, look) in &self.patches {
             let outline: Vec<_> = outline.iter().map(point).collect();
-            draft.push(&outline, *smooth);
+            draft.push(&outline, *look);
         }
         let new = (first_new..draft.face_count()).collect();
         Ok(Outcome::with_faces(

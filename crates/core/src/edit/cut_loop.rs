@@ -15,6 +15,7 @@ use super::topology::Topology;
 use super::{ElementKind, Outcome, Work};
 use crate::document::Document;
 use crate::error::CoreError;
+use crate::mesh::FaceLook;
 use crate::picking::Ray;
 
 /// Where a cut around the object would run. All places are in the world.
@@ -206,21 +207,26 @@ impl Document {
 
 fn cut_face(cutter: &mut Cutter, face: u32, lines: &mut Vec<[u32; 2]>) {
     let topology = cutter.work.topology;
-    let smooth = topology.mesh.is_smooth(face as usize);
+    let look = topology.mesh.face_look(face as usize);
     let sides: Vec<_> = topology.corners(face).map(|it| cutter.side(it)).collect();
     let cut: Vec<_> = sides.iter().map(|side| side.len() > 2).collect();
     match (&sides[..], &cut[..]) {
         (_, cut) if !cut.contains(&true) => cutter.draft.keep_face(face),
-        ([a, b, c, d], [true, true, true, true]) => cross(cutter, [a, b, c, d], smooth, lines),
-        ([a, b, c, d], [true, _, true, _]) => strips(cutter, [a, b, c, d], smooth, lines),
-        ([a, b, c, d], [_, true, _, true]) => strips(cutter, [b, c, d, a], smooth, lines),
+        ([a, b, c, d], [true, true, true, true]) => cross(cutter, [a, b, c, d], look, lines),
+        ([a, b, c, d], [true, _, true, _]) => strips(cutter, [a, b, c, d], look, lines),
+        ([a, b, c, d], [_, true, _, true]) => strips(cutter, [b, c, d, a], look, lines),
         // The row ends here; the face only gets more corners.
-        _ => cutter.outline(&sides, smooth),
+        _ => cutter.outline(&sides, look),
     }
 }
 
 /// From side `a` to side `c`. The others may have points of a row that ends here.
-fn strips(cutter: &mut Cutter, [a, b, c, d]: [&[u32]; 4], smooth: bool, lines: &mut Vec<[u32; 2]>) {
+fn strips(
+    cutter: &mut Cutter,
+    [a, b, c, d]: [&[u32]; 4],
+    look: FaceLook,
+    lines: &mut Vec<[u32; 2]>,
+) {
     let across: Vec<_> = c.iter().rev().copied().collect();
     let last = a.len() - 1;
     for part in 0..last {
@@ -234,12 +240,17 @@ fn strips(cutter: &mut Cutter, [a, b, c, d]: [&[u32]; 4], smooth: bool, lines: &
         if part == 0 {
             corners.extend(&d[1..d.len() - 1]);
         }
-        cutter.draft.push(&corners, smooth);
+        cutter.draft.push(&corners, look);
     }
 }
 
 /// Two rows cross in this quad, or one crosses itself.
-fn cross(cutter: &mut Cutter, [a, b, c, d]: [&[u32]; 4], smooth: bool, lines: &mut Vec<[u32; 2]>) {
+fn cross(
+    cutter: &mut Cutter,
+    [a, b, c, d]: [&[u32]; 4],
+    look: FaceLook,
+    lines: &mut Vec<[u32; 2]>,
+) {
     let (last, rows) = (a.len() - 1, b.len() - 1);
     let place = |cutter: &Cutter, point: u32| exact(cutter.draft.point(point));
     // How far along its side a point is.
@@ -279,9 +290,7 @@ fn cross(cutter: &mut Cutter, [a, b, c, d]: [&[u32]; 4], smooth: bool, lines: &m
         }
         for column in 0..last {
             let (low, high) = (&before[column..column + 2], &line[column..column + 2]);
-            cutter
-                .draft
-                .push(&[low[0], low[1], high[1], high[0]], smooth);
+            cutter.draft.push(&[low[0], low[1], high[1], high[0]], look);
             if column > 0 {
                 lines.push([low[0], high[0]]);
             }

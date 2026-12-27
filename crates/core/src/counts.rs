@@ -236,6 +236,7 @@ mod tests {
             transform: Transform::default(),
             visible: true,
             mesh: id,
+            palette: crate::material::Palette::default(),
             image: None,
             hole: false,
             group: None,

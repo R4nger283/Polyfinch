@@ -13,15 +13,17 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::command::Command;
-use crate::document::{Document, GroupId, ImageId, MeshId, ObjectId};
+use crate::document::{Blocks, Document, GroupId, ImageId, MeshId, ObjectId};
 use crate::file::FileError;
 use crate::file::parts::{
-    Block, StoredData, StoredEdit, StoredGroup, StoredObject, pack, pack_image, unpack,
+    Block, StoredData, StoredEdit, StoredGroup, StoredMaterial, StoredObject, pack, pack_image,
+    unpack,
 };
 use crate::file::zip::ZipReader;
+use crate::material::MaterialId;
 
 /// Goes up when an older program could no longer replay the lines.
-pub const JOURNAL_VERSION: u64 = 2;
+pub const JOURNAL_VERSION: u64 = 3;
 
 /// Why a journal cannot be replayed at all. The texts are for logs.
 #[derive(Debug, Clone, PartialEq, Error)]
@@ -101,6 +103,11 @@ pub(crate) struct Patch {
     groups: Vec<StoredGroup>,
     removed_groups: Vec<GroupId>,
     /// Added or changed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    materials: Vec<StoredMaterial>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    removed_materials: Vec<MaterialId>,
+    /// Added or changed.
     data: Vec<StoredData>,
     /// Ids of meshes and pictures.
     removed_data: Vec<u64>,
@@ -123,6 +130,8 @@ impl Patch {
             removed_objects: vec![],
             groups: vec![],
             removed_groups: vec![],
+            materials: vec![],
+            removed_materials: vec![],
             data: vec![],
             removed_data: vec![],
         };
@@ -139,6 +148,12 @@ impl Patch {
             match after.group(id) {
                 Ok(group) => patch.groups.push(StoredGroup::new(id, group)),
                 Err(_) => patch.removed_groups.push(id),
+            }
+        }
+        for id in difference.materials {
+            match after.material(id) {
+                Ok(material) => patch.materials.push(StoredMaterial::new(id, material)),
+                Err(_) => patch.removed_materials.push(id),
             }
         }
         for id in difference.meshes {
@@ -183,6 +198,14 @@ impl Patch {
         }
         groups.extend(self.groups.into_iter().map(StoredGroup::into_group));
 
+        let mut materials = table(document.materials());
+        for id in &self.removed_materials {
+            let gone = materials.remove(id);
+            gone.ok_or(FileError::WrongId { id: id.0 })?;
+        }
+        let new = self.materials.into_iter();
+        materials.extend(new.map(StoredMaterial::into_material));
+
         let mut meshes = table(document.meshes());
         let mut images = table(document.images());
         for &id in &self.removed_data {
@@ -201,15 +224,14 @@ impl Patch {
             }
         }
         let edit = self.edit.map(StoredEdit::into_edit);
-        let mut new = Document::assemble(
-            objects,
-            groups,
-            meshes,
-            images,
-            self.selection,
-            edit,
-            self.last_id,
-        )?;
+        let blocks = Blocks {
+            objects: objects.into_iter().collect(),
+            groups: groups.into_iter().collect(),
+            meshes: meshes.into_iter().collect(),
+            images: images.into_iter().collect(),
+            materials: materials.into_iter().collect(),
+        };
+        let mut new = Document::assemble(blocks, self.selection, edit, self.last_id)?;
         // Many of them are still right.
         new.results = document.results.clone();
         new.refresh_results();

@@ -13,6 +13,7 @@ use super::subdivide::MAX_FACES;
 use super::topology::Sets;
 use super::{Elements, Outcome, Work};
 use crate::error::CoreError;
+use crate::mesh::FaceLook;
 use crate::shapes::ShapeError;
 
 const MAX_STEPS: u32 = 1000;
@@ -209,13 +210,13 @@ impl<'a> Turn<'a> {
 
 /// The faces between two points that travel side by side: triangles where one of them stays on
 /// the axis.
-fn sweep(draft: &mut Draft, a: &[u32], b: &[u32], smooth: bool, is_turned: bool) {
+fn sweep(draft: &mut Draft, a: &[u32], b: &[u32], look: FaceLook, is_turned: bool) {
     for (a, b) in a.windows(2).zip(b.windows(2)) {
         let mut corners = [a[0], b[0], b[1], a[1]];
         if is_turned {
             corners.reverse();
         }
-        draft.add_face(&corners, smooth);
+        draft.add_face(&corners, look);
     }
 }
 
@@ -305,7 +306,7 @@ fn spin_faces(turn: &Turn) -> Result<Outcome, CoreError> {
                 if is_turned(region) {
                     corners.reverse();
                 }
-                draft.push(&corners, mesh.is_smooth(face as usize));
+                draft.push(&corners, mesh.face_look(face as usize));
             }
             _ => draft.keep_face(face),
         }
@@ -322,8 +323,8 @@ fn spin_faces(turn: &Turn) -> Result<Outcome, CoreError> {
             continue;
         }
         let [a, b] = [corner, next].map(|corner| &tracks[regions.fan(corner)]);
-        let smooth = mesh.is_smooth(topology.face(corner) as usize);
-        sweep(&mut draft, a, b, smooth, is_turned(region_at(corner)));
+        let look = mesh.face_look(topology.face(corner) as usize);
+        sweep(&mut draft, a, b, look, is_turned(region_at(corner)));
     }
     if turn.is_closed {
         return with_new_faces(turn, draft, first);
@@ -335,7 +336,7 @@ fn spin_faces(turn: &Turn) -> Result<Outcome, CoreError> {
             if !is_turned(region) {
                 corners.reverse();
             }
-            draft.push(&corners, mesh.is_smooth(face as usize));
+            draft.push(&corners, mesh.face_look(face as usize));
         }
     }
     // Faces keep their numbers, the new ones come after them.
@@ -385,10 +386,10 @@ fn spin_edges(turn: &Turn) -> Result<Outcome, CoreError> {
                 tracks[end as usize] = turn.track(&mut draft, end);
             }
         }
-        let mut sides = topology.sides(edge).iter();
-        let smooth = sides.any(|&side| mesh.is_smooth(topology.face(side) as usize));
+        let faces = topology.sides(edge).iter().map(|&side| topology.face(side));
+        let look = FaceLook::between(faces.map(|face| mesh.face_look(face as usize)));
         let [a, b] = ends.map(|end| &tracks[end as usize]);
-        sweep(&mut draft, a, b, smooth, false);
+        sweep(&mut draft, a, b, look, false);
         if let (Some(&a), Some(&b)) = (a.last(), b.last()) {
             line.push([a, b]);
         }

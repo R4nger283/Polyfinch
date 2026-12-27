@@ -5,12 +5,14 @@ use std::collections::{BTreeMap, HashMap};
 
 use glam::{DMat3, DVec3, Vec3};
 
-use crate::command::ImportedObject;
+use crate::command::{ImportedMaterial, ImportedObject};
 use crate::document::MAX_NAME_LENGTH;
 use crate::edit::Topology;
 use crate::io::Progress;
+use crate::io::finish::{is_only_a_color, within};
 use crate::io::problem::{ImportError, Loss};
 use crate::io::space::{Space, to_f32, to_f64};
+use crate::material::{Color, MaterialLook};
 use crate::mesh::{Bounds, Look, MeshData, MeshError};
 use crate::render::{face_normal, face_normals, looks_sharp};
 use crate::shapes::SIZE_RANGE;
@@ -23,6 +25,9 @@ pub(super) const MAX_TRIANGLES: usize = 5_000_000;
 
 /// Each object is drawn on its own; far below this number the window already gets slow.
 pub(crate) const MAX_OBJECTS: usize = 10_000;
+
+/// Naming one takes a look at all others.
+pub(crate) const MAX_MATERIALS: usize = 1_000;
 
 /// Cutting an outline into triangles takes the square of its corners: half a second here.
 const MAX_FACE_CORNERS: usize = 10_000;
@@ -42,15 +47,22 @@ pub(super) struct Draft<'a> {
     pub space: Space,
     pub meshes: Vec<MeshData>,
     pub objects: Vec<ImportedObject>,
+    pub materials: Vec<ImportedMaterial>,
     pub losses: BTreeMap<Loss, u32>,
+    /// The text of the files that belong to this one.
+    pub companions: &'a [String],
     /// Whether the objects are parts of one thing.
     pub is_one: bool,
     /// Whether the file says where things stand.
     pub is_placed: bool,
     default_name: String,
     triangles_left: usize,
+    material_numbers: HashMap<MaterialKey, u32>,
     progress: Progress<'a>,
 }
+
+/// The name of a material and the bits of its look.
+type MaterialKey = (String, Color, [u32; 4], Option<Color>);
 
 impl<'a> Draft<'a> {
     pub fn new(space: Space, default_name: &str, progress: Progress<'a>) -> Self {
@@ -58,11 +70,14 @@ impl<'a> Draft<'a> {
             space,
             meshes: Vec::new(),
             objects: Vec::new(),
+            materials: Vec::new(),
             losses: BTreeMap::new(),
+            companions: &[],
             is_one: false,
             is_placed: true,
             default_name: clean_name(default_name),
             triangles_left: MAX_TRIANGLES,
+            material_numbers: HashMap::new(),
             progress,
         }
     }
@@ -121,12 +136,47 @@ impl<'a> Draft<'a> {
         Some(self.meshes.len() as u32 - 1)
     }
 
-    /// An empty name is replaced by the default one, which is usually that of the file.
+    /// The number of a material. It is there once however often the file lists it. `None` if there
+    /// are too many: then what has it stays plain.
+    pub fn add_material(&mut self, name: &str, look: MaterialLook) -> Option<u32> {
+        let name = match clean_name(name) {
+            name if is_only_a_color(&name) => String::new(),
+            name => name,
+        };
+        let within = |value: f32, most: f32| within(value.into(), most.into()) as f32;
+        let look = MaterialLook {
+            metallic: within(look.metallic, 1.0),
+            roughness: within(look.roughness, 1.0),
+            glow: within(look.glow, 100.0),
+            transparency: within(look.transparency, 1.0),
+            ..look
+        };
+        let numbers = [look.metallic, look.roughness, look.glow, look.transparency];
+        let key = (name, look.color, numbers.map(f32::to_bits), look.glow_color);
+        if let Some(&known) = self.material_numbers.get(&key) {
+            return Some(known);
+        }
+        if self.materials.len() >= MAX_MATERIALS {
+            self.lose(Loss::Materials, 1);
+            return None;
+        }
+        let number = self.materials.len() as u32;
+        self.materials.push(ImportedMaterial {
+            name: key.0.clone(),
+            look,
+        });
+        self.material_numbers.insert(key, number);
+        Some(number)
+    }
+
+    /// An empty name is replaced by the default one, which is usually that of the file. The
+    /// palette is that of the builder which the mesh comes from.
     pub fn add_object(
         &mut self,
         name: &str,
         mesh: u32,
         transform: Transform,
+        palette: &[Option<u32>],
     ) -> Result<(), ImportError> {
         if self.objects.len() >= MAX_OBJECTS {
             return Err(ImportError::TooManyObjects { max: MAX_OBJECTS });
@@ -139,6 +189,10 @@ impl<'a> Draft<'a> {
             name,
             mesh,
             transform,
+            materials: match palette.iter().any(Option::is_some) {
+                true => palette.to_vec(),
+                false => vec![],
+            },
         });
         Ok(())
     }
@@ -162,13 +216,18 @@ impl<'a> Draft<'a> {
             [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0, min[2]]
         });
         let points = points.iter().map(|&point| to_f32(point - to_f64(origin)));
-        let mesh = mesh(points.collect(), builder.starts, builder.corners)?;
+        let mesh = mesh(
+            points.collect(),
+            builder.starts,
+            builder.corners,
+            builder.slots,
+        )?;
         let mesh = with_surfaces(mesh, &builder.surfaces, &builder.corner_normals)?;
         let transform = Transform::at(origin)
             .checked()
             .map_err(|_| ImportError::size_out_of_range())?;
         match self.add_mesh(mesh) {
-            Some(mesh) => self.add_object(name, mesh, transform),
+            Some(mesh) => self.add_object(name, mesh, transform, &builder.palette),
             None => {
                 self.lose(Loss::EmptyObjects, 1);
                 Ok(())
@@ -176,14 +235,15 @@ impl<'a> Draft<'a> {
         }
     }
 
-    /// For formats that place their objects: the origin of the mesh stays.
+    /// For formats that place their objects: the origin of the mesh stays. The palette is to be
+    /// taken out before.
     pub fn finish_mesh(&mut self, mut builder: MeshBuilder) -> Result<MeshData, ImportError> {
         builder.drop_unused_points();
         self.lose(Loss::BrokenFaces, builder.broken);
         self.lose(Loss::SplitFaces, builder.split);
         let points = builder.placed(&self.space)?;
         let points = points.into_iter().map(to_f32).collect();
-        mesh(points, builder.starts, builder.corners)
+        mesh(points, builder.starts, builder.corners, builder.slots)
     }
 }
 
@@ -193,8 +253,11 @@ fn mesh(
     points: Vec<[f32; 3]>,
     starts: Vec<u32>,
     corners: Vec<u32>,
+    slots: Vec<u16>,
 ) -> Result<MeshData, ImportError> {
-    MeshData::new(points, starts, corners).map_err(|error| match error {
+    let mesh = MeshData::new(points, starts, corners);
+    let mesh = mesh.and_then(|mesh| mesh.with_slots(slots));
+    mesh.map_err(|error| match error {
         MeshError::PointNotFinite { .. } => ImportError::size_out_of_range(),
         _ => ImportError::WrongFormat,
     })
@@ -266,7 +329,8 @@ pub(super) fn bake(original: &MeshData, linear: DMat3) -> Result<MeshData, Impor
         }
         starts.push(corners.len() as u32);
     }
-    mesh(points, starts, corners)
+    let slots = (0..original.face_count()).map(|face| original.slot(face));
+    mesh(points, starts, corners, slots.collect())
 }
 
 fn in_range(point: DVec3) -> Result<DVec3, ImportError> {
@@ -300,6 +364,13 @@ pub(super) struct MeshBuilder {
     pub surface: u32,
     /// The one of every face.
     surfaces: Vec<u32>,
+    /// The materials of its slots, see [`paint`](Self::paint). Empty if nothing was painted.
+    pub palette: Vec<Option<u32>>,
+    slot_of: HashMap<Option<u32>, u16>,
+    /// The slot of the next faces.
+    slot: u16,
+    /// The one of every face.
+    slots: Vec<u16>,
     /// The normals at the corners of the next face, as long as 1 or [`NO_NORMAL`]; empty if the
     /// file says nothing. Their directions are only compared with each other.
     pub normals: Vec<Vec3>,
@@ -321,6 +392,10 @@ impl Default for MeshBuilder {
             corners: Vec::new(),
             surface: 0,
             surfaces: Vec::new(),
+            palette: Vec::new(),
+            slot_of: HashMap::new(),
+            slot: 0,
+            slots: Vec::new(),
             normals: Vec::new(),
             corner_normals: Vec::new(),
             last_face: Vec::new(),
@@ -351,6 +426,17 @@ impl MeshBuilder {
         let point = self.point(position);
         self.known.insert(bits, point);
         point
+    }
+
+    /// The faces that follow have this material of the draft. To be called before the first face,
+    /// or never.
+    pub fn paint(&mut self, material: Option<u32>) {
+        // The draft has too few materials for more slots than there can be.
+        let next = self.palette.len() as u16;
+        self.slot = *self.slot_of.entry(material).or_insert(next);
+        if self.slot == next {
+            self.palette.push(material);
+        }
     }
 
     /// Adds a face of points that this builder gave out.
@@ -400,6 +486,7 @@ impl MeshBuilder {
         self.corners.extend_from_slice(outline);
         self.starts.push(self.corners.len() as u32);
         self.surfaces.push(self.surface);
+        self.slots.push(self.slot);
     }
 
     fn repeats(&mut self, outline: &[u32]) -> bool {
@@ -550,6 +637,57 @@ mod tests {
             .map(|&point| baked.points()[point as usize])
             .collect();
         assert_eq!(face_normal(&positions), [0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn a_material_is_listed_once_and_its_numbers_are_possible() {
+        let mut draft = draft();
+        let red = MaterialLook {
+            color: Color([200, 0, 0]),
+            ..MaterialLook::default()
+        };
+        assert_eq!(draft.add_material(" Boya ", red), Some(0));
+        assert_eq!(draft.add_material("Boya", red), Some(0));
+        assert_eq!(draft.add_material("#c80000", red), Some(1));
+        assert_eq!(draft.add_material("", red), Some(1));
+        let odd = MaterialLook {
+            metallic: f32::NAN,
+            roughness: 7.0,
+            glow: f32::INFINITY,
+            transparency: -1.0,
+            ..red
+        };
+        assert_eq!(draft.add_material("", odd), Some(2));
+        for material in &draft.materials {
+            material.look.checked().unwrap();
+        }
+        for number in 3..MAX_MATERIALS {
+            let name = format!("Boya {number}");
+            assert_eq!(draft.add_material(&name, red), Some(number as u32));
+        }
+        assert_eq!(draft.add_material("Fazla", red), None);
+        assert_eq!(draft.add_material("Boya", red), Some(0));
+        assert_eq!(draft.losses, [(Loss::Materials, 1)].into());
+    }
+
+    #[test]
+    fn faces_keep_the_materials_they_were_painted_with() {
+        let mut builder = builder_with(&SQUARE);
+        builder.paint(Some(4));
+        builder.face(&[0, 1, 2]);
+        // A broken one in between has no slot of its own.
+        builder.paint(None);
+        builder.face(&[0, 1, 0]);
+        builder.paint(Some(2));
+        builder.face(&[0, 2, 3]);
+        builder.paint(Some(4));
+        builder.face(&[0, 3, 2]);
+        assert_eq!(builder.palette, [Some(4), None, Some(2)]);
+        let mesh = draft().finish_mesh(builder).unwrap();
+        let slots = |mesh: &MeshData| [0, 1, 2].map(|face| mesh.slot(face));
+        assert_eq!(slots(&mesh), [0, 2, 0]);
+        let baked = bake(&mesh, DMat3::from_diagonal([-1.0, 2.0, 1.0].into())).unwrap();
+        assert_eq!(slots(&baked), [0, 2, 0]);
     }
 
     #[test]

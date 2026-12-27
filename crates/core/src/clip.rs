@@ -11,6 +11,7 @@ use crate::evaluate::Patience;
 use crate::image::{Card, ImageError};
 use crate::io::ImportError;
 use crate::journal::Patch;
+use crate::material::MaterialId;
 use crate::relations::Group;
 
 /// A small document of its own: the objects with their geometry, their groups and what is
@@ -84,6 +85,7 @@ impl Document {
         }
         // Only now: a group around a whole one had something in it until then.
         part.drop_empty_groups();
+        part.drop_unused_materials();
         part.select(BTreeSet::new());
         // Nothing new is calculated for this; only the numbers of the results may be others.
         part.refresh_results();
@@ -137,6 +139,10 @@ impl Document {
         for (id, image) in other.images() {
             images.insert(id, self.add_image(Arc::clone(image)));
         }
+        let mut materials: BTreeMap<MaterialId, MaterialId> = BTreeMap::new();
+        for (id, material) in other.materials() {
+            materials.insert(id, self.find_or_add_material(material));
+        }
         let mut added = Vec::new();
         for (id, object) in other.objects() {
             let mesh = meshes.get(&object.mesh);
@@ -154,6 +160,7 @@ impl Document {
                     transform: object.transform.moved(offset)?,
                     mesh: *mesh.ok_or(CoreError::MeshNotFound(object.mesh))?,
                     image: image.transpose()?,
+                    palette: object.palette.map(|id| materials.get(&id).copied()),
                     group: object.group.and_then(|id| groups.get(&id).copied()),
                     ..Object::clone(object)
                 },
@@ -265,9 +272,7 @@ mod tests {
         for x in [0.0, 1.0, 5.0] {
             let shape = Shape::Cube { size: 1.0 };
             let position = [x, 0.0, 0.0];
-            session
-                .execute(Command::AddObject { shape, position })
-                .unwrap();
+            session.execute(Command::add(shape, position)).unwrap();
             ids.extend(session.document().selection().iter().copied());
         }
         let copy = Command::DuplicateObjects {
@@ -427,9 +432,7 @@ mod tests {
         let mut session = Session::default();
         let shape = Shape::Cube { size: 1.0 };
         let position = [0.3, 0.0, -7.0];
-        session
-            .execute(Command::AddObject { shape, position })
-            .unwrap();
+        session.execute(Command::add(shape, position)).unwrap();
         let objects = selected(&session);
         let modifier = crate::examples::TWIN;
         session

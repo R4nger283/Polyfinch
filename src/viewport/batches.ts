@@ -1,5 +1,6 @@
 import {
   DynamicDrawUsage,
+  InstancedBufferAttribute,
   Frustum,
   Group,
   InstancedMesh,
@@ -14,6 +15,7 @@ import {
 
 import type { MeshId, Transform } from '../session';
 import { EDGE_LAYER, SELECTED_LAYER } from './layers';
+import { PLAIN } from './paints';
 
 /**
  * Draws many objects of the same shape in one go. Three.js draws each by itself otherwise, and with
@@ -29,7 +31,7 @@ export interface Batches {
   keepOnly(geometries: ReadonlySet<BufferGeometry | null>): void;
 }
 
-/** Objects that look the same but for their place. */
+/** Objects of the same shape. They can have different places and colours. */
 export interface SameShape {
   shape: MeshId;
   selected: boolean;
@@ -38,6 +40,8 @@ export interface SameShape {
   /** The lines around the faces, if they are to be drawn. */
   edges: BufferGeometry | null;
   transforms: readonly Transform[];
+  /** Where the colours of each begin, as `Paints.placeOf` says. */
+  paints: readonly number[];
 }
 
 interface Batch {
@@ -47,6 +51,7 @@ interface Batch {
   places: Float64Array;
   /** The sphere around each object: its middle and its radius. */
   spheres: Float64Array;
+  paints: readonly number[];
   count: number;
 }
 
@@ -77,13 +82,16 @@ export function createBatches(materials: { surface: Material; edges: Material })
     const room = roomFor(set.transforms.length);
     const surface = new InstancedMesh(set.geometry, materials.surface, room);
     surface.instanceMatrix.setUsage(DynamicDrawUsage);
+    // To Three.js it is a colour. Our shaders look for it in their table (`paints.ts`).
+    surface.instanceColor = new InstancedBufferAttribute(new Float32Array(room), 1);
+    surface.instanceColor.setUsage(DynamicDrawUsage);
     surface.frustumCulled = false;
     // Three.js would measure all of them to know which to draw first.
     surface.boundingSphere = new Sphere();
     if (set.selected) surface.layers.enable(SELECTED_LAYER);
     group.add(surface);
     const batch = {
-      ...{ surface, lines: null, count: 0 },
+      ...{ surface, lines: null, count: 0, paints: set.paints },
       ...{ places: new Float64Array(16 * room), spheres: new Float64Array(4 * room) },
     };
     batches.set(name, batch);
@@ -137,6 +145,7 @@ export function createBatches(materials: { surface: Material; edges: Material })
         batch.surface.geometry = set.geometry;
         showLines(batch, set.edges);
         put(batch, set.geometry, set.transforms);
+        batch.paints = set.paints;
       }
       for (const [name, batch] of batches) if (!wanted.has(name)) remove(name, batch);
     },
@@ -149,8 +158,8 @@ export function createBatches(materials: { surface: Material; edges: Material })
       // what is kilometres away from the origin.
       const { x, y, z } = group.position.setFromMatrixPosition(eye.matrixWorld);
       const beside = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, x, y, z, 0];
-      for (const { surface, lines, places, spheres, count } of batches.values()) {
-        const { instanceMatrix } = surface;
+      for (const { surface, lines, places, spheres, paints, count } of batches.values()) {
+        const { instanceMatrix, instanceColor } = surface;
         const sent = instanceMatrix.array;
         let seen = 0;
         let [first, last] = [sent.length, -1];
@@ -164,6 +173,11 @@ export function createBatches(materials: { surface: Material; edges: Material })
             sent[16 * seen + cell] = value;
             first = Math.min(first, 16 * seen);
             last = 16 * (seen + 1);
+          }
+          const paint = paints[number] ?? PLAIN;
+          if (instanceColor && instanceColor.array[seen] !== paint) {
+            instanceColor.array[seen] = paint;
+            instanceColor.needsUpdate = true;
           }
           seen += 1;
         }

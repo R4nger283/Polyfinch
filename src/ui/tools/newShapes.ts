@@ -8,10 +8,15 @@ export const countedFields: ReadonlySet<string> = new Set([
   ...['segments', 'rings', 'tubeSegments', 'subdivisions', 'points', 'teeth'],
 ]);
 
+/** The window with more shapes lies over the place where the new one comes. */
+export function closeShapes(): void {
+  const { popover, openPopover } = useUi.getState();
+  if (popover === 'shapes') openPopover(null);
+}
+
 /** Where the user is looking, or beside whatever already stands there. */
 export function addNew({ session, viewport }: ToolContext, shape: Shape): void {
-  const { popover, openPopover } = useUi.getState();
-  if (popover === 'shapes') openPopover(null); // It lies over the place.
+  closeShapes();
   const [x, y] = viewport.getCamera().target;
   const position = session.placeFor(shape, [x, y]);
   session.execute({ name: 'object.add', params: { shape, position } });

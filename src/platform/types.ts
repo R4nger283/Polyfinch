@@ -167,6 +167,19 @@ export interface Platform {
    * as `.polyfinch.bak`. Do not change the bytes before it has finished.
    */
   saveFile(file: FileRef, bytes: Uint8Array): Promise<void>;
+  /**
+   * A file that a model mentions, out of the same folder: the `.mtl` with the materials of an
+   * `.obj`; no other kind is allowed. Null when there is none. A browser only knows it when the user
+   * gave it to the page as well.
+   */
+  readBeside(file: FileRef, name: string): Promise<Uint8Array | null>;
+  /**
+   * What such a file can be called next to the model at this place from `chooseSavePlace`: `name`,
+   * or the same with a number when somebody else's file is there.
+   */
+  nameBeside(file: FileRef, name: string): Promise<string>;
+  /** Writes it under the name from `nameBeside`. */
+  saveBeside(file: FileRef, name: string, bytes: Uint8Array): Promise<void>;
   /** Files dragged from the desktop onto the window. Returns a function that stops listening. */
   onFileDrop(listener: FileDropListener): () => void;
   /**

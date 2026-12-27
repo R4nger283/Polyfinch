@@ -8,6 +8,7 @@ use crate::file::FileError;
 use crate::image::{ImageError, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE};
 use crate::io::ImportError;
 use crate::journal::JournalError;
+use crate::material::MaterialId;
 use crate::mesh::MeshError;
 use crate::shapes::ShapeError;
 
@@ -33,6 +34,8 @@ pub enum CoreError {
     MeshNotFound(MeshId),
     #[error("group {0:?} does not exist")]
     GroupNotFound(GroupId),
+    #[error("material {0:?} does not exist")]
+    MaterialNotFound(MaterialId),
     #[error(
         "the object would end up more than 1000000 m away, or its size would become 0, negative \
          or change by a factor outside 0.000001 to 1000000"
@@ -290,6 +293,7 @@ impl CoreError {
                     FileError::DuplicateId { id }
                     | FileError::WrongId { id }
                     | FileError::ImpossibleObject { id }
+                    | FileError::ImpossibleMaterial { id }
                     | FileError::Mesh { id, .. } => vec![("id", Count(id))],
                     _ => vec![],
                 },
@@ -354,6 +358,11 @@ impl CoreError {
             Self::GroupNotFound(id) => (
                 "document.groupNotFound",
                 "error.document.groupNotFound",
+                vec![("id", Count(id.0))],
+            ),
+            Self::MaterialNotFound(id) => (
+                "document.materialNotFound",
+                "error.document.materialNotFound",
                 vec![("id", Count(id.0))],
             ),
             Self::AlreadyGrouped => ("group.already", "error.group.already", vec![]),

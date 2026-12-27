@@ -144,6 +144,17 @@ export function createBrowserPlatform(
         await items.set(`file/${file.id}`, copy);
         environment.download(file.name, copy);
       }),
+    readBeside: async (_file, name) => {
+      const bytes = await items.get(`file/${name}`);
+      return bytes instanceof Uint8Array ? bytes : null;
+    },
+    // The browser itself puts a number behind a name that is taken.
+    nameBeside: (_file, name) => Promise.resolve(name),
+    saveBeside: async (_file, name, bytes) => {
+      const copy = bytes.slice();
+      await items.set(`file/${name}`, copy);
+      environment.download(name, copy);
+    },
     onFileDrop: (listener) =>
       listenForDrops({
         onHover: (isOver) => {

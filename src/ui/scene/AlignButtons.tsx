@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import type { Command, CoreSession, ObjectId } from '../../session';
 import { Hint } from '../components/Hint';
 import * as icons from '../icons';
+import { useUi } from '../state/store';
 import { attempt } from '../tools/runTool';
 
 type AlignTo = Extract<Command, { name: 'object.align' }>['params']['to'];
@@ -24,6 +25,9 @@ export function AlignButtons({
     });
   };
   const ids = [...objects];
+  // Chosen in the 3D view, for the handles there; it counts for as long as it is one of them.
+  const chosen = useUi((state) => state.alignAnchor);
+  const anchor = chosen !== null && ids.includes(chosen) ? { anchor: chosen } : {};
   return (
     <section aria-label={t('align.title')} data-tutorial-id="align">
       <h4 aria-hidden className="text-small font-semibold text-soft">
@@ -40,7 +44,10 @@ export function AlignButtons({
                 type="button"
                 aria-label={t(`align.${axis}.${to}`)}
                 data-tutorial-id={`align.${axis}.${to}`}
-                onClick={run({ name: 'object.align', params: { objects: ids, axis, to } })}
+                onClick={run({
+                  name: 'object.align',
+                  params: { objects: ids, axis, to, ...anchor },
+                })}
                 className="icon-button"
               >
                 <icons.AlignIcon axis={axis} to={to} size={18} aria-hidden />

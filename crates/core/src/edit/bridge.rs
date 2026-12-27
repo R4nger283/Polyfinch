@@ -12,6 +12,7 @@ use super::space::{area_normal, exact, shows_front};
 use super::subdivide::{MAX_CUTS, MAX_FACES};
 use super::{Outcome, Work};
 use crate::error::CoreError;
+use crate::mesh::FaceLook;
 
 /// How many places are compared to find out which points belong opposite each other.
 const SAMPLES: usize = 64;
@@ -148,7 +149,11 @@ pub(crate) fn bridge(work: &Work, cuts: u32, twist: i32) -> Result<Outcome, Core
         0 => looks_outwards(&draft, work, &outlines, is_tube),
         wish => wish > 0,
     };
-    let smooth = [first, &second].iter().any(|line| is_smooth(work, line));
+    let look = FaceLook::between(
+        [first, &second]
+            .into_iter()
+            .flat_map(|line| beside(work, line)),
+    );
     let first_new = draft.face_count();
     for mut corners in outlines {
         let number = draft.face_count();
@@ -156,7 +161,7 @@ pub(crate) fn bridge(work: &Work, cuts: u32, twist: i32) -> Result<Outcome, Core
             if !is_right {
                 corners.reverse();
             }
-            draft.push(&corners, smooth);
+            draft.push(&corners, look);
         }
     }
     let new: Vec<_> = (first_new..draft.face_count()).collect();
@@ -253,7 +258,7 @@ fn keep_the_others(
             corners.push(from);
             corners.extend(between(from, to));
         }
-        draft.push(&corners, topology.mesh.is_smooth(face as usize));
+        draft.push(&corners, topology.mesh.face_look(face as usize));
     }
     for &[a, b] in topology.mesh.loose_edges() {
         let line = [vec![a], between(a, b), vec![b]].concat();
@@ -282,15 +287,16 @@ fn votes(work: &Work, line: &[u32]) -> i64 {
         .sum()
 }
 
-fn is_smooth(work: &Work, line: &[u32]) -> bool {
+/// The looks of the faces along a line, without those that go.
+fn beside(work: &Work, line: &[u32]) -> Vec<FaceLook> {
     let topology = work.topology;
     let edges = line.windows(2);
     let edges = edges.filter_map(|pair| topology.edge_between(pair[0], pair[1]));
-    let mut sides = edges.flat_map(|edge| topology.sides(edge)).copied();
-    sides.any(|side| {
-        let face = topology.face(side);
-        !work.marks.has_face(face) && topology.mesh.is_smooth(face as usize)
-    })
+    let sides = edges.flat_map(|edge| topology.sides(edge));
+    let faces = sides.map(|&side| topology.face(side));
+    let faces = faces.filter(|&face| !work.marks.has_face(face));
+    let looks = faces.map(|face| topology.mesh.face_look(face as usize));
+    looks.collect()
 }
 
 /// The second line in the direction, and if it is closed from the point, that suits the first

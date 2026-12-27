@@ -7,7 +7,9 @@
 
 mod base64;
 mod draft;
+mod finish;
 mod gltf;
+mod mtl;
 mod obj;
 mod parcel;
 mod ply;
@@ -32,7 +34,9 @@ use crate::shapes::SIZE_RANGE;
 use crate::transform::Transform;
 use crate::triangulate::triangulate;
 use draft::Draft;
-pub(crate) use draft::MAX_OBJECTS;
+pub(crate) use draft::{MAX_MATERIALS, MAX_OBJECTS};
+pub(crate) use finish::new_material;
+use finish::{Finish, Finishes};
 pub use problem::{FilePart, ImportError, ImportWarning};
 use space::{Space, placing, to_f32};
 pub use space::{Unit, UpAxis};
@@ -51,7 +55,7 @@ static FORMATS: &[Format] = &[
 const MAX_FILE_MEGABYTES: u32 = 512;
 
 type Read = fn(&[u8], &mut Draft) -> Result<(), ImportError>;
-type Write = fn(&[Piece], &Space, &ExportOptions) -> Result<Vec<u8>, CoreError>;
+type Write = fn(&Model, &Space, &ExportOptions) -> Result<Vec<u8>, CoreError>;
 
 struct Format {
     /// Lessons, settings and tools store it: never change one.
@@ -64,6 +68,15 @@ struct Format {
     options: &'static [FormatOption],
     read: Option<Read>,
     write: Option<Write>,
+    beside: Option<Beside>,
+}
+
+/// How a format that has no place for materials keeps them in a second file.
+struct Beside {
+    /// What the second files are called that a file mentions.
+    names: fn(&[u8]) -> Vec<String>,
+    /// Told what the first one is called, without its ending.
+    write: fn(&Model, &str) -> Companion,
 }
 
 impl Format {
@@ -142,6 +155,18 @@ pub struct ImportOptions {
     pub unit: Option<Unit>,
     /// What points up in the file. Without it: the axis in [`FormatInfo`].
     pub up: Option<UpAxis>,
+    /// The text of the files that belong to it, see [`companions`]. Without them their materials
+    /// are missing.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<String>>"))]
+    pub companions: Vec<String>,
+}
+
+/// The names of other files that a file needs and that lie next to it, without any folder: what a
+/// file says must not lead anywhere else.
+pub fn companions(bytes: &[u8], format: &str) -> Result<Vec<String>, CoreError> {
+    let beside = Format::find(format)?.beside.as_ref();
+    Ok(beside.map_or(vec![], |beside| (beside.names)(bytes)))
 }
 
 /// What was found in a file. See [`Imported::to_parcel`].
@@ -182,6 +207,7 @@ pub fn import_with_progress(
     }
     let space = format.space(options.unit, options.up);
     let mut draft = Draft::new(space, &options.name, progress);
+    draft.companions = &options.companions;
     read(bytes, &mut draft)?;
     if draft.objects.is_empty() {
         return Err(ImportError::Empty.into());
@@ -199,6 +225,7 @@ pub fn import_with_progress(
             group: draft.group(),
             meshes: draft.meshes,
             objects: draft.objects,
+            materials: draft.materials,
         },
     })
 }
@@ -243,6 +270,19 @@ pub struct ExportOptions {
     #[serde(default)]
     #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
     pub separate: bool,
+    /// What the file will be called, without its ending. OBJ needs it to mention the second file
+    /// that has the materials ([`Document::export_companion`]); without it they are left out.
+    pub file_name: Option<String>,
+}
+
+/// A second file that belongs to an exported one and has to lie next to it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct Companion {
+    /// With its ending. The first file mentions it, so it must be called like this.
+    pub name: String,
+    pub text: String,
 }
 
 impl ExportOptions {
@@ -277,6 +317,28 @@ struct Piece<'a> {
     /// Linked copies have the same one.
     mesh_id: MeshId,
     mesh: &'a MeshData,
+    /// For every slot of the mesh the place of its material in [`Model::finishes`].
+    finishes: Vec<usize>,
+}
+
+impl Piece<'_> {
+    fn finish(&self, face: usize) -> usize {
+        let slot = usize::from(self.mesh.slot(face));
+        self.finishes.get(slot).copied().unwrap_or(0)
+    }
+}
+
+/// Everything that goes into a file.
+struct Model<'a> {
+    pieces: Vec<Piece<'a>>,
+    finishes: Vec<Finish>,
+}
+
+impl Model<'_> {
+    /// Without any material.
+    fn is_plain(&self) -> bool {
+        self.finishes.iter().all(|finish| finish.look.is_none())
+    }
 }
 
 /// Walks through the faces with their positions and the one normal that the viewer uses for the
@@ -291,12 +353,14 @@ fn for_each_face(mesh: &MeshData, mut visit: impl FnMut(&[u32], &[[f32; 3]], [f3
     }
 }
 
-/// The faces cut the way the viewer cuts them, as numbers of points.
-fn for_each_triangle(mesh: &MeshData, mut visit: impl FnMut([u32; 3])) {
+/// The faces cut the way the viewer cuts them: the number of the face, and those of the points.
+fn for_each_triangle(mesh: &MeshData, mut visit: impl FnMut(usize, [u32; 3])) {
+    let mut number = 0;
     for_each_face(mesh, |face, positions, normal| {
         triangulate(positions, normal.map(f64::from), |triangle| {
-            visit(triangle.map(|corner| face[corner as usize]));
+            visit(number, triangle.map(|corner| face[corner as usize]));
         });
+        number += 1;
     });
 }
 
@@ -307,8 +371,22 @@ impl Document {
         let write = format
             .write
             .ok_or_else(|| CoreError::UnknownFormat(options.format.clone()))?;
-        let pieces = self.pieces(options.objects.as_deref(), &options.names)?;
-        write(&pieces, &format.space(options.unit, options.up), options)
+        let model = self.model(options)?;
+        write(&model, &format.space(options.unit, options.up), options)
+    }
+
+    /// What has to be saved next to the file that [`export`](Self::export) gives for the same
+    /// options, if anything.
+    pub fn export_companion(
+        &self,
+        options: &ExportOptions,
+    ) -> Result<Option<Companion>, CoreError> {
+        let beside = Format::find(&options.format)?.beside.as_ref();
+        let (Some(beside), Some(name)) = (beside, &options.file_name) else {
+            return Ok(None);
+        };
+        let model = self.model(options)?;
+        Ok((!model.is_plain()).then(|| (beside.write)(&model, name)))
     }
 
     /// Exact, also for turned objects. `None` means everything visible, as in [`ExportOptions`].
@@ -316,27 +394,24 @@ impl Document {
         &self,
         objects: Option<&[ObjectId]>,
     ) -> Result<ExportMeasures, CoreError> {
-        let pieces = self.pieces(objects, &BTreeMap::new())?;
+        let ids = self.exported(objects)?;
         let mut bounds: Option<Bounds> = None;
-        for piece in &pieces {
-            for point in piece
-                .mesh
-                .points()
-                .iter()
-                .copied()
-                .map(placing(&piece.transform))
-            {
-                let point = to_f32(point);
+        let mut triangles = 0;
+        for &id in &ids {
+            let mesh = self.mesh_of(id)?;
+            triangles += mesh.triangle_count();
+            let place = placing(&self.object(id)?.transform);
+            for &point in mesh.points() {
+                let point = to_f32(place(point));
                 bounds = Some(bounds.map_or(Bounds::around(point), |all| all.including(point)));
             }
         }
         let [width, depth, height] = bounds.unwrap_or_default().size();
-        let triangles: usize = pieces.iter().map(|piece| piece.mesh.triangle_count()).sum();
         Ok(ExportMeasures {
             width,
             depth,
             height,
-            object_count: pieces.len() as u32,
+            object_count: ids.len() as u32,
             triangle_count: u32::try_from(triangles).unwrap_or(u32::MAX),
         })
     }
@@ -368,22 +443,24 @@ impl Document {
         }
     }
 
-    fn pieces(
-        &self,
-        objects: Option<&[ObjectId]>,
-        names: &BTreeMap<ObjectId, String>,
-    ) -> Result<Vec<Piece<'_>>, CoreError> {
-        let piece = |id: ObjectId| {
+    fn model(&self, options: &ExportOptions) -> Result<Model<'_>, CoreError> {
+        let mut finishes = Finishes::default();
+        let mut pieces = vec![];
+        for id in self.exported(options.objects.as_deref())? {
             let Evaluated { id: mesh_id, mesh } = self.evaluated(id)?;
-            let name = names.get(&id).cloned();
-            Ok(Piece {
+            let name = options.names.get(&id).cloned();
+            pieces.push(Piece {
                 name: name.unwrap_or_else(|| format!("Object {}", id.0)),
                 transform: self.object(id)?.transform,
                 mesh_id,
                 mesh,
-            })
-        };
-        self.exported(objects)?.into_iter().map(piece).collect()
+                finishes: finishes.of(self, self.palette_of(id)?, mesh)?,
+            });
+        }
+        Ok(Model {
+            pieces,
+            finishes: finishes.list,
+        })
     }
 }
 
@@ -394,6 +471,8 @@ mod tests {
     use glam::DVec3;
 
     use super::*;
+    use crate::command::ImportedMaterial;
+    use crate::material::{Color, MaterialLook};
     use crate::shapes::Shape;
 
     pub(super) fn import_options(format: &str) -> ImportOptions {
@@ -402,6 +481,7 @@ mod tests {
             name: "file".into(),
             unit: None,
             up: None,
+            companions: vec![],
         }
     }
 
@@ -431,6 +511,127 @@ mod tests {
         let mut document = Document::default();
         imported.command.apply(&mut document).unwrap();
         (document, imported.warnings)
+    }
+
+    /// Two of them: one red but for a side without a material, one blue and half seen through but
+    /// for a red side. The first one is called "Kırmızı", the other has no name.
+    pub(super) fn painted_cubes() -> Document {
+        let cube = |slots: [u16; 6]| {
+            let cube = Shape::Cube { size: 1.0 }.mesh().unwrap();
+            cube.with_slots(slots.to_vec()).unwrap()
+        };
+        let object = |mesh: u32, materials: Vec<Option<u32>>| ImportedObject {
+            name: format!("Kutu {mesh}"),
+            mesh,
+            transform: Transform::at([3.0 * mesh as f32, 0.0, 0.5]),
+            materials,
+        };
+        let material = |name: &str, color, transparency| ImportedMaterial {
+            name: name.into(),
+            look: MaterialLook {
+                color: Color(color),
+                transparency,
+                metallic: 0.25,
+                roughness: 0.75,
+                ..MaterialLook::default()
+            },
+        };
+        let command = Command::ImportObjects {
+            meshes: vec![cube([0, 0, 1, 0, 0, 0]), cube([1, 0, 0, 0, 0, 0])],
+            objects: vec![
+                object(0, vec![Some(0), None]),
+                object(1, vec![Some(1), Some(0)]),
+            ],
+            materials: vec![
+                material("Kırmızı", [200, 20, 20], 0.0),
+                material("", [20, 40, 200], 0.5),
+            ],
+            group: None,
+        };
+        let mut document = Document::default();
+        command.apply(&mut document).unwrap();
+        document
+    }
+
+    /// For every triangle, by the place of its middle in tenths of a millimetre, the name and the
+    /// look of its material.
+    pub(super) fn looks(
+        document: &Document,
+    ) -> BTreeMap<[i64; 3], Option<(Option<String>, MaterialLook)>> {
+        let mut looks = BTreeMap::new();
+        for id in document.object_ids() {
+            let place = placing(&document.object(id).unwrap().transform);
+            let mesh = document.mesh_of(id).unwrap();
+            let palette = document.palette_of(id).unwrap();
+            for_each_triangle(mesh, |face, triangle| {
+                let corners = triangle.map(|point| place(mesh.points()[point as usize]));
+                let middle = corners.iter().sum::<DVec3>() / 3.0;
+                let material = palette.material(mesh.slot(face));
+                let material = material.map(|id| document.material(id).unwrap());
+                let look = material.map(|it| (it.name.custom.clone(), it.look));
+                looks.insert((middle * 1e4).round().to_array().map(|it| it as i64), look);
+            });
+        }
+        looks
+    }
+
+    #[test]
+    fn every_face_keeps_its_material_in_every_format_that_has_them() {
+        let document = painted_cubes();
+        let expected = looks(&document);
+        assert_eq!(expected.len(), 24);
+        for format in ["gltf", "obj", "ply"] {
+            let mut options = export_options(format);
+            options.file_name = Some("Boyalı küp".into());
+            let bytes = document.export(&options).unwrap();
+            let beside = document.export_companion(&options).unwrap();
+            assert_eq!(beside.is_some(), format == "obj");
+            let mut options = import_options(format);
+            let names: Vec<_> = beside.iter().map(|it| it.name.clone()).collect();
+            assert_eq!(companions(&bytes, format).unwrap(), names);
+            options.companions = beside.into_iter().map(|it| it.text).collect();
+            let (back, warnings) = open_with(&bytes, &options);
+            assert_eq!(warnings, [], "{format}");
+            let found = looks(&back);
+            assert!(found.keys().eq(expected.keys()), "{format}");
+            for (place, wanted) in &expected {
+                let hint = format!("{format} {place:?}");
+                let (Some((name, look)), Some((wanted_name, wanted))) = (&found[place], wanted)
+                else {
+                    assert_eq!(found[place].is_some(), wanted.is_some(), "{hint}");
+                    continue;
+                };
+                assert_eq!(look.color, wanted.color, "{hint}");
+                if format != "ply" {
+                    assert_eq!((name, look), (wanted_name, wanted), "{hint}");
+                }
+            }
+        }
+        // STL has no place for them, and nobody expects them there.
+        let bytes = document.export(&export_options("stl")).unwrap();
+        assert!(looks(&open(&bytes, "stl").0).values().all(Option::is_none));
+    }
+
+    #[test]
+    fn materials_beside_a_file_need_its_name() {
+        let document = painted_cubes();
+        let mut options = export_options("obj");
+        let text = |options: &ExportOptions| {
+            let bytes = document.export(options).unwrap();
+            String::from_utf8(bytes).unwrap()
+        };
+        assert_eq!(document.export_companion(&options).unwrap(), None);
+        assert!(!text(&options).contains("mtl"));
+        options.file_name = Some("a/b c".into());
+        let beside = document.export_companion(&options).unwrap().unwrap();
+        assert_eq!(beside.name, "a_b_c.mtl");
+        assert!(text(&options).contains("mtllib a_b_c.mtl\n"));
+
+        // Without materials nothing changes.
+        let plain = Document::with_starting_cube().unwrap();
+        assert_eq!(plain.export_companion(&options).unwrap(), None);
+        let named = plain.export(&options).unwrap();
+        assert_eq!(named, plain.export(&export_options("obj")).unwrap());
     }
 
     #[test]

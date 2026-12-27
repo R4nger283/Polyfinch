@@ -112,6 +112,13 @@ pub fn file_formats() -> Result<String, JsValue> {
     to_json(&io::formats())
 }
 
+/// The files that one of another program mentions and that belong next to it, such as the materials
+/// of an OBJ, as a JSON array of names. Their texts go into the `companions` of `ImportOptions`.
+#[wasm_bindgen(js_name = fileCompanions)]
+pub fn file_companions(bytes: &[u8], format: &str) -> Result<String, JsValue> {
+    to_json(&io::companions(bytes, format).map_err(throw)?)
+}
+
 /// Calculates for `Session.nextErrand`, most often in a worker.
 #[wasm_bindgen]
 #[derive(Default)]
@@ -281,6 +288,7 @@ struct RenderPartPlaces {
     normals: (usize, usize),
     indices: (usize, usize),
     lines: (usize, usize),
+    slots: (usize, usize),
 }
 
 impl RenderPartPlaces {
@@ -291,6 +299,7 @@ impl RenderPartPlaces {
             normals: place(&part.normals),
             indices: place(&part.indices),
             lines: place(&part.lines),
+            slots: place(&part.slots),
         }
     }
 }
@@ -531,6 +540,32 @@ impl Session {
         let (ray, to, sight) = (from_json(ray)?, from_json(to)?, from_json(sight)?);
         let document = self.session.settled();
         let found = document.snap_query(ray, to, reach, sight, from_json(rest)?);
+        to_json(&found.map_err(throw)?)
+    }
+
+    /// `ray` is JSON of a `Ray`; answers with the `Surface` it meets on which these objects can be
+    /// put, or `null`. In the middle of a drag it is about the document from before.
+    #[wasm_bindgen(js_name = surfaceQuery)]
+    pub fn surface_query(&self, ray: &str, objects: &str) -> Result<String, JsValue> {
+        let (ray, objects) = (from_json(ray)?, from_json::<Vec<ObjectId>>(objects)?);
+        let found = self.session.settled().surface_query(ray, &objects);
+        to_json(&found.map_err(throw)?)
+    }
+
+    /// The `Rest` of these objects: how they stand; as before a drag.
+    #[wasm_bindgen(js_name = restOf)]
+    pub fn rest_of(&self, objects: &str) -> Result<String, JsValue> {
+        let objects: Vec<ObjectId> = from_json(objects)?;
+        let rest = self.session.settled().rest_of(&objects);
+        to_json(&rest.map_err(throw)?)
+    }
+
+    /// The box that `object.align` lines these objects up with, or `null`; as before a drag.
+    /// `anchor` is JSON of an object id or `null`.
+    #[wasm_bindgen(js_name = boxToAlign)]
+    pub fn box_to_align(&self, objects: &str, anchor: &str) -> Result<String, JsValue> {
+        let (objects, anchor) = (from_json::<Vec<ObjectId>>(objects)?, from_json(anchor)?);
+        let found = self.session.settled().box_to_align(&objects, anchor);
         to_json(&found.map_err(throw)?)
     }
 
@@ -908,6 +943,18 @@ impl Session {
         to_json(&self.session.document().image_infos())
     }
 
+    /// JSON array of `MaterialInfo`.
+    pub fn materials(&self) -> Result<String, JsValue> {
+        to_json(&self.session.document().material_infos())
+    }
+
+    /// `ray` is JSON of `Ray`; answers with a `PaintHit` or `null`.
+    #[wasm_bindgen(js_name = paintQuery)]
+    pub fn paint_query(&self, ray: &str) -> Result<String, JsValue> {
+        let document = self.session.document();
+        to_json(&document.paint_query(from_json(ray)?).map_err(throw)?)
+    }
+
     /// A copy of the PNG or JPEG file of a picture. The id is an f64 like in `prepareRender`.
     #[wasm_bindgen(js_name = imageBytes)]
     pub fn image_bytes(&self, id: f64) -> Result<Vec<u8>, JsValue> {
@@ -923,6 +970,15 @@ impl Session {
         let objects: Option<Vec<ObjectId>> = from_json(objects)?;
         let measures = self.session.document().export_measures(objects.as_deref());
         to_json(&measures.map_err(throw)?)
+    }
+
+    /// What has to lie next to the file that `convertFile` makes with these options: JSON of a
+    /// `Companion`, or `null`. The document has to be the one of the `snapshot`.
+    #[wasm_bindgen(js_name = exportCompanion)]
+    pub fn export_companion(&self, options: &str) -> Result<String, JsValue> {
+        let options: ExportOptions = from_json(options)?;
+        let companion = self.session.document().export_companion(&options);
+        to_json(&companion.map_err(throw)?)
     }
 
     /// Whether something that is so large has room in a printer, turned on its plate if need be.

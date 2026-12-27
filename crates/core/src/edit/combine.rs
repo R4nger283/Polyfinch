@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use super::body::Body;
 use super::space::{Space, area_normal, exact};
 use super::topology::Sets;
-use crate::mesh::{Look, MeshData, sides};
+use crate::mesh::{FaceLook, Look, MeshData, sides};
 use crate::modifiers::MAX_PARTS;
 use crate::transform::Transform;
 
@@ -57,6 +57,16 @@ pub(crate) enum Flaw {
 pub(crate) struct Other<M = Arc<MeshData>> {
     pub mesh: M,
     pub transform: Transform,
+    /// For each slot of its faces the one that they get in the first body, or the first one where
+    /// nothing is said.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slots: Vec<u16>,
+}
+
+impl<M> Other<M> {
+    fn slot(&self, own: u16) -> u16 {
+        self.slots.get(usize::from(own)).copied().unwrap_or(0)
+    }
 }
 
 /// Surfaces that are nearer to each other than this part of the size of the first body are meant
@@ -140,8 +150,16 @@ pub(crate) fn combine(
         });
     }
     let mut all = vec![body];
-    all.extend(bodies.into_iter().map(|(_, body)| body));
-    let mesh = Assembly::of(&result, &all, own).and_then(|it| it.into_mesh(first));
+    let mut from = vec![None];
+    for (number, body) in bodies {
+        all.push(body);
+        from.push(others.get(number));
+    }
+    let slot = |body: usize, own: u16| match from.get(body) {
+        Some(Some(other)) => other.slot(own),
+        _ => own,
+    };
+    let mesh = Assembly::of(&result, &all, own, slot).and_then(|it| it.into_mesh(first));
     mesh.map(Some).ok_or(Flaw::Failed)
 }
 
@@ -156,7 +174,7 @@ pub(crate) fn joined(mesh: &MeshData) -> Option<MeshData> {
     };
     let whole = body.joined_pieces(0, &triangles).ok()??;
     let is_other = whole.num_tri() != triangles.len();
-    let new = is_other.then(|| Assembly::of(&whole, &[body], own))??;
+    let new = is_other.then(|| Assembly::of(&whole, &[body], own, |_, slot| slot))??;
     new.into_mesh(mesh)
 }
 
@@ -344,12 +362,18 @@ struct Assembly {
     faces: Vec<Vec<u32>>,
     /// The body and the face there that each one is a part of.
     origins: Vec<(u32, u32)>,
-    smooth: Vec<bool>,
+    face_looks: Vec<FaceLook>,
     looks: Vec<([u32; 2], Look)>,
 }
 
 impl Assembly {
-    fn of(result: &Manifold, bodies: &[Body], own: Space) -> Option<Self> {
+    /// `slot`: which slot the faces of a body get that had this one there.
+    fn of(
+        result: &Manifold,
+        bodies: &[Body],
+        own: Space,
+        slot: impl Fn(usize, u16) -> u16,
+    ) -> Option<Self> {
         let mesh = result.get_mesh_gl64(-1);
         let width = usize::try_from(mesh.num_prop).ok()?;
         let position = |point: u64| {
@@ -414,15 +438,20 @@ impl Assembly {
             points,
             faces: vec![],
             origins: vec![],
-            smooth: vec![],
+            face_looks: vec![],
             looks: vec![],
         };
         for ((number, face), parts) in parts {
             let body = bodies.get(number as usize)?;
+            let look = body.mesh.face_look(face as usize);
+            let look = FaceLook {
+                slot: slot(number as usize, look.slot),
+                ..look
+            };
             for corners in body.put_together(face, parts) {
                 all.faces.push(corners);
                 all.origins.push((number, face));
-                all.smooth.push(body.mesh.is_smooth(face as usize));
+                all.face_looks.push(look);
             }
         }
         all.find_looks(bodies);
@@ -434,7 +463,8 @@ impl Assembly {
     fn find_looks(&mut self, bodies: &[Body]) {
         let looks: Vec<_> = bodies.iter().map(Body::looks).collect();
         let is_plain = looks.iter().all(HashMap::is_empty);
-        if is_plain && !self.smooth.contains(&true) {
+        let is_smooth = |face: usize| self.face_looks[face].smooth;
+        if is_plain && !self.face_looks.iter().any(|look| look.smooth) {
             return;
         }
         let mut first_side: HashMap<[u32; 2], usize> = HashMap::new();
@@ -449,7 +479,7 @@ impl Assembly {
                         let faces = (one.min(two), one.max(two));
                         looks[body as usize].get(&faces).copied()
                     }
-                    false => (self.smooth[face] && self.smooth[other]).then_some(Look::Sharp),
+                    false => (is_smooth(face) && is_smooth(other)).then_some(Look::Sharp),
                 };
                 self.looks.extend(look.map(|look| ([a, b], look)));
             }
@@ -462,7 +492,7 @@ impl Assembly {
             points: all,
             faces,
             mut looks,
-            smooth,
+            face_looks,
             ..
         } = self;
         let mut points = vec![];
@@ -506,7 +536,7 @@ impl Assembly {
         }
         let mesh = MeshData::new(points, starts, corners).ok()?;
         let mesh = mesh.with_loose_edges(edges).ok()?;
-        let mesh = mesh.with_smooth(smooth).ok()?;
+        let mesh = mesh.with_face_looks(face_looks).ok()?;
         mesh.with_edge_looks(looks).ok()
     }
 }

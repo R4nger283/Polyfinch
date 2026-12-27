@@ -1,4 +1,14 @@
-import type { Axes, CoreError, CoreSession, ObjectId, SnapTo, Soft } from '../session';
+import type {
+  Axes,
+  CoreError,
+  CoreSession,
+  ObjectId,
+  Paint,
+  Shape,
+  SnapTo,
+  Soft,
+} from '../session';
+import type { Drag } from './gestures';
 import type { Hints } from './hintShapes';
 import type { PicturePlace } from './picture-place';
 
@@ -18,7 +28,9 @@ export interface CameraState {
 }
 
 /** `wireframe` shows only the edges, `xray` also the surfaces but transparent. */
-export type Shading = 'solid' | 'wireframe' | 'xray';
+export type Shading = 'solid' | 'wireframe' | 'xray' | 'material';
+/** Whether one sees through everything, and not only through what is made of glass. */
+export const isSeenThrough = (shading: Shading) => shading === 'wireframe' || shading === 'xray';
 
 /** Places on the model, in the world and in metres. */
 export interface Marks {
@@ -47,7 +59,15 @@ export type AreaTool = 'lassoSelect' | 'brushSelect';
 export const isAreaTool = (tool: ViewTool | null): tool is AreaTool =>
   tool === 'lassoSelect' || tool === 'brushSelect';
 /** What a drag with the left button does; without a tool it selects. */
-export type ViewTool = DragTool | AreaTool | 'weld' | 'measure' | 'bisect' | 'knife' | 'sketch';
+export type ViewTool =
+  | (DragTool | AreaTool)
+  | ('weld' | 'measure' | 'bisect' | 'knife' | 'sketch')
+  /** Puts objects on faces of others. */
+  | 'place'
+  /** A click paints what is selected with the colour there. */
+  | 'takeColor'
+  /** Selects as well, and shows handles that line up what is selected. */
+  | 'align';
 
 /**
  * Along which axes the tools work, and what stays in place: the middle of everything, its base
@@ -116,6 +136,8 @@ export type DragInfo = ScreenPoint & {
     | { kind: 'bisect'; from: ScreenPoint; steepness: number; onlyFaces: boolean }
     /** A point on its way to another one, which is what it docks at. */
     | { kind: 'weld' }
+    /** `degrees`: how far it is turned on that surface, counter-clockwise when looking at it. */
+    | { kind: 'place'; on: 'ground' | 'face'; isCentered: boolean; degrees: number }
   );
 
 /** Round values, or a place on another thing. */
@@ -127,6 +149,24 @@ export interface Measurement {
   to: ScreenPoint;
   /** From one end to the other, in metres. */
   offset: [number, number, number];
+}
+
+/** Handles for lining objects up along one axis of the world. */
+export interface AlignRow {
+  axis: 0 | 1 | 2;
+  /** Beside the lower end, the middle and the upper end of the box around them. */
+  places: readonly [ScreenPoint, ScreenPoint, ScreenPoint];
+}
+
+export interface AlignHandles {
+  /** What is lined up. */
+  objects: readonly ObjectId[];
+  /** The one of them that stays where it is; null: the box around all of them does. */
+  anchor: ObjectId | null;
+  /** Without those that cannot be told apart from where the viewer is. */
+  rows: readonly AlignRow[];
+  /** The middle of the upper side of the box; null behind the viewer. */
+  top: ScreenPoint | null;
 }
 
 /**
@@ -222,6 +262,8 @@ export interface ViewportOptions {
   onToolLeft?(): void;
   /** Why there is no picture, and null when there is one again. */
   onLoss?(loss: Loss | null): void;
+  /** While objects are lined up, a selected one was clicked. */
+  onAnchor?(object: ObjectId): void;
 }
 
 /** The graphics card is gone, or it has no memory for the model. */
@@ -239,8 +281,11 @@ export interface Viewport {
   whereAllIsSeen(): CameraState | null;
   /** Like `showAll` for what is selected only; without anything selected it does nothing. */
   showSelected(): void;
-  /** Shows everything if some of what is selected lies outside of the view or under its controls. */
-  bringIntoView(): void;
+  /**
+   * Shows everything if some of what is selected lies outside of the view or under its controls.
+   * `room` is what is needed beside it, in CSS pixels.
+   */
+  bringIntoView(room?: number): void;
   /** CSS pixels at the left edge that something lies over, such as the lesson panel. */
   setCoveredLeft(pixels: number): void;
   /** Where a new reference picture of so many pixels faces the user, and how large it is there. */
@@ -310,6 +355,21 @@ export interface Viewport {
   stepBack(): boolean;
   /** Null when no object is being dragged. */
   subscribeDrag(listener: (drag: DragInfo | null) => void): () => void;
+  /** Follows the camera; null while nothing can be lined up, or with another tool. */
+  subscribeAlign(listener: (handles: AlignHandles | null) => void): () => void;
+  /** With which object the others are lined up; null for the box around all of them. */
+  setAnchor(anchor: ObjectId | null): void;
+  /**
+   * A new shape on its way into the scene, from a button outside of the 3D view: it stands where
+   * the pointer is, also on a face, and is gone beside the 3D view. The places of this drag are
+   * CSS pixels of the window. `stands`: whether there would be something if it ended now.
+   */
+  bring(shape: Shape): Drag & { stands(): boolean };
+  /**
+   * The same with paint: the object under the pointer shows it, or in the middle of editing the
+   * face, and has it when the button is let go.
+   */
+  bringPaint(paint: Paint): Drag & { stands(): boolean };
   /** A small PNG of the model as it is seen now, without handles; null without a picture. */
   picture(): Promise<Uint8Array | null>;
   /**

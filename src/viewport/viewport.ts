@@ -1,6 +1,7 @@
 import { Color, OrthographicCamera, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 
 import type { ImageId, MeshId, ObjectId, ObjectInfo, Ray } from '../session';
+import { createAligner } from './aligner';
 import { createAreaSelector } from './area-select';
 import {
   DEFAULT_CAMERA,
@@ -28,6 +29,7 @@ import { createGrid } from './grid';
 import { createHintLayer, focusBounds } from './hints';
 import { createKnife, keepsPlaces } from './knife';
 import { attachLineKeys } from './lineKeys';
+import { createColorTaker } from './colorTaker';
 import { createMeasurer } from './measurer';
 import { createMarkLayer, lookAtMarks } from './marks';
 import { attachMenuPress } from './menuPress';
@@ -38,9 +40,12 @@ import { createNextTurn } from './nextTurn';
 import { createSelectionOutline } from './outline';
 import { placeForPicture } from './picture-place';
 import { createPictureCards } from './pictures';
+import { bringPaint } from './painter';
+import { createPlacer } from './placer';
 import { plateUnder, withPlate, type Plate } from './plate';
 import { createElementPicker } from './picker';
 import { drawAlone, placeAt, toPng } from './portrait';
+import type { Brought } from './pull';
 import { looksAt, pictureToFollow, viewOf } from './sheet';
 import { createSketcher } from './sketcher';
 import { createSlicer } from './slicer';
@@ -52,7 +57,9 @@ import { createWelder } from './welder';
 import {
   GpuUnavailableError,
   isAreaTool,
+  type AlignHandles,
   type CameraState,
+  isSeenThrough,
   type DragInfo,
   type KnifeInfo,
   type Measurement,
@@ -101,7 +108,7 @@ export function createViewport(options: ViewportOptions): Viewport {
   const hintLayer = createHintLayer(theme, requestDraw);
   const markLayer = createMarkLayer(theme, requestDraw);
   const gl = renderer.getContext() as WebGL2RenderingContext;
-  const mirror = createSceneMirror(look.materials, gl);
+  const mirror = createSceneMirror(look.materials, look.paints, gl);
   const losses = createLosses(session, (loss) => options.onLoss?.(loss));
   const pictures = createPictureCards({
     ...{ theme, limits: renderer.capabilities },
@@ -132,6 +139,7 @@ export function createViewport(options: ViewportOptions): Viewport {
   const menuListeners = new Set<(press: MenuPress) => void>();
   const knifeListeners = new Set<(knife: KnifeInfo | null) => void>();
   const sketchListeners = new Set<(sketch: SketchInfo | null) => void>();
+  const alignListeners = new Set<(handles: AlignHandles | null) => void>();
 
   const cssSize = { width: 0, height: 0 };
   let pixelRatio = 1;
@@ -150,7 +158,7 @@ export function createViewport(options: ViewportOptions): Viewport {
   const transformer = createTransformer({
     ...{ session, theme, requestDraw, size: cssSize },
     camera: () => camera,
-    isThrough: () => shading !== 'solid',
+    isThrough: () => isSeenThrough(shading),
     onDrag: tellDrag,
     onProblem: (error) => options.onProblem?.(error),
     onReach(soft) {
@@ -162,7 +170,7 @@ export function createViewport(options: ViewportOptions): Viewport {
   const picker = createElementPicker({
     ...{ session, size: cssSize },
     camera: () => camera,
-    isThrough: () => shading !== 'solid',
+    isThrough: () => isSeenThrough(shading),
   });
 
   /** Where the pointer rests; null when it is not on the 3D view. */
@@ -175,7 +183,7 @@ export function createViewport(options: ViewportOptions): Viewport {
   const areaSelector = createAreaSelector({
     ...{ session, requestDraw, size: cssSize },
     camera: () => camera,
-    isThrough: () => shading !== 'solid',
+    isThrough: () => isSeenThrough(shading),
     onArea: (area) => {
       areaListeners.forEach((listener) => listener(area));
     },
@@ -190,11 +198,37 @@ export function createViewport(options: ViewportOptions): Viewport {
   const welder = createWelder({
     ...{ session, size: cssSize, requestDraw },
     camera: () => camera,
-    isThrough: () => shading !== 'solid',
+    isThrough: () => isSeenThrough(shading),
     onDrag: (info) => {
       dragListeners.forEach((listener) => listener(info));
     },
     onProblem: (error) => options.onProblem?.(error),
+  });
+
+  let isTakingColor = false;
+  const colorTaker = createColorTaker({
+    ...{ session, size: cssSize },
+    camera: () => camera,
+    onTaken: () => options.onToolLeft?.(),
+    onProblem: (error) => options.onProblem?.(error),
+  });
+
+  let isPlacing = false;
+  const placer = createPlacer({
+    ...{ session, size: cssSize },
+    camera: () => camera,
+    onDrag: tellDrag,
+    onProblem: (error) => options.onProblem?.(error),
+  });
+
+  let alignHandles: AlignHandles | null = null;
+  const aligner = createAligner({
+    ...{ session, size: cssSize },
+    camera: () => camera,
+    onChange(handles) {
+      alignHandles = handles;
+      alignListeners.forEach((listener) => listener(handles));
+    },
   });
 
   let isMeasuring = false;
@@ -218,7 +252,7 @@ export function createViewport(options: ViewportOptions): Viewport {
   const knife = createKnife({
     ...{ session, size: cssSize },
     camera: () => camera,
-    isThrough: () => shading !== 'solid',
+    isThrough: () => isSeenThrough(shading),
     onChange: (info) => {
       knifeInfo = info;
       knifeListeners.forEach((listener) => listener(info));
@@ -309,11 +343,12 @@ export function createViewport(options: ViewportOptions): Viewport {
     const eye = placeEye();
     mirror.follow(eye);
     const isCage = mirror.showsCage();
-    look.draw(renderer, scene, eye, shading, pictures, isCage);
+    const shown = { hasCage: isCage, hasGlass: mirror.showsGlass() };
+    look.draw(renderer, scene, eye, shading, pictures, shown);
     if (isPicture) return;
     const cut = cutPlace && isCutting() ? picker.cut(cutPlace) : null;
     overlay.setGuide(cut?.line ?? welder.guide());
-    const through = shading !== 'solid';
+    const through = isSeenThrough(shading);
     if (session.editInfo()) overlay.draw(renderer, eye, cssSize, pixelRatio, { through, isCage });
     else if (mirror.showsSelection()) outline.draw(renderer, scene, eye, pixelRatio);
     directions.draw(renderer, eye, cssSize, through);
@@ -345,7 +380,8 @@ export function createViewport(options: ViewportOptions): Viewport {
     try {
       const edited = session.editInfo();
       const progress = mirror.sync(session, unheard, {
-        ...{ withEdges: shading !== 'solid', edited: edited?.object },
+        ...{ withEdges: isSeenThrough(shading), edited: edited?.object },
+        withGlass: shading === 'material',
         // Seen through each other, their colours mix in the order in which they are drawn.
         inBatches: shading !== 'xray',
         only: losses.isThereRoom() ? undefined : NOTHING,
@@ -411,6 +447,7 @@ export function createViewport(options: ViewportOptions): Viewport {
     measurer.refresh();
     knife.refresh();
     sketcher.refresh();
+    aligner.refresh();
   }
 
   /** Direct movement always wins over a running transition. */
@@ -532,6 +569,7 @@ export function createViewport(options: ViewportOptions): Viewport {
     measurer.refresh();
     knife.refresh();
     sketcher.refresh();
+    aligner.refresh();
     return true;
   }
 
@@ -601,6 +639,9 @@ export function createViewport(options: ViewportOptions): Viewport {
     return hit;
   }
 
+  /** One of several that can be lined up with each other right now. */
+  const isLinedUp = (object: ObjectId) => alignHandles?.objects.includes(object) ?? false;
+
   /** With some tools things can be taken anywhere, not only by their handles. */
   function startOnModel(start: ScreenPoint): Drag | null {
     const tool = transformer.tool();
@@ -611,6 +652,7 @@ export function createViewport(options: ViewportOptions): Viewport {
       const place = picker.take(start);
       return place && transformer.start({ tool, axis: null }, start, place);
     }
+    if (isPlacing) return takeObject(start) && placer.start(start);
     if (tool !== 'move') return null;
     const hit = takeObject(start);
     return hit && transformer.start({ tool: 'move', axis: null }, start, hit.point);
@@ -622,6 +664,11 @@ export function createViewport(options: ViewportOptions): Viewport {
     navigation: () => navigation,
     act: (action, byWheel) => {
       const pixels = action.kind === 'zoom' ? action.pixels : -action.dy;
+      // Also while a new shape is on its way from its button.
+      if (placer.isDragging()) {
+        placer.turnWheel(pixels);
+        return;
+      }
       const isBrushing = areaSelector.tool() === 'brushSelect';
       if (isBrushing && (byWheel || gestures.isDragging())) {
         areaSelector.turnWheel(pixels);
@@ -647,6 +694,7 @@ export function createViewport(options: ViewportOptions): Viewport {
       if (areaSelector.tool() === 'brushSelect') return areaSelector.brush(point, modifiers);
       if (knife.isOn()) return knife.start(point);
       if (sketcher.isOn()) return sketcher.start(point, modifiers);
+      if (isTakingColor) return { ...colorTaker.start(point), mayBeClick: true };
       const cut = isCutting() ? picker.cut(point) : null;
       if (cut) return transformer.cut(cut, point);
       const handle = transformer.handleAt(point);
@@ -660,6 +708,10 @@ export function createViewport(options: ViewportOptions): Viewport {
         : (startOnModel(start) ?? startBox(start)),
     click(point, modifiers) {
       if (isMeasuring) return; // Only the sky was hit; nothing to measure and nothing to select.
+      if (isTakingColor) {
+        colorTaker.take(point);
+        return;
+      }
       if (knife.isOn()) {
         knife.click(point);
         return;
@@ -675,11 +727,18 @@ export function createViewport(options: ViewportOptions): Viewport {
       }
       const hit = session.rayQuery(rayAt(point));
       const mode = clickMode(modifiers);
+      if (hit && mode === 'replace' && isLinedUp(hit.object)) {
+        // For all objects of a group the same one, so that a second click means it again.
+        const group = session.withGroups([hit.object]);
+        options.onAnchor?.(group.find(isLinedUp) ?? hit.object);
+        return;
+      }
       // Missing an object while adding to the selection must not lose the others.
       if (hit || mode === 'replace') select(hit ? session.withGroups([hit.object]) : [], mode);
     },
     doubleClick(point, modifiers) {
-      if (isMeasuring || isCutting() || areaSelector.tool() === 'brushSelect') return;
+      if (isMeasuring || isTakingColor || isCutting()) return;
+      if (areaSelector.tool() === 'brushSelect') return;
       if (knife.isOn()) {
         knife.doubleClick();
         return;
@@ -695,7 +754,7 @@ export function createViewport(options: ViewportOptions): Viewport {
       }
       const hit = session.rayQuery(rayAt(point));
       // The way to one object of a group without going through the scene list.
-      if (hit) select([hit.object], 'replace');
+      if (hit && !isLinedUp(hit.object)) select([hit.object], 'replace');
     },
     hover: (point, modifiers) => {
       pointer = point;
@@ -729,6 +788,7 @@ export function createViewport(options: ViewportOptions): Viewport {
     else knife.clear();
     if (event.kind === 'reset') sketcher.clear();
     else sketcher.refresh();
+    aligner.heard(event.kind);
     if (event.kind === 'reset') putPlate(plateSides, false);
     sceneIsStale = true;
     requestFrame();
@@ -753,6 +813,23 @@ export function createViewport(options: ViewportOptions): Viewport {
   };
   canvas.addEventListener('webglcontextlost', onContextLost);
   canvas.addEventListener('webglcontextrestored', onContextRestored);
+
+  /** For what is pulled out of a button, whose places are those of the window. */
+  function fromOutside(drag: Brought): Brought {
+    return {
+      ...drag,
+      move({ x, y }, modifiers) {
+        // What stands in the corners of the view is part of it, a panel beside it is not.
+        const under = document.elementFromPoint(x, y);
+        if (!under || !canvas.parentElement?.contains(under)) {
+          drag.leave();
+          return;
+        }
+        const { left, top } = canvas.getBoundingClientRect();
+        drag.move({ x: x - left, y: y - top }, modifiers);
+      },
+    };
+  }
 
   function setBackground(color: Color) {
     // Three.js converts the clear colour itself, so it needs the usual linear numbers.
@@ -781,9 +858,9 @@ export function createViewport(options: ViewportOptions): Viewport {
       const bounds = boundsOf(session.objects().filter(({ selected }) => selected));
       if (bounds) frameBox(bounds);
     },
-    bringIntoView() {
+    bringIntoView(room = 0) {
       const bounds = boundsOf(session.objects().filter(({ selected }) => selected));
-      const covered = { left: coveredLeft, right: coveredWidth };
+      const covered = { left: coveredLeft + room, right: coveredWidth + room };
       const isSeen = !bounds || isUncovered(transition?.to ?? camera, cssSize, bounds, covered);
       if (!isSeen) viewport.showAll();
     },
@@ -813,14 +890,19 @@ export function createViewport(options: ViewportOptions): Viewport {
       isMeasuring = tool === 'measure';
       isSlicing = tool === 'bisect';
       isWelding = tool === 'weld';
+      isPlacing = tool === 'place';
+      isTakingColor = tool === 'takeColor';
       const isArea = isAreaTool(tool);
       areaSelector.setTool(isArea ? tool : null);
       knife.setOn(tool === 'knife');
       sketcher.setOn(tool === 'sketch');
       if (tool === 'sketch') turnToSheet();
       else turnBack();
+      aligner.setOn(tool === 'align');
       const isOwn = tool === 'measure' || tool === 'bisect' || tool === 'weld' || tool === 'knife';
-      transformer.setTool(isArea || isOwn || tool === 'sketch' ? null : tool);
+      const isPlain = tool === 'sketch' || tool === 'place' || tool === 'align';
+      const isNone = isArea || isOwn || isPlain || tool === 'takeColor';
+      transformer.setTool(isNone ? null : tool);
       cutPlace = null;
       measurer.clear();
       sceneIsStale = true; // Only some tools take the surroundings along.
@@ -828,6 +910,7 @@ export function createViewport(options: ViewportOptions): Viewport {
     setSnapping(snapping, target) {
       transformer.setSnapping(snapping, target);
       slicer.setSnapping(snapping);
+      placer.setSnapping(snapping, target);
       sketcher.setSnapping(snapping && target === 'grid');
     },
     setFrames(frames) {
@@ -933,6 +1016,32 @@ export function createViewport(options: ViewportOptions): Viewport {
       dragListeners.add(listener);
       return () => dragListeners.delete(listener);
     },
+    subscribeAlign(listener) {
+      alignListeners.add(listener);
+      listener(alignHandles);
+      return () => alignListeners.delete(listener);
+    },
+    setAnchor(anchor) {
+      aligner.setAnchor(anchor);
+    },
+    bring(shape) {
+      transition = null; // The scene must not swim away under the pointer.
+      return fromOutside(placer.bring(shape));
+    },
+    bringPaint(paint) {
+      transition = null;
+      return fromOutside(
+        bringPaint(
+          {
+            ...{ session, size: cssSize },
+            camera: () => camera,
+            isThrough: () => isSeenThrough(shading),
+            onProblem: (error) => options.onProblem?.(error),
+          },
+          paint,
+        ),
+      );
+    },
     async picture() {
       const picture = document.createElement('canvas');
       const context = picture.getContext('2d');
@@ -967,7 +1076,8 @@ export function createViewport(options: ViewportOptions): Viewport {
       try {
         pixels = drawAlone(renderer, PICTURE_SIZE, bounds, (eye) => {
           mirror.sync(session, new Set(), { only });
-          look.draw(renderer, scene, eye, 'solid', { shows: () => false }, false);
+          const shown = { hasCage: false, hasGlass: false };
+          look.draw(renderer, scene, eye, 'solid', { shows: () => false }, shown);
         });
       } finally {
         for (const other of others) other.visible = true;
@@ -1003,6 +1113,7 @@ export function createViewport(options: ViewportOptions): Viewport {
       menuListeners.clear();
       knifeListeners.clear();
       sketchListeners.clear();
+      alignListeners.clear();
       mirror.clear();
       pictures.clear();
       grid.dispose();

@@ -16,3 +16,5 @@ export const RESULT_LAYER = 7;
  */
 export const RESHAPED_LAYER = 8;
 export const CAGE_LAYER = 9;
+/** Has a material that one sees through; on the surface layer as well. */
+export const GLASS_LAYER = 10;

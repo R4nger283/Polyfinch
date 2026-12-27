@@ -12,6 +12,7 @@ use super::FileError;
 use crate::document::{GroupId, MeshId, Object, ObjectId, ObjectName};
 use crate::edit::{Edit, Elements};
 use crate::image::{Card, Image, ImageFormat};
+use crate::material::{Material, MaterialId, MaterialLook, Palette};
 use crate::mesh::{Look, MeshData};
 use crate::modifiers::StackedModifier;
 use crate::relations::Group;
@@ -30,6 +31,9 @@ pub(crate) struct StoredObject {
     /// Effects, in the order in which they are applied. Since version 2.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     modifiers: Vec<StackedModifier>,
+    /// The material for each slot of its faces, `null` for none. Since version 3.
+    #[serde(default, skip_serializing_if = "Palette::is_plain")]
+    materials: Palette,
     /// For a reference picture: which data has it, and how it looks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     image: Option<Card>,
@@ -49,6 +53,7 @@ impl StoredObject {
             visible: object.visible,
             data: object.mesh,
             modifiers: object.modifiers.clone(),
+            materials: object.palette.clone(),
             image: object.image,
             hole: object.hole,
             group: object.group,
@@ -63,6 +68,7 @@ impl StoredObject {
             visible: self.visible,
             mesh: self.data,
             modifiers: self.modifiers,
+            palette: self.materials,
             image: self.image,
             hole: self.hole,
             group: self.group,
@@ -95,6 +101,33 @@ impl StoredGroup {
             parent: self.parent,
         };
         (self.id, Arc::new(group))
+    }
+}
+
+/// Since version 3.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StoredMaterial {
+    pub id: MaterialId,
+    name: ObjectName,
+    look: MaterialLook,
+}
+
+impl StoredMaterial {
+    pub fn new(id: MaterialId, material: &Material) -> Self {
+        Self {
+            id,
+            name: material.name.clone(),
+            look: material.look,
+        }
+    }
+
+    pub fn into_material(self) -> (MaterialId, Arc<Material>) {
+        let material = Material {
+            name: self.name,
+            look: self.look,
+        };
+        (self.id, Arc::new(material))
     }
 }
 
@@ -166,6 +199,9 @@ struct MeshContent {
     sharp: usize,
     #[serde(default)]
     soft: usize,
+    /// Whether the slots of the faces follow. Since version 3.
+    #[serde(default)]
+    slots: bool,
     /// What it was written from.
     #[serde(default)]
     text: Option<Text>,
@@ -194,13 +230,16 @@ pub(crate) fn pack(mesh: &MeshData) -> (&'static str, Value, Vec<u8>) {
 
 /// The raw numbers of a mesh. All of them are little endian: x, y, z of every point (`f32`), then
 /// where each face starts and where the last one ends, the point of every corner, the two points
-/// of every loose edge, one bit for each face that is smooth, lowest bit first, and the two points
-/// of every edge that is marked as sharp and of every one marked as soft (`u32`).
+/// of every loose edge, one bit for each face that is smooth, lowest bit first, the two points of
+/// every edge that is marked as sharp and of every one marked as soft (`u32`), and the slot of every
+/// face (`u16`, filled up with a 0 if their number is odd).
 pub(crate) struct Numbers<'a> {
     mesh: &'a MeshData,
     smooth: Vec<u32>,
     sharp: Vec<u32>,
     soft: Vec<u32>,
+    /// Two in one, the first one below.
+    slots: Vec<u32>,
 }
 
 impl<'a> Numbers<'a> {
@@ -216,11 +255,21 @@ impl<'a> Numbers<'a> {
         };
         let [sharp, soft] = [Look::Sharp, Look::Soft]
             .map(|look| mesh.edges_that_look(look).flatten().collect::<Vec<_>>());
+        let slot = |face: usize| u32::from(mesh.slot(face));
+        let with_slots = if mesh.slot_count() > 1 {
+            mesh.face_count()
+        } else {
+            0
+        };
+        let pairs = (0..with_slots).step_by(2);
         Self {
             mesh,
             smooth: (0..faces).step_by(32).map(word).collect(),
             sharp,
             soft,
+            slots: pairs
+                .map(|face| slot(face) | slot(face + 1) << 16)
+                .collect(),
         }
     }
 
@@ -243,13 +292,16 @@ impl<'a> Numbers<'a> {
                 content[name] = (edges.len() / 2).into();
             }
         }
+        if !self.slots.is_empty() {
+            content["slots"] = true.into();
+        }
         if let Some(text) = mesh.text() {
             content["text"] = json!(**text);
         }
         content
     }
 
-    fn whole(&self) -> [&[u32]; 6] {
+    fn whole(&self) -> [&[u32]; 7] {
         [
             self.mesh.face_starts(),
             self.mesh.corners(),
@@ -257,6 +309,7 @@ impl<'a> Numbers<'a> {
             &self.smooth,
             &self.sharp,
             &self.soft,
+            &self.slots,
         ]
     }
 
@@ -350,6 +403,10 @@ pub(crate) fn read_mesh(
         true => content.faces.div_ceil(32),
         false => 0,
     };
+    let slot_words = match content.slots {
+        true => content.faces.div_ceil(2),
+        false => 0,
+    };
 
     // Compared with what is really there before anything is reserved for it.
     let pairs = [content.edges, content.sharp, content.soft].map(|it| it.checked_mul(2));
@@ -363,6 +420,7 @@ pub(crate) fn read_mesh(
         Some(words),
         sharp,
         soft,
+        Some(slot_words),
     ];
     let count = counts
         .into_iter()
@@ -379,6 +437,11 @@ pub(crate) fn read_mesh(
     let marks = read_numbers(source, words, |[it]: &[_; 1]| u32::from_le_bytes(*it))?;
     let mut pairs = |count| read_numbers(source, count, |it: &[_; 2]| it.map(u32::from_le_bytes));
     let (sharp, soft) = (pairs(content.sharp)?, pairs(content.soft)?);
+    let slots = read_numbers(source, slot_words, |[it]: &[_; 1]| {
+        let word = u32::from_le_bytes(*it);
+        [word as u16, (word >> 16) as u16]
+    })?;
+    let slots = slots.as_flattened().get(..content.faces);
 
     let text = content.text.map(Text::checked).transpose();
     let text = text.map_err(|error| damaged(&error.to_string()))?;
@@ -391,6 +454,10 @@ pub(crate) fn read_mesh(
         .and_then(|mesh| match marks.is_empty() {
             true => Ok(mesh),
             false => mesh.with_smooth(smooth.collect()),
+        })
+        .and_then(|mesh| match slots {
+            Some(slots) => mesh.with_slots(slots.to_vec()),
+            None => Ok(mesh),
         })
         .and_then(|mesh| mesh.with_looks(sharp, soft))
         .map(|mesh| mesh.with_text(text.map(Into::into)))

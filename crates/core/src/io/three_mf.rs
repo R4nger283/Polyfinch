@@ -8,18 +8,20 @@
 //! around that stand there on their own, and some lay each of them on the plate by itself: the top
 //! of a table would end up between its legs. So the objects become one body or, if the user wants
 //! to print them in different colours, the parts of one thing.
+//!
+//! Of materials the format knows a name and a colour. Every triangle says which one it has.
 
 use std::collections::HashMap;
 use std::fmt::{self, Write};
 
 use glam::DVec3;
 
+use super::finish::Finish;
 use super::space::{Space, Unit, UpAxis, placing, to_f32};
-use super::{ExportOptions, Format, FormatOption, Piece, for_each_triangle};
+use super::{ExportOptions, Format, FormatOption, Model, Piece, for_each_triangle};
 use crate::edit::Topology;
 use crate::error::CoreError;
 use crate::file::zip::ZipWriter;
-use crate::mesh::MeshData;
 
 pub(super) const FORMAT: Format = Format {
     id: "3mf",
@@ -30,6 +32,7 @@ pub(super) const FORMAT: Format = Format {
     options: &[FormatOption::Separate],
     read: None,
     write: Some(write),
+    beside: None,
 };
 
 const CONTENT_TYPES: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -55,16 +58,16 @@ const START: &str = concat!(
 "
 );
 
-fn write(pieces: &[Piece], space: &Space, options: &ExportOptions) -> Result<Vec<u8>, CoreError> {
-    let offset = onto_plate(pieces, options.plate()?);
-    let mut model = String::from(START);
+fn write(model: &Model, space: &Space, options: &ExportOptions) -> Result<Vec<u8>, CoreError> {
+    let offset = onto_plate(&model.pieces, options.plate()?);
+    let mut text = String::from(START);
     // Writing into a `String` cannot fail.
-    write_model(&mut model, pieces, space, offset, options.separate)
+    write_model(&mut text, model, space, offset, options.separate)
         .map_err(|_| CoreError::ExportTooLarge)?;
     let parts = [
         ("[Content_Types].xml", CONTENT_TYPES),
         ("_rels/.rels", RELATIONSHIPS),
-        ("3D/3dmodel.model", &model),
+        ("3D/3dmodel.model", &text),
     ];
     let mut archive = ZipWriter::default();
     for (name, text) in parts {
@@ -76,30 +79,37 @@ fn write(pieces: &[Piece], space: &Space, options: &ExportOptions) -> Result<Vec
 
 fn write_model(
     text: &mut String,
-    pieces: &[Piece],
+    model: &Model,
     space: &Space,
     offset: DVec3,
     separate: bool,
 ) -> fmt::Result {
+    let pieces = &model.pieces[..];
     let body = |piece: &Piece| {
         let place = placing(&piece.transform);
         let place = |point| to_f32(space.point_to_file(place(point) + offset));
-        Body::of(piece.mesh, place)
+        Body::of(piece, place, !model.is_plain())
     };
+    // Everything in a file has a number of its own; the objects have those from 1 on.
+    let materials = pieces.len() + 2;
+    if !model.is_plain() {
+        write_materials(text, materials, &model.finishes)?;
+    }
     // What is put on the plate; a thing that has to be there before something refers to it.
     let whole = match pieces {
         [only] => {
-            write_mesh(text, 1, Some(&only.name), &[body(only)])?;
+            write_mesh(text, 1, Some(&only.name), &[body(only)], materials)?;
             1
         }
         // Without a name programs show that of the file.
         _ if !separate => {
-            write_mesh(text, 1, None, &pieces.iter().map(body).collect::<Vec<_>>())?;
+            let bodies: Vec<_> = pieces.iter().map(body).collect();
+            write_mesh(text, 1, None, &bodies, materials)?;
             1
         }
         _ => {
             for (id, piece) in (1..).zip(pieces) {
-                write_mesh(text, id, Some(&piece.name), &[body(piece)])?;
+                write_mesh(text, id, Some(&piece.name), &[body(piece)], materials)?;
             }
             let whole = pieces.len() + 1;
             writeln!(text, "<object id=\"{whole}\" type=\"model\">\n<components>")?;
@@ -131,8 +141,38 @@ fn onto_plate(pieces: &[Piece], [width, depth, _]: [f32; 3]) -> DVec3 {
     DVec3::new(width / 2.0 - middle.x, depth / 2.0 - middle.y, -low.z)
 }
 
-fn write_mesh(text: &mut String, id: usize, name: Option<&str>, bodies: &[Body]) -> fmt::Result {
+fn write_materials(text: &mut String, id: usize, finishes: &[Finish]) -> fmt::Result {
+    writeln!(text, "<basematerials id=\"{id}\">")?;
+    for finish in finishes {
+        let name = escaped(&finish.name);
+        let color = finish.color().to_string().to_uppercase();
+        write!(text, "<base name=\"{name}\" displaycolor=\"{color}")?;
+        if finish.transparency() > 0.0 {
+            write!(
+                text,
+                "{:02X}",
+                (255.0 * (1.0 - finish.transparency())).round() as u8
+            )?;
+        }
+        writeln!(text, "\"/>")?;
+    }
+    writeln!(text, "</basematerials>")
+}
+
+/// `materials` is the number of their list, if the bodies have any.
+fn write_mesh(
+    text: &mut String,
+    id: usize,
+    name: Option<&str>,
+    bodies: &[Body],
+    materials: usize,
+) -> fmt::Result {
     write!(text, "<object id=\"{id}\" type=\"model\"")?;
+    // Where a triangle has one, the whole object needs one for those that do not say it.
+    let usual = bodies.iter().find_map(|body| body.finishes.first());
+    if let Some(usual) = usual {
+        write!(text, " pid=\"{materials}\" pindex=\"{usual}\"")?;
+    }
     if let Some(name) = name {
         write!(text, " name=\"{}\"", escaped(name))?;
     }
@@ -144,9 +184,14 @@ fn write_mesh(text: &mut String, id: usize, name: Option<&str>, bodies: &[Body])
     writeln!(text, "</vertices>\n<triangles>")?;
     let mut first = 0;
     for body in bodies {
-        for triangle in &body.triangles {
+        for (number, triangle) in body.triangles.iter().enumerate() {
             let [a, b, c] = triangle.map(|point| first + point as usize);
-            writeln!(text, "<triangle v1=\"{a}\" v2=\"{b}\" v3=\"{c}\"/>")?;
+            write!(text, "<triangle v1=\"{a}\" v2=\"{b}\" v3=\"{c}\"")?;
+            let finish = body.finishes.get(number).filter(|&own| Some(own) != usual);
+            if let Some(finish) = finish {
+                write!(text, " pid=\"{materials}\" p1=\"{finish}\"")?;
+            }
+            writeln!(text, "/>")?;
         }
         first += body.points.len();
     }
@@ -157,13 +202,16 @@ fn write_mesh(text: &mut String, id: usize, name: Option<&str>, bodies: &[Body])
 struct Body {
     points: Vec<[f32; 3]>,
     triangles: Vec<[u32; 3]>,
+    /// What each triangle looks like; empty if nothing in the file has a material.
+    finishes: Vec<usize>,
 }
 
 impl Body {
     /// Programs tell by the numbers of the points which triangles hang together. Where an object
     /// has gaps between points in the same place they are closed. Otherwise the points stay as
     /// they are, or two bodies that only touch would grow together.
-    fn of(mesh: &MeshData, place: impl Fn([f32; 3]) -> [f32; 3]) -> Self {
+    fn of(piece: &Piece, place: impl Fn([f32; 3]) -> [f32; 3], is_painted: bool) -> Self {
+        let mesh = piece.mesh;
         let is_closed = Topology::of(mesh).open_edge_count() == 0;
         let same = (!is_closed).then(|| first_in_place(mesh.points()));
         let mut points = vec![];
@@ -177,14 +225,22 @@ impl Body {
             })
         };
         let mut triangles = Vec::with_capacity(mesh.triangle_count());
-        for_each_triangle(mesh, |triangle| {
+        let mut finishes = vec![];
+        for_each_triangle(mesh, |face, triangle| {
             let triangle = triangle.map(&mut number);
             let [a, b, c] = triangle;
             if a != b && b != c && c != a {
                 triangles.push(triangle);
+                if is_painted {
+                    finishes.push(piece.finish(face));
+                }
             }
         });
-        Self { points, triangles }
+        Self {
+            points,
+            triangles,
+            finishes,
+        }
     }
 }
 
@@ -226,7 +282,8 @@ mod tests {
     use crate::command::Command;
     use crate::document::{Document, ObjectId};
     use crate::file::zip::ZipReader;
-    use crate::io::tests::export_options;
+    use crate::io::tests::{export_options, painted_cubes};
+    use crate::mesh::MeshData;
     use crate::shapes::Shape;
     use crate::transform::Transform;
 
@@ -389,6 +446,58 @@ mod tests {
         let plate = read(&document.export(&options).unwrap());
         assert_eq!((plate.items, plate.parts, plate.meshes.len()), (1, 0, 1));
         assert_eq!(plate.meshes[0].0.as_deref(), Some("A <\"&\">  b"));
+    }
+
+    #[test]
+    fn every_triangle_has_its_colour() {
+        let document = painted_cubes();
+        for separate in [false, true] {
+            let mut options = export_options("3mf");
+            options.separate = separate;
+            let file = document.export(&options).unwrap();
+            let archive = ZipReader::new(&file).unwrap();
+            let bytes = archive.read("3D/3dmodel.model", usize::MAX).unwrap();
+            let text = std::str::from_utf8(&bytes).unwrap();
+            let model = roxmltree::Document::parse(text).unwrap();
+            let all = |name: &'static str| {
+                let nodes = model.descendants();
+                nodes.filter(move |node| node.has_tag_name((NAMESPACE, name)))
+            };
+            let list = all("basematerials").next().unwrap();
+            let list_id = list.attribute("id").unwrap();
+            assert!(all("object").all(|object| object.attribute("id") != Some(list_id)));
+            let base = |node: Node| {
+                ["name", "displaycolor"].map(|it| node.attribute(it).unwrap().to_owned())
+            };
+            let bases: Vec<_> = all("base").map(base).collect();
+            let expected = [
+                ["Kırmızı", "#C81414"],
+                ["Polyfinch plain", "#C8CDD6"],
+                ["#1428c8", "#1428C880"],
+            ];
+            assert_eq!(bases, expected);
+
+            let mut counts = [0; 3];
+            for object in all("object") {
+                let usual = object.attribute("pindex");
+                if object
+                    .descendants()
+                    .any(|node| node.has_tag_name((NAMESPACE, "component")))
+                {
+                    assert_eq!((usual, object.attribute("pid")), (None, None));
+                    continue;
+                }
+                assert_eq!(object.attribute("pid"), Some(list_id));
+                let triangles = object.descendants();
+                for triangle in triangles.filter(|node| node.has_tag_name((NAMESPACE, "triangle")))
+                {
+                    let own = triangle.attribute("p1");
+                    assert_eq!(triangle.attribute("pid"), own.map(|_| list_id));
+                    counts[own.or(usual).unwrap().parse::<usize>().unwrap()] += 1;
+                }
+            }
+            assert_eq!(counts, [10 + 2, 2, 10]);
+        }
     }
 
     /// The numbers of the points say what hangs together.

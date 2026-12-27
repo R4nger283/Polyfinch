@@ -12,9 +12,15 @@ impl Command {
         let selected: Vec<ObjectId> = now.selection().iter().copied().collect();
         let mut command = self.clone();
         match &mut command {
-            Self::AddObject { shape, position } => {
+            Self::AddObject {
+                shape,
+                position,
+                on,
+            } => {
                 let [x, y, z] = *position;
-                let [x, y, _] = now.place_for(shape, [x, y])?;
+                let [x, y, ground] = now.place_for(shape, [x, y])?;
+                // Beside the last one there may be nothing any more on which it could stand.
+                let z = if on.take().is_some() { ground } else { z };
                 *position = [x, y, z];
             }
             Self::AddText { text, position } => {
@@ -68,6 +74,13 @@ impl Command {
             Self::AttachObjects { objects, to } => {
                 *objects = selected.into_iter().filter(|id| id != to).collect();
             }
+            Self::AlignObjects {
+                objects, anchor, ..
+            } => {
+                // Nothing lines up any more with what is not selected.
+                *anchor = anchor.filter(|id| selected.contains(id));
+                *objects = selected;
+            }
             // These change what is selected while editing, wherever that is now.
             Self::RotateElements { pivot, .. }
             | Self::ResizeElements { pivot, .. }
@@ -89,6 +102,8 @@ impl Command {
             }
             // Through what is selected now; the edge of that time may be gone.
             Self::CutLoop { edge, .. } => *edge = None,
+            // What is selected now, and not what somebody pointed at.
+            Self::PaintFaces { faces, .. } => *faces = None,
             Self::MoveElements { .. }
             | Self::InflateElements { .. }
             | Self::RelaxElements { .. }
@@ -130,7 +145,7 @@ impl Command {
             | Self::DuplicateObjects { objects, .. }
             | Self::MoveObjects { objects, .. }
             | Self::DropToGround { objects }
-            | Self::AlignObjects { objects, .. }
+            | Self::PlaceObjects { objects, .. }
             | Self::DistributeObjects { objects, .. }
             | Self::CreateGroup { objects, .. }
             | Self::DissolveGroups { objects }
@@ -140,6 +155,7 @@ impl Command {
             | Self::MakeUnique { objects }
             | Self::SetObjectsSmooth { objects, .. }
             | Self::SmoothByAngle { objects, .. }
+            | Self::PaintObjects { objects, .. }
             | Self::RepairObjects { objects, .. }
             | Self::AddModifier { objects, .. }
             | Self::SetModifier { objects, .. }
@@ -165,6 +181,10 @@ impl Command {
             | Self::ImportObjects { .. }
             | Self::AddImage { .. }
             | Self::RenameGroup { .. }
+            | Self::AddMaterial { .. }
+            | Self::SetMaterial { .. }
+            | Self::RenameMaterial { .. }
+            | Self::RemoveMaterial { .. }
             | Self::StartEditing { .. }
             | Self::StopEditing {}
             | Self::SelectElements { .. }
@@ -258,6 +278,7 @@ mod tests {
         let add = Command::AddObject {
             shape: CUBE,
             position,
+            on: None,
         };
         session.execute(add).unwrap();
         let second = *session.document().selection().first().unwrap();
@@ -294,9 +315,7 @@ mod tests {
         for x in [4.0, 8.0] {
             let position = [x, 0.0, 0.0];
             let shape = CUBE;
-            session
-                .execute(Command::AddObject { shape, position })
-                .unwrap();
+            session.execute(Command::add(shape, position)).unwrap();
         }
         let ids: Vec<_> = session.document().object_ids().collect();
         let degrees = [0.0, 0.0, 45.0];
@@ -337,6 +356,7 @@ mod tests {
         let add = Command::AddObject {
             shape: CUBE,
             position,
+            on: None,
         };
         session.execute(add).unwrap();
         session.repeat_last().unwrap();
@@ -351,6 +371,7 @@ mod tests {
         let add = Command::AddObject {
             shape: CUBE,
             position: [3.0, 0.0, 0.0],
+            on: None,
         };
         session.execute(add).unwrap();
         let kind = ElementKind::Faces;

@@ -3,6 +3,7 @@ import type { Jobs } from './jobs';
 import type { Axes } from './generated/Axes';
 import type { Change } from './generated/Change';
 import type { Command } from './generated/Command';
+import type { Companion } from './generated/Companion';
 import type { CutHit } from './generated/CutHit';
 import type { EditInfo } from './generated/EditInfo';
 import type { ElementHit } from './generated/ElementHit';
@@ -21,19 +22,24 @@ import type { ImportOptions } from './generated/ImportOptions';
 import type { ImportWarning } from './generated/ImportWarning';
 import type { KnifeHit } from './generated/KnifeHit';
 import type { KnifePlace } from './generated/KnifePlace';
+import type { MaterialInfo } from './generated/MaterialInfo';
 import type { MeshId } from './generated/MeshId';
 import type { NewImage } from './generated/NewImage';
 import type { ObjectId } from './generated/ObjectId';
 import type { ObjectInfo } from './generated/ObjectInfo';
 import type { Outline } from './generated/Outline';
+import type { PaintHit } from './generated/PaintHit';
 import type { PointRails } from './generated/PointRails';
 import type { Ray } from './generated/Ray';
 import type { RayHit } from './generated/RayHit';
 import type { Recovery } from './generated/Recovery';
+import type { Rest } from './generated/Rest';
 import type { SceneCounts } from './generated/SceneCounts';
 import type { ScreenArea } from './generated/ScreenArea';
 import type { ScreenView } from './generated/ScreenView';
 import type { Shape } from './generated/Shape';
+import type { Side } from './generated/Side';
+import type { Surface } from './generated/Surface';
 import type { Text } from './generated/Text';
 import type { Sight } from './generated/Sight';
 import type { SlideRail } from './generated/SlideRail';
@@ -44,9 +50,15 @@ import type { Soft } from './generated/Soft';
 // Generated from the Rust types by `cargo test -p polyfinch-core`; never write them by hand.
 export type { Change, Command, HistoryInfo, MeshId, ObjectId, ObjectInfo, Ray, RayHit };
 export type { GroupId, GroupInfo, HistorySteps, Recovery, Shape, Text };
-export type { ExportMeasures, ExportOptions, FormatInfo, ImportOptions, ImportWarning };
+export type { Companion, ExportMeasures, ExportOptions, FormatInfo, ImportOptions, ImportWarning };
 export type { CutHit, EditInfo, ElementHit, ElementKind, Elements, Sight, SlideRail };
 export type { Outline, PointRails };
+export type { MaterialInfo, PaintHit };
+export type { MaterialId } from './generated/MaterialId';
+export type { LookChange } from './generated/LookChange';
+export type { MaterialLook } from './generated/MaterialLook';
+export type { Paint } from './generated/Paint';
+export type { Palette } from './generated/Palette';
 export type { PrintFinding } from './generated/PrintFinding';
 export type { PrintFlaw } from './generated/PrintFlaw';
 export type { PrintOptions } from './generated/PrintOptions';
@@ -55,6 +67,8 @@ export type { PrintReport } from './generated/PrintReport';
 export type { OutlineBody } from './generated/OutlineBody';
 export type { ScreenArea, ScreenView };
 export type { Axes, SnapRest, SnapTo, Soft };
+export type { Footing } from './generated/Footing';
+export type { Rest, Side, Surface };
 export type { ImageId, ImageInfo, NewImage };
 export type { Card } from './generated/Card';
 export type { Facing } from './generated/Facing';
@@ -81,6 +95,11 @@ export type { Transform } from './generated/Transform';
 export type SceneId = ObjectId;
 /** In the world, in metres. */
 type Place = [number, number, number];
+/** Along the axes of the world, in metres. */
+export interface Box {
+  min: Place;
+  max: Place;
+}
 export type CommandName = Command['name'];
 /** The parameters of one command, e.g. `CommandParams<'object.move'>`. */
 export type CommandParams<Name extends CommandName> = Extract<Command, { name: Name }>['params'];
@@ -103,6 +122,8 @@ export interface RenderRoom {
   indices: number;
   /** Two for each line around a face; none if nobody has asked for lines. */
   lineEnds: number;
+  /** As many as vertices, or none if all faces have the first slot. */
+  slots: number;
 }
 
 /**
@@ -122,6 +143,8 @@ export interface RenderPart {
   indices: Uint32Array;
   /** Two vertices for each line around a face. */
   lines: Uint32Array;
+  /** For each vertex the place of its material in `ObjectInfo.materials`, if there is room for it. */
+  slots: Float32Array;
 }
 
 /** For the buffers of a mesh: first the room, once, and then all that belongs in there. */
@@ -188,8 +211,8 @@ export interface CoreSession {
   /** The same list until the next change; nobody may write into it. */
   objects(): readonly ObjectInfo[];
   /**
-   * Only groups in which there is something, sorted by id. This, `history`, `steps` and `images`
-   * give the same object until it changes; nobody may write into it.
+   * Only groups in which there is something, sorted by id. This, `history`, `steps`, `images` and
+   * `materials` give the same object until it changes; nobody may write into it.
    */
   groups(): readonly GroupInfo[];
   history(): HistoryInfo;
@@ -201,6 +224,8 @@ export interface CoreSession {
 
   /** The nearest visible face that a line of sight meets. */
   rayQuery(ray: Ray): RayHit | null;
+  /** What the first face there is painted with; null without a face, or for a picture. */
+  paintQuery(ray: Ray): PaintHit | null;
   /** The corners of a face that `rayQuery` has found, in world space. */
   faceCorners(object: ObjectId, face: number): [number, number, number][];
   /** Visible objects inside a box on the screen; the rays go through its corners, in order. */
@@ -246,6 +271,16 @@ export interface CoreSession {
    * drag this is about everything as it was before.
    */
   snapQuery(ray: Ray, to: SnapTo, reach: number, sight: Sight, rest: SnapRest): Place | null;
+  /**
+   * What there is to put these objects on, where a line of sight meets it first: a face of
+   * another object, or the ground as seen from above. In the middle of a drag this and the next
+   * two are about everything as it was before.
+   */
+  surfaceQuery(ray: Ray, objects: readonly ObjectId[]): Surface | null;
+  /** How these objects stand: on the lowest side, or on one that touches something. */
+  restOf(objects: readonly ObjectId[]): Rest;
+  /** The box with which `object.align` lines these objects up; null without two of them. */
+  boxToAlign(objects: readonly ObjectId[], anchor: ObjectId | null): Box | null;
   /** The point of the selection nearest to a place: the one that docks. */
   snapSource(near: readonly [number, number, number]): Place | null;
   /** Points, whole edges and the middles of faces inside a box on the screen. */
@@ -344,6 +379,11 @@ export interface CoreSession {
 
   /** The kinds of files that other programs share, in the order in which to offer them. */
   formats(): FormatInfo[];
+  /**
+   * The files that this one names and that lie next to it, such as the materials of an OBJ. Their
+   * texts go into `ImportOptions.companions`; without them the model comes without its colours.
+   */
+  companionsOf(file: Uint8Array, format: string): string[];
   /** Adds what `jobs.readFile` has found as one step and selects it. */
   addParcel(parcel: Uint8Array): { change: Change; warnings: ImportWarning[] };
   /** The largest picture file that `addImage` takes, in bytes. */
@@ -359,10 +399,17 @@ export interface CoreSession {
   addImage(file: Uint8Array, image: NewImage): Change;
   /** Every picture that an object shows, once each. */
   images(): readonly ImageInfo[];
+  /** Every material of the document, sorted by id. */
+  materials(): readonly MaterialInfo[];
   /** A copy of the file, unchanged. */
   imageBytes(id: ImageId): Uint8Array<ArrayBuffer>;
   /** The real size of what would be exported; null means everything visible. */
   exportMeasures(objects: readonly ObjectId[] | null): ExportMeasures;
+  /**
+   * What has to lie next to the file that `jobs.convertFile` makes with these options, or null.
+   * It must get the name that `ExportOptions.fileName` gives it, with `.mtl` behind.
+   */
+  exportCompanion(options: ExportOptions): Companion | null;
   /** Whether that has room in a printer; both are width, depth and height in metres. */
   fitsPlate(
     size: readonly [number, number, number],

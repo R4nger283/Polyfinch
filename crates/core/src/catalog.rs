@@ -11,9 +11,10 @@ use crate::command::Command;
 use crate::document::{Document, GroupId, ObjectId};
 use crate::error::CoreError;
 use crate::examples;
+use crate::material::MaterialId;
 
 /// JSON schema (2020-12) of a command. One entry of `oneOf` for each, with `name` and `params`.
-/// Ids are references to `$defs/ObjectId` and `$defs/GroupId`, so that other ways to name an
+/// Ids are references to `$defs/ObjectId`, `$defs/GroupId` and `$defs/MaterialId`, so that other ways to name an
 /// object can be put there. Without `object.paste` and `object.addSaved`, whose content only the
 /// core can make, and without reference pictures, which are for people to look at.
 pub fn command_schema() -> Value {
@@ -55,6 +56,7 @@ macro_rules! id_schema {
 }
 id_schema!(ObjectId, "Id of an object.");
 id_schema!(GroupId, "Id of a group.");
+id_schema!(MaterialId, "Id of a material.");
 
 #[cfg(test)]
 mod tests {

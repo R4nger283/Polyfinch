@@ -7,7 +7,7 @@ use glam::DVec2;
 use super::draft::Draft;
 use super::topology::Topology;
 use crate::error::CoreError;
-use crate::mesh::MeshData;
+use crate::mesh::{FaceLook, MeshData};
 use crate::shapes::MAX_SEGMENTS;
 
 /// As many as the largest plane has.
@@ -44,23 +44,29 @@ pub(crate) fn turned(outlines: &[Vec<DVec2>], segments: u32) -> Result<MeshData,
                 (Some(low), Some(high)) => {
                     for step in 0..turns.len() {
                         let after = next(step);
-                        draft.push(&[low[step], low[after], high[after], high[step]], true);
+                        draft.push(
+                            &[low[step], low[after], high[after], high[step]],
+                            FaceLook::CURVED,
+                        );
                     }
                 }
                 (None, Some(row)) if is_level => {
-                    draft.push(&row.iter().rev().copied().collect::<Vec<_>>(), false);
+                    draft.push(
+                        &row.iter().rev().copied().collect::<Vec<_>>(),
+                        FaceLook::FLAT,
+                    );
                 }
-                (Some(row), None) if is_level => draft.push(row, false),
+                (Some(row), None) if is_level => draft.push(row, FaceLook::FLAT),
                 (None, Some(row)) => {
                     let tip = tip(here);
                     for step in 0..turns.len() {
-                        draft.push(&[tip, row[next(step)], row[step]], true);
+                        draft.push(&[tip, row[next(step)], row[step]], FaceLook::CURVED);
                     }
                 }
                 (Some(row), None) => {
                     let tip = tip(there);
                     for step in 0..turns.len() {
-                        draft.push(&[row[step], row[next(step)], tip], true);
+                        draft.push(&[row[step], row[next(step)], tip], FaceLook::CURVED);
                     }
                 }
             }

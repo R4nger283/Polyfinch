@@ -3,21 +3,22 @@
 //!
 //! Lines: `v x y z` a point, `vn x y z` a normal, `f 1 2 3` a face by point numbers from 1 (or
 //! from -1 backwards), `f 1//4 2//4 3//5` one with the numbers of its normals, `o` and `g` begin an
-//! object or a group, `s 1` a curved surface and `s off` flat faces.
+//! object or a group, `s 1` a curved surface and `s off` flat faces. `usemtl name` says which
+//! material the next faces have; what it looks like is in a second file (`mtl.rs`).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 use std::ops::Range;
 
 use glam::Vec3;
 
 use super::draft::{Draft, MAX_OBJECTS, MeshBuilder, NO_NORMAL};
+use super::mtl::{self, Library};
 use super::problem::{FilePart, ImportError, Loss};
 use super::space::{Space, Unit, UpAxis, placing, to_f32};
 use super::stl::parse_number;
-use super::{ExportOptions, Format, FormatOption, Piece};
+use super::{Beside, ExportOptions, Format, FormatOption, Model, Piece};
 use crate::error::CoreError;
-use crate::mesh::MeshData;
 use crate::render::{curved_normals, face_normal, surfaces};
 
 pub(super) const FORMAT: Format = Format {
@@ -28,20 +29,36 @@ pub(super) const FORMAT: Format = Format {
     options: &[FormatOption::Unit, FormatOption::Up],
     read: Some(read),
     write: Some(write),
+    beside: Some(Beside {
+        names: mtl::names,
+        write: mtl::write,
+    }),
 };
 
-fn write(pieces: &[Piece], space: &Space, _: &ExportOptions) -> Result<Vec<u8>, CoreError> {
+fn write(model: &Model, space: &Space, options: &ExportOptions) -> Result<Vec<u8>, CoreError> {
     let mut text = String::from("# Made with Polyfinch\n");
+    let library = options.file_name.as_ref().filter(|_| !model.is_plain());
     // Writing into a `String` cannot fail.
-    write_text(&mut text, pieces, space).map_err(|_| CoreError::ExportTooLarge)?;
+    write_text(&mut text, model, space, library).map_err(|_| CoreError::ExportTooLarge)?;
     Ok(text.into_bytes())
 }
 
-fn write_text(text: &mut String, pieces: &[Piece], space: &Space) -> std::fmt::Result {
+/// `library`: what the file with the materials is called, if there will be one.
+fn write_text(
+    text: &mut String,
+    model: &Model,
+    space: &Space,
+    library: Option<&String>,
+) -> std::fmt::Result {
+    let mut materials = vec![];
+    if let Some(library) = library {
+        writeln!(text, "mtllib {}", mtl::file_name(library))?;
+        materials = mtl::names_of(&model.finishes);
+    }
     // Numbers go through the whole file, whatever object they belong to.
     let mut first_point = 1;
     let mut normals: HashMap<[i32; 3], usize> = HashMap::new();
-    for piece in pieces {
+    for piece in &model.pieces {
         writeln!(text, "o {}", safe_name(&piece.name))?;
         let place = placing(&piece.transform);
         let points = piece.mesh.points().iter();
@@ -52,39 +69,58 @@ fn write_text(text: &mut String, pieces: &[Piece], space: &Space) -> std::fmt::R
             // The shortest text that gives the same f32 again.
             writeln!(text, "v {x} {y} {z}")?;
         }
-        first_point += write_faces(text, piece.mesh, points, first_point, &mut normals)?;
+        first_point += write_faces(text, piece, points, first_point, &mut normals, &materials)?;
     }
     Ok(())
 }
 
-/// Answers how many points there were.
+/// Answers how many points there were. `materials` are the names of all finishes, or nothing if
+/// they are to be left out.
 fn write_faces(
     text: &mut String,
-    mesh: &MeshData,
+    piece: &Piece,
     points: Vec<[f32; 3]>,
     first_point: usize,
     known: &mut HashMap<[i32; 3], usize>,
+    materials: &[String],
 ) -> Result<usize, std::fmt::Error> {
     // Without normals many programs would show edges as if they were round.
     writeln!(text, "s off")?;
     let count = points.len();
     // As they stand in the file, so that stretched objects have the right normals too.
-    let placed = mesh.with_points(points).map_err(|_| std::fmt::Error)?;
+    let placed = piece.mesh.with_points(points);
+    let placed = placed.map_err(|_| std::fmt::Error)?;
     let curved = curved_normals(&placed);
     let surfaces = surfaces(&placed);
+    // Some programs make a part of its own whenever the material changes.
+    let by_material = (!materials.is_empty()).then(|| {
+        let mut faces: Vec<_> = (0..placed.face_count()).collect();
+        faces.sort_by_key(|&face| piece.finish(face));
+        faces
+    });
+    let mut last_material = None;
     let mut last_surface = 0;
     let mut positions = Vec::new();
-    let mut corner = 0;
     let mut numbers = Vec::new();
-    for (index, face) in placed.faces().enumerate() {
+    for turn in 0..placed.face_count() {
+        let sorted = by_material.as_ref().and_then(|faces| faces.get(turn));
+        let index = sorted.copied().unwrap_or(turn);
+        let (Some(face), Some(&start)) = (placed.face(index), placed.face_starts().get(index))
+        else {
+            return Err(std::fmt::Error);
+        };
+        let material = materials.get(piece.finish(index));
+        if material != last_material {
+            last_material = material;
+            writeln!(text, "usemtl {}", material.map_or("", String::as_str))?;
+        }
         positions.clear();
         let place = |&point: &u32| placed.points().get(point as usize);
         positions.extend(face.iter().filter_map(place));
         let flat = face_normal(&positions);
         numbers.clear();
-        for _ in face {
+        for corner in (start as usize..).take(face.len()) {
             let curved = curved.as_ref().and_then(|all| all.get(corner));
-            corner += 1;
             let rounded = curved
                 .unwrap_or(&flat)
                 .map(|value| (value * 1e4).round() as i32);
@@ -115,7 +151,7 @@ fn write_faces(
 
 /// Some programs read a name only up to the first space and would join "Leg 1" and "Leg 2". `#`
 /// starts a comment and `\` continues a line.
-fn safe_name(name: &str) -> String {
+pub(super) fn safe_name(name: &str) -> String {
     let is_unsafe = |letter: char| {
         letter.is_whitespace() || letter.is_control() || matches!(letter, '#' | '\\')
     };
@@ -145,11 +181,13 @@ struct Contents<'a> {
     normals: Vec<Vec3>,
     /// For every face the number of the curved surface that it belongs to; 0 if it is flat.
     surfaces: Vec<u32>,
+    /// For every face the number of its material, counted from 1; 0 if there is none.
+    painted: Vec<u32>,
     sections: Vec<Section>,
     objects: Vec<&'a [u8]>,
     /// A group may be left and entered again, so equal names mean the same one.
     groups: Vec<&'a [u8]>,
-    materials: BTreeSet<&'a [u8]>,
+    materials: Vec<&'a [u8]>,
     has_colors: bool,
     loose_parts: usize,
     curves: usize,
@@ -161,12 +199,23 @@ fn read(bytes: &[u8], draft: &mut Draft) -> Result<(), ImportError> {
         return Err(ImportError::WrongFormat);
     }
     let contents = parse(bytes, draft)?;
-    draft.lose(
-        Loss::Materials,
-        contents.materials.len() + usize::from(contents.has_colors),
-    );
+    draft.lose(Loss::Materials, contents.has_colors.into());
     draft.lose(Loss::LooseParts, contents.loose_parts);
     draft.lose(Loss::Curves, contents.curves);
+
+    let mut library = Library::read(draft.companions);
+    // Which material of the draft each one of the file is, as soon as a face has it.
+    let mut materials = vec![None; contents.materials.len()];
+    let mut paint = |draft: &mut Draft, face: usize| {
+        let number = contents
+            .painted
+            .get(face)
+            .map_or(0, |&number| number as usize);
+        let number = number.checked_sub(1)?;
+        let name = contents.materials.get(number)?;
+        let known: &mut Option<Option<u32>> = materials.get_mut(number)?;
+        *known.get_or_insert_with(|| library.take(&String::from_utf8_lossy(name), draft))
+    };
 
     // Where each file point is in the mesh under construction, and which mesh that was.
     let mut own = vec![(usize::MAX, 0_u32); contents.points.len()];
@@ -191,6 +240,7 @@ fn read(bytes: &[u8], draft: &mut Draft) -> Result<(), ImportError> {
                 }
                 face_corners.push(known.1);
             }
+            builder.paint(paint(draft, index));
             builder.surface = contents.surfaces.get(index).copied().unwrap_or(0);
             builder.normals.clear();
             if builder.surface != 0 && !contents.normals.is_empty() {
@@ -210,6 +260,8 @@ fn parse<'a>(bytes: &'a [u8], draft: &mut Draft) -> Result<Contents<'a>, ImportE
         ..Contents::default()
     };
     let mut group_numbers: BTreeMap<&[u8], usize> = BTreeMap::new();
+    let mut material_numbers: BTreeMap<&[u8], u32> = BTreeMap::new();
+    let mut material = 0;
     let (mut object, mut group) = (None, None);
     let mut surface = 0;
     // A line that ends with a backslash goes on in the next one; only long faces do that.
@@ -268,6 +320,7 @@ fn parse<'a>(bytes: &'a [u8], draft: &mut Draft) -> Result<Contents<'a>, ImportE
                 if !continues && contents.corners.len() >= start + 3 {
                     contents.starts.push(contents.corners.len() as u32);
                     contents.surfaces.push(surface);
+                    contents.painted.push(material);
                 } else if !continues {
                     contents.corners.truncate(start);
                     contents.corner_normals.truncate(start);
@@ -295,8 +348,13 @@ fn parse<'a>(bytes: &'a [u8], draft: &mut Draft) -> Result<Contents<'a>, ImportE
                 surface = number.and_then(|word| word.parse().ok()).unwrap_or(0);
             }
             b"usemtl" => {
-                if contents.materials.len() < MAX_NAMES {
-                    contents.materials.insert(name);
+                let next = contents.materials.len() as u32 + 1;
+                let known = material_numbers.get(name).copied();
+                material = known.unwrap_or(0);
+                if known.is_none() && contents.materials.len() < MAX_NAMES {
+                    material_numbers.insert(name, next);
+                    contents.materials.push(name);
+                    material = next;
                 }
             }
             b"l" | b"p" => contents.loose_parts += 1,
@@ -410,12 +468,12 @@ impl<'a> Contents<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::import;
     use super::super::tests::{export_options, flag, import_options, open, short_names};
+    use super::super::{companions, import};
     use super::*;
     use crate::document::{Document, ObjectInfo};
     use crate::edit::Topology;
-    use crate::mesh::Look;
+    use crate::mesh::{Look, MeshData};
     use crate::shapes::Shape;
     use crate::transform::Transform;
 
@@ -676,12 +734,48 @@ f 1//2 2//2 6//2
             ("brokenFaces", 2),
             ("looseParts", 2),
             ("curves", 1),
-            ("materials", 2),
+            // No face has the other one.
+            ("materials", 1),
         ];
         assert_eq!(losses(&text), expected);
         let colored = "v 0 0 0 1 0 0\nv 1 0 0 1 0 0\nv 1 1 0 1 0 0\nf 1 2 3\n";
         assert_eq!(losses(colored), [("materials", 1)]);
         assert_eq!(losses("v 0 0 0 1\nv 1 0 0 1\nv 1 1 0 1\nf 1 2 3\n"), []);
+    }
+
+    /// The looks by slot, with the names, and the slot of every face of the only object.
+    fn painted(text: &str, library: &str) -> (Vec<Option<(String, String)>>, Vec<u16>) {
+        let mut options = import_options("obj");
+        options.companions = vec![library.to_owned()];
+        let imported = import(text.as_bytes(), &options).unwrap();
+        assert_eq!(imported.warnings, []);
+        let mut document = Document::default();
+        imported.command.apply(&mut document).unwrap();
+        let id = document.object_ids().next().unwrap();
+        let mesh = document.mesh_of(id).unwrap();
+        let palette = document.palette_of(id).unwrap();
+        let slots = (0..mesh.slot_count() as u16).map(|slot| {
+            let material = document.material(palette.material(slot)?).unwrap();
+            let name = material.name.custom.clone().unwrap_or_default();
+            Some((name, material.look.color.to_string()))
+        });
+        let faces = (0..mesh.face_count()).map(|face| mesh.slot(face));
+        (slots.collect(), faces.collect())
+    }
+
+    #[test]
+    fn faces_get_the_materials_of_the_second_file() {
+        let faces = "f 1 2 3\nusemtl Mavi boya\nf 1 3 4\nusemtl _ff0000\nf 1 2 4\n\
+                     usemtl Mavi boya\nf 2 3 4\n";
+        let library = "newmtl _ff0000\nKd 1 0 0\nnewmtl Mavi boya\nKd 0 0 1\nnewmtl x\n";
+        let (slots, of_faces) = painted(&format!("mtllib a.mtl\n{SQUARE}{faces}"), library);
+        let named = |name: &str, color: &str| Some((name.to_owned(), color.to_owned()));
+        // A name that only says the colour is none.
+        let expected = [None, named("Mavi boya", "#0000ff"), named("", "#ff0000")];
+        assert_eq!(slots, expected);
+        assert_eq!(of_faces, [0, 1, 2, 1]);
+        assert_eq!(companions(b"mtllib a.mtl", "obj").unwrap(), ["a.mtl"]);
+        assert!(companions(b"mtllib a.mtl", "stl").unwrap().is_empty());
     }
 
     #[test]

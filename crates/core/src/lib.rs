@@ -29,6 +29,7 @@ pub mod io;
 mod journal;
 mod listing;
 mod magnet;
+mod material;
 mod mesh;
 mod mesh_json;
 mod modifiers;
@@ -46,6 +47,7 @@ mod screen;
 mod session;
 pub mod shapes;
 mod sharing;
+mod surfaces;
 mod table;
 mod text;
 mod transform;
@@ -55,7 +57,7 @@ pub use arrange::{AlignTo, Axis};
 #[cfg(feature = "catalog")]
 pub use catalog::{CommandExample, command_examples, command_schema};
 pub use clip::Clip;
-pub use command::{Command, ImportedObject};
+pub use command::{Command, ImportedMaterial, ImportedObject};
 pub use counts::{Counter, Counts, SceneCounts};
 pub use cutting::Role;
 pub use directions::FaceDirections;
@@ -81,7 +83,10 @@ pub use image::{
 pub use journal::{JOURNAL_VERSION, JournalError};
 pub use listing::{Listed, ObjectUpdate};
 pub use magnet::{SnapRest, SnapTo};
-pub use mesh::{Bounds, EdgeLook, Look, MeshData, MeshError};
+pub use material::{
+    Color, LookChange, Material, MaterialId, MaterialInfo, MaterialLook, Paint, PaintHit, Palette,
+};
+pub use mesh::{Bounds, EdgeLook, FaceLook, Look, MeshData, MeshError};
 pub use modifiers::{Beside, End, Modifier, ModifierProblem, StackedModifier, WallSide};
 pub use outline::{Outline, OutlineBody};
 pub use picking::{Ray, RayHit};
@@ -94,5 +99,6 @@ pub use screen::{ScreenArea, ScreenView};
 pub use session::{
     Change, ChangeKind, HistoryInfo, HistoryLimits, HistorySteps, Recovery, Session,
 };
+pub use surfaces::{Footing, Rest, Side, Surface};
 pub use text::{Text, TextAlign};
 pub use transform::Transform;

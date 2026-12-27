@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Transform } from '../session';
 import { createBatches, type SameShape } from './batches';
 import { EDGE_LAYER, SELECTED_LAYER } from './layers';
+import { PLAIN } from './paints';
 
 const at = (x: number, change: Partial<Transform> = {}): Transform => ({
   ...{ position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
@@ -26,6 +27,7 @@ function ball(): BufferGeometry {
 
 const set = (transforms: Transform[], change: Partial<SameShape> = {}): SameShape => ({
   ...{ shape: 7, selected: false, geometry: ball(), edges: null, transforms },
+  paints: transforms.map(() => PLAIN),
   ...change,
 });
 
@@ -85,6 +87,24 @@ describe('createBatches', () => {
     expect(shapes()[0]?.visible).toBe(false);
     batches.follow(eye());
     expect(shapes()[0]).toMatchObject({ visible: true, count: 2 });
+  });
+
+  it('gives each that is seen its own colours', () => {
+    const { batches, shapes } = setUp();
+    const colors = () => {
+      const [shape] = shapes();
+      return [...(shape?.instanceColor?.array ?? [])].slice(0, shape?.count);
+    };
+    const transforms = [at(50), at(0), at(1), at(2)];
+    batches.sync([set(transforms, { paints: [4, 5, PLAIN, 6] })]);
+    batches.follow(eye());
+    expect(colors()).toEqual([5, PLAIN, 6]);
+    // Painted again without being moved.
+    batches.sync([set(transforms, { paints: [4, 5, 7, 6] })]);
+    batches.follow(eye());
+    expect(colors()).toEqual([5, 7, 6]);
+    batches.follow(eye(50));
+    expect(colors()).toEqual([4]);
   });
 
   it('keeps selected ones apart, where the outline finds them', () => {

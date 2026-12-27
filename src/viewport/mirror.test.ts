@@ -1,16 +1,25 @@
 import { InstancedMesh, Mesh, MeshBasicMaterial, PerspectiveCamera } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { CoreSession, MeshReader, ObjectInfo, RenderPart, RenderRoom } from '../session';
+import type {
+  CoreSession,
+  MaterialInfo,
+  MeshReader,
+  ObjectInfo,
+  RenderPart,
+  RenderRoom,
+} from '../session';
 import { asEdited, boundsOf, createSceneMirror } from './mirror';
 import {
   CAGE_LAYER,
   EDGE_LAYER,
+  GLASS_LAYER,
   RESHAPED_LAYER,
   RESULT_LAYER,
   SELECTED_LAYER,
   SURFACE_LAYER,
 } from './layers';
+import { createPaints } from './paints';
 import { graphicsMemory, objectInfo as object } from './testing';
 
 /**
@@ -37,8 +46,10 @@ function fakeSession(objects: ObjectInfo[]) {
       normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
       indices: new Uint32Array([a, b, c]),
       lines: new Uint32Array(withLines ? [a, b, b, c, c, a] : []),
+      slots: new Float32Array(),
     };
   };
+  let materials: readonly MaterialInfo[] = [];
   /** The same list until something changes, and never written into. */
   let listed: ObjectInfo[] = [];
   const list = () => {
@@ -48,6 +59,7 @@ function fakeSession(objects: ObjectInfo[]) {
   };
   const session = {
     objects: list,
+    materials: () => materials,
     withMeshDrawing(meshId, { isKnown, withLines }, read) {
       reads.push(meshId);
       if (isKnown && parts.has(meshId)) {
@@ -57,12 +69,14 @@ function fakeSession(objects: ObjectInfo[]) {
           normals: new Float32Array([1, 0, 0]),
           indices: new Uint32Array([1, 2, 0]),
           lines: new Uint32Array(),
+          slots: new Float32Array(),
         };
         show(part, read);
         return true;
       }
       const count = counts.get(meshId) ?? 1;
-      room = { vertices: 3 * count, indices: 3 * count, lineEnds: withLines ? 6 * count : 0 };
+      const lineEnds = withLines ? 6 * count : 0;
+      room = { vertices: 3 * count, indices: 3 * count, lineEnds, slots: 0 };
       const height = heights.get(meshId) ?? 0;
       rest = Array.from({ length: count }, (_, number) => triangle(number, height, withLines));
       return false;
@@ -85,7 +99,10 @@ function fakeSession(objects: ObjectInfo[]) {
       [room, rest] = [null, []];
     },
   } satisfies Partial<CoreSession>;
-  return { session: session as unknown as CoreSession, reads, parts, heights, counts };
+  const mix = (next: readonly MaterialInfo[]) => {
+    materials = next;
+  };
+  return { session: session as unknown as CoreSession, reads, parts, heights, counts, mix };
 }
 
 function setUp(objects: ObjectInfo[]) {
@@ -98,7 +115,7 @@ function setUp(objects: ObjectInfo[]) {
     ...{ batchSurface: material(), batchEdges: material() },
     ...{ result: material(), resultEdges: material(), cage: material(), tool },
   };
-  const mirror = createSceneMirror(materials, card.gl);
+  const mirror = createSceneMirror(materials, createPaints(), card.gl);
   mirror.sync(fake.session, new Set());
   const meshes = () => mirror.group.children.filter((it): it is Mesh => it instanceof Mesh);
   return { ...fake, objects, card, mirror, meshes, tool };
@@ -156,6 +173,30 @@ describe('createSceneMirror', () => {
     expect(second?.geometry).not.toBe(replaced);
     // Also those with which Three.js has never drawn.
     expect(card.buffers.size).toBe(6);
+  });
+
+  it('draws glass one by one in the light, and with all others where nobody sees through it', () => {
+    const same = { shapeId: 7, meshId: 7 };
+    const objects = [
+      ...[object(1, same), object(2, same)],
+      ...[object(3, { ...same, materials: [1] }), object(4, { ...same, materials: [null, 1] })],
+    ];
+    const { session, mirror, meshes, mix } = setUp(objects);
+    const material = (transparency: number): MaterialInfo => ({
+      ...{ id: 1, name: { key: 'material.color', custom: null, number: 1 }, objects: 2 },
+      look: { color: '#ffffff', metallic: 0, roughness: 0, glow: 0, transparency },
+    });
+    const isGlass = ({ layers }: Mesh) => layers.isEnabled(GLASS_LAYER);
+    mix([material(0.9)]);
+    mirror.sync(session, new Set(), { inBatches: true, withGlass: true });
+    expect(meshes().map(isGlass)).toEqual([true, true]);
+    expect(mirror.showsGlass()).toBe(true);
+    mirror.sync(session, new Set(), { inBatches: true });
+    expect(meshes()).toEqual([]);
+    expect(mirror.showsGlass()).toBe(false);
+    mix([material(0)]);
+    mirror.sync(session, new Set(), { inBatches: true, withGlass: true });
+    expect(meshes()).toEqual([]);
   });
 
   it('overwrites only what is new when points have moved', () => {

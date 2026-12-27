@@ -6,12 +6,12 @@ use super::draft::Draft;
 use super::topology::{Sets, Topology};
 use super::{ElementKind, Outcome, Work};
 use crate::error::CoreError;
-use crate::mesh::MeshData;
+use crate::mesh::{FaceLook, MeshData};
 
 /// One face of the result, before points are taken out.
 struct Outline {
     corners: Vec<u32>,
-    smooth: bool,
+    look: FaceLook,
     /// Without the points that are taken out.
     length: usize,
 }
@@ -89,10 +89,12 @@ pub(super) fn join_faces(
             if face == group {
                 faces.push((outlines.len() as u32, face));
                 outline_of[face as usize] = outlines.len();
-                outlines.push(Outline::new(
-                    corners,
-                    topology.mesh.is_smooth(face as usize),
-                ));
+                let looks = all.iter().map(|&it| topology.mesh.face_look(it as usize));
+                let look = FaceLook {
+                    smooth: topology.mesh.is_smooth(face as usize),
+                    ..FaceLook::between(looks)
+                };
+                outlines.push(Outline::new(corners, look));
             } else {
                 outline_of[face as usize] = outline_of[group as usize];
             }
@@ -103,7 +105,7 @@ pub(super) fn join_faces(
         let corners = topology.points(face).to_vec();
         outlines.push(Outline::new(
             corners,
-            topology.mesh.is_smooth(face as usize),
+            topology.mesh.face_look(face as usize),
         ));
     }
 
@@ -170,7 +172,7 @@ pub(super) fn join_faces(
     for outline in &outlines {
         let stays = |point: &u32| !is_out[*point as usize];
         let corners: Vec<_> = outline.corners.iter().copied().filter(stays).collect();
-        draft.push(&corners, outline.smooth);
+        draft.push(&corners, outline.look);
         if !topology.mesh.edge_looks().is_empty() && corners.len() < outline.corners.len() {
             straighten_looks(&mut draft, topology, &outline.corners, &stays);
         }
@@ -251,11 +253,11 @@ fn bends_less(
 }
 
 impl Outline {
-    fn new(corners: Vec<u32>, smooth: bool) -> Self {
+    fn new(corners: Vec<u32>, look: FaceLook) -> Self {
         Self {
             length: corners.len(),
             corners,
-            smooth,
+            look,
         }
     }
 }

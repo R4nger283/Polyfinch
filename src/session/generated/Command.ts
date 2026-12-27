@@ -11,21 +11,27 @@ import type { ElementTrait } from "./ElementTrait";
 import type { Elements } from "./Elements";
 import type { ExtrudeWay } from "./ExtrudeWay";
 import type { Facing } from "./Facing";
+import type { Footing } from "./Footing";
 import type { GroupId } from "./GroupId";
 import type { ImageDepth } from "./ImageDepth";
 import type { ImageLook } from "./ImageLook";
+import type { ImportedMaterial } from "./ImportedMaterial";
 import type { ImportedObject } from "./ImportedObject";
 import type { KnifePlace } from "./KnifePlace";
+import type { MaterialId } from "./MaterialId";
+import type { MaterialLook } from "./MaterialLook";
 import type { MergeAt } from "./MergeAt";
 import type { MeshData } from "./MeshData";
 import type { Modifier } from "./Modifier";
 import type { ObjectId } from "./ObjectId";
 import type { OriginAt } from "./OriginAt";
 import type { Outline } from "./Outline";
+import type { Paint } from "./Paint";
 import type { Repair } from "./Repair";
 import type { SelectBy } from "./SelectBy";
 import type { SelectHow } from "./SelectHow";
 import type { Shape } from "./Shape";
+import type { Side } from "./Side";
 import type { SimilarBy } from "./SimilarBy";
 import type { Soft } from "./Soft";
 import type { Text } from "./Text";
@@ -41,7 +47,12 @@ shape: Shape,
 /**
  * Where the middle of its base stands, in metres. Z is up, the front faces -Y.
  */
-position: [number, number, number], } } | { "name": "text.add", "params": { text: Text, 
+position: [number, number, number], 
+/**
+ * How it stands there, if not upright as on the ground: for a place on a wall or on
+ * another surface that is not level.
+ */
+on?: Footing, } } | { "name": "text.add", "params": { text: Text, 
 /**
  * Where the middle of its base lies, in metres.
  */
@@ -81,6 +92,11 @@ meshes: Array<MeshData>,
  * 1 to 10 000.
  */
 objects: Array<ImportedObject>, 
+/**
+ * At most 1000. One that is in the scene already, with the same name and look, is used
+ * again; those that no object has are left out.
+ */
+materials?: Array<ImportedMaterial>, 
 /**
  * The name of a group that they all go into; an empty text gives the default name. Only
  * for two objects or more.
@@ -265,9 +281,31 @@ size: [number, number, number], } } | { "name": "object.dropToGround", "params":
 /**
  * At least one.
  */
-objects: Array<ObjectId>, } } | { "name": "object.align", "params": { 
+objects: Array<ObjectId>, } } | { "name": "object.placeOn", "params": { 
 /**
- * At least two.
+ * At least one.
+ */
+objects: Array<ObjectId>, 
+/**
+ * Where the middle of that side comes to, in metres.
+ */
+at: [number, number, number], 
+/**
+ * How they stand there.
+ */
+on: Footing, 
+/**
+ * Which side lies on the surface. Left out, the one on which they stand now: the lowest
+ * one, or one that touches something, as on a wall.
+ */
+side?: Side, 
+/**
+ * How deep they go into the surface, in metres; negative for above it. 0 if it is left
+ * out.
+ */
+depth?: number, } } | { "name": "object.align", "params": { 
+/**
+ * At least two, or one and the anchor.
  */
 objects: Array<ObjectId>, 
 /**
@@ -277,7 +315,12 @@ axis: Axis,
 /**
  * Which side ends up in one line.
  */
-to: AlignTo, } } | { "name": "object.distribute", "params": { 
+to: AlignTo, 
+/**
+ * The one that stays where it is: the others line up with the box around it alone. It
+ * need not be in the list.
+ */
+anchor?: ObjectId, } } | { "name": "object.distribute", "params": { 
 /**
  * At least three.
  */
@@ -391,7 +434,29 @@ objects: Array<ObjectId>,
  * In radians, 0 (every bend is sharp) to half a turn (none is). 0.52 (30 degrees) suits
  * most shapes.
  */
-angle: number, } } | { "name": "object.repair", "params": { 
+angle: number, } } | { "name": "material.add", "params": { 
+/**
+ * At most 100 characters. If another material is called so a number is added. One without
+ * a name disappears together with the last object that has it.
+ */
+text: string, look: MaterialLook, } } | { "name": "material.set", "params": { material: MaterialId, 
+/**
+ * All of it: what is left out is as in new grey paint, and not as it was before.
+ */
+look: MaterialLook, } } | { "name": "material.rename", "params": { material: MaterialId, 
+/**
+ * At most 100 characters; an empty text brings the default name back.
+ */
+text: string, } } | { "name": "material.remove", "params": { material: MaterialId, } } | { "name": "object.setMaterial", "params": { 
+/**
+ * At least one.
+ */
+objects: Array<ObjectId>, 
+/**
+ * `"plain"`, `{ "material": 12 }`, `{ "look": { "color": "#d0342c" } }`, or
+ * `{ "change": { "roughness": 0.1 } }` to keep the rest.
+ */
+paint: Paint, } } | { "name": "object.repair", "params": { 
 /**
  * At least one. Those that need nothing stay as they are.
  */
@@ -775,7 +840,16 @@ segments: number, } } | { "name": "mesh.delete", "params": Record<symbol, never>
 /**
  * `false` shows every face as flat.
  */
-smooth: boolean, } } | { "name": "mesh.markSharp", "params": { 
+smooth: boolean, } } | { "name": "mesh.setMaterial", "params": { 
+/**
+ * `"plain"`, `{ "material": 12 }`, `{ "look": { "color": "#d0342c" } }`, or
+ * `{ "change": { "roughness": 0.1 } }` to keep the rest.
+ */
+paint: Paint, 
+/**
+ * These faces instead of the selected ones, whether they are selected or not.
+ */
+faces?: Array<number>, } } | { "name": "mesh.markSharp", "params": { 
 /**
  * `false` makes the edges look round.
  */

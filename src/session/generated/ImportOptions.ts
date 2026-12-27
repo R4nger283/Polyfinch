@@ -18,4 +18,9 @@ unit?: Unit,
 /**
  * What points up in the file. Without it: the axis in [`FormatInfo`].
  */
-up?: UpAxis, };
+up?: UpAxis, 
+/**
+ * The text of the files that belong to it, see [`companions`]. Without them their materials
+ * are missing.
+ */
+companions?: Array<string>, };

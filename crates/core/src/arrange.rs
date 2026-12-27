@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::document::{Document, ObjectId};
 use crate::error::CoreError;
+use crate::mesh::Bounds;
 
 /// An axis of the world: X points right, Y away from the viewer in the front view, Z up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,19 +50,28 @@ struct Extent {
     max: f32,
 }
 
-/// Lines objects up with the box around all of them.
+/// Lines objects up with the box around all of them, or with the one around an anchor.
 pub(crate) fn align(
     document: &mut Document,
     ids: &BTreeSet<ObjectId>,
     axis: Axis,
     to: AlignTo,
+    anchor: Option<ObjectId>,
 ) -> Result<(), CoreError> {
-    let extents = extents(document, ids, axis, 2)?;
-    let min = extents.iter().map(|e| e.min).fold(f32::INFINITY, f32::min);
-    let max = extents
-        .iter()
-        .map(|e| e.max)
-        .fold(f32::NEG_INFINITY, f32::max);
+    let mut ids = ids.clone();
+    ids.extend(anchor);
+    let extents = extents(document, &ids, axis, 2)?;
+    let holds = |e: &&Extent| anchor.is_some_and(|anchor| e.unit.contains(&anchor));
+    let (min, max) = match extents.iter().find(holds) {
+        Some(anchor) => (anchor.min, anchor.max),
+        None => (
+            extents.iter().map(|e| e.min).fold(f32::INFINITY, f32::min),
+            extents
+                .iter()
+                .map(|e| e.max)
+                .fold(f32::NEG_INFINITY, f32::max),
+        ),
+    };
     for extent in extents {
         let distance = match to {
             AlignTo::Min => min - extent.min,
@@ -115,7 +125,36 @@ pub(crate) fn drop_to_ground(
     Ok(())
 }
 
-/// Objects without any points have no extent and are left out.
+impl Document {
+    /// The box with which `object.align` lines these objects up: the one around all of them and
+    /// what moves along with them, or with an anchor only that one's. `None` if there are not two
+    /// things that could be lined up.
+    pub fn box_to_align(
+        &self,
+        objects: &[ObjectId],
+        anchor: Option<ObjectId>,
+    ) -> Result<Option<Bounds>, CoreError> {
+        let mut ids: BTreeSet<ObjectId> = objects.iter().copied().collect();
+        ids.extend(anchor);
+        for &id in &ids {
+            self.object(id)?;
+        }
+        let boxes = boxes(self, &ids)?;
+        if boxes.len() < 2 {
+            return Ok(None);
+        }
+        let holds = |unit: &BTreeSet<ObjectId>| anchor.is_some_and(|anchor| unit.contains(&anchor));
+        let anchored = boxes.iter().find(|(unit, _)| holds(unit));
+        let all = || {
+            boxes
+                .iter()
+                .map(|&(_, bounds)| bounds)
+                .reduce(Bounds::joined)
+        };
+        Ok(anchored.map(|&(_, bounds)| bounds).or_else(all))
+    }
+}
+
 fn extents(
     document: &Document,
     ids: &BTreeSet<ObjectId>,
@@ -123,19 +162,33 @@ fn extents(
     needed: usize,
 ) -> Result<Vec<Extent>, CoreError> {
     let axis = axis as usize;
-    let mut extents = Vec::new();
+    let boxes = boxes(document, ids)?;
+    if boxes.len() < needed {
+        return Err(CoreError::TooFewSelected { needed });
+    }
+    let extent = |(unit, Bounds { min, max })| Extent {
+        unit,
+        min: min[axis],
+        max: max[axis],
+    };
+    Ok(boxes.into_iter().map(extent).collect())
+}
+
+/// What moves as one thing, and the box around it. Objects without any points have none and are
+/// left out.
+fn boxes(
+    document: &Document,
+    ids: &BTreeSet<ObjectId>,
+) -> Result<Vec<(BTreeSet<ObjectId>, Bounds)>, CoreError> {
+    let mut boxes = Vec::new();
     let is_solid = document.solids();
     for unit in document.units(ids) {
         // What sticks out of a hole is not there.
         if let Some(bounds) = document.exact_bounds_of_model(&unit, &is_solid)? {
-            let (min, max) = (bounds.min[axis], bounds.max[axis]);
-            extents.push(Extent { unit, min, max });
+            boxes.push((unit, bounds));
         }
     }
-    if extents.len() < needed {
-        return Err(CoreError::TooFewSelected { needed });
-    }
-    Ok(extents)
+    Ok(boxes)
 }
 
 fn shift(
@@ -170,9 +223,7 @@ mod tests {
             .map(|&(x, size)| {
                 let shape = Shape::Cube { size };
                 let position = [x, 0.0, 0.0];
-                Command::AddObject { shape, position }
-                    .apply(document)
-                    .unwrap();
+                Command::add(shape, position).apply(document).unwrap();
                 *document.selection().first().unwrap()
             })
             .collect()
@@ -206,9 +257,64 @@ mod tests {
         ] {
             let mut document = Document::default();
             let ids = cubes(&mut document, &[(0.0, 2.0), (4.0, 1.0)]);
-            align(&mut document, &set(&ids), Axis::X, to).unwrap();
+            align(&mut document, &set(&ids), Axis::X, to, None).unwrap();
             assert_spans(&document, &ids, &expected);
         }
+    }
+
+    #[test]
+    fn an_anchor_stays_and_the_others_come_to_it() {
+        for (to, expected) in [
+            (AlignTo::Min, (3.5, 5.5)),
+            (AlignTo::Center, (3.0, 5.0)),
+            (AlignTo::Max, (2.5, 4.5)),
+        ] {
+            let mut document = Document::default();
+            let ids = cubes(&mut document, &[(0.0, 2.0), (4.0, 1.0)]);
+            // It need not be in the list.
+            for given in [&ids[..], &ids[..1]] {
+                let mut document = document.clone();
+                align(&mut document, &set(given), Axis::X, to, Some(ids[1])).unwrap();
+                assert_spans(&document, &ids, &[expected, (3.5, 4.5)]);
+            }
+            let alone = align(&mut document, &set(&ids[1..]), Axis::X, to, Some(ids[1]));
+            assert_eq!(alone, Err(CoreError::TooFewSelected { needed: 2 }));
+        }
+    }
+
+    #[test]
+    fn the_handles_stand_where_things_will_line_up() {
+        let mut document = Document::default();
+        let ids = cubes(&mut document, &[(0.0, 2.0), (4.0, 1.0), (9.0, 1.0)]);
+        let sides = |objects: &[ObjectId], anchor| {
+            let found = document.box_to_align(objects, anchor).unwrap();
+            found.map(|found| (found.min[0], found.max[0]))
+        };
+        assert_eq!(sides(&ids, None), Some((-1.0, 9.5)));
+        assert_eq!(sides(&ids[..2], None), Some((-1.0, 4.5)));
+        assert_eq!(sides(&ids, Some(ids[1])), Some((3.5, 4.5)));
+        assert_eq!(sides(&ids[..1], Some(ids[1])), Some((3.5, 4.5)));
+        for objects in [&ids[..1], &[]] {
+            assert_eq!(sides(objects, None), None);
+        }
+        assert_eq!(sides(&ids[..1], Some(ids[0])), None);
+        assert!(document.box_to_align(&[ObjectId(99)], None).is_err());
+    }
+
+    #[test]
+    fn what_moves_along_with_the_anchor_belongs_to_it() {
+        let mut document = Document::default();
+        let ids = cubes(&mut document, &[(0.0, 1.0), (4.0, 1.0), (6.0, 1.0)]);
+        document.attach(&set(&ids[2..]), ids[1]).unwrap();
+        align(
+            &mut document,
+            &set(&ids),
+            Axis::X,
+            AlignTo::Max,
+            Some(ids[1]),
+        )
+        .unwrap();
+        assert_spans(&document, &ids, &[(5.5, 6.5), (3.5, 4.5), (5.5, 6.5)]);
     }
 
     #[test]
@@ -225,7 +331,7 @@ mod tests {
             axes_of: None,
         };
         rotate.apply(&mut document).unwrap();
-        align(&mut document, &set(&ids), Axis::X, AlignTo::Min).unwrap();
+        align(&mut document, &set(&ids), Axis::X, AlignTo::Min, None).unwrap();
         let edge = -std::f32::consts::FRAC_1_SQRT_2;
         assert_spans(&document, &ids, &[(edge, -edge), (edge, edge + 1.0)]);
     }
@@ -252,7 +358,7 @@ mod tests {
         let mut document = Document::default();
         let ids = cubes(&mut document, &[(0.0, 1.0), (3.0, 1.0)]);
         assert_eq!(
-            align(&mut document, &set(&ids[..1]), Axis::Z, AlignTo::Min),
+            align(&mut document, &set(&ids[..1]), Axis::Z, AlignTo::Min, None),
             Err(CoreError::TooFewSelected { needed: 2 })
         );
         assert_eq!(

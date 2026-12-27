@@ -30,6 +30,7 @@
     "editingEnded": "Added: {{name}}. Editing has ended. To go on, select your object and press Edit.",
     "pictureAdded": "Picture added: {{name}}. You can type its real width in the properties.",
     "exported": "Exported: {{name}}",
+    "exportedWith": "Exported: {{name}}. Its colors are in {{materials}}; keep both in the same folder.",
     "shapeKept": "“{{name}}” is now in My Shapes. Type another name if you like.",
     "shapeDamaged": "“{{name}}” could not be opened: its file is damaged. Delete it and add the shape again.",
     "linksCut": "Linked copies are not linked any more: editing one no longer changes the other. Undo if you did not want that.",
@@ -168,7 +169,7 @@
     "label": "Light theme",
     "dark": "Dark",
     "light": "Light",
-    "description": "Changes the colours of the window."
+    "description": "Changes the colors of the window."
   },
   "toolbar": {
     "label": "Tools",
@@ -304,6 +305,11 @@
       "description": "Objects become transparent, so you see what is behind and inside them.",
       "blender": "X-Ray"
     },
+    "material": {
+      "name": "Material",
+      "description": "What the model would really look like: metal shines, and glass lets you see through.",
+      "blender": "Material Preview"
+    },
     "viewSettings": {
       "name": "View Settings",
       "description": "Choose what can be seen besides the model: the grid, the axes, the face directions and the numbers of the scene.",
@@ -313,9 +319,14 @@
       "name": "Drop to Ground",
       "description": "Puts an object that floats or is below the ground exactly on the ground."
     },
+    "place": {
+      "name": "Put on a Face",
+      "description": "Hold an object and drag it onto a face of another one: it turns and stands exactly on that face, like a shelf on a wall or a lid on a box.",
+      "blender": "Snap to Face, Align Rotation to Target"
+    },
     "align": {
       "name": "Align",
-      "description": "Lines up the selected objects or makes the gaps between them equal.",
+      "description": "Lines up the selected objects or makes the gaps between them equal. Click one of them and it stays where it is, and the others line up with it.",
       "blender": "Align Objects"
     },
     "addCube": {
@@ -450,7 +461,7 @@
     },
     "settings": {
       "name": "Settings",
-      "description": "Language, colours, unit of length and navigation.",
+      "description": "Language, colors, unit of length and navigation.",
       "blender": "Preferences"
     },
     "shortcuts": {
@@ -902,6 +913,16 @@
       "name": "Combine with Another Object",
       "description": "Cuts the other object out of this one, joins them, or keeps only what they have in common. Move the other object, and the result follows.",
       "blender": "Boolean"
+    },
+    "mixColor": {
+      "name": "Other Color",
+      "description": "Mix any color: choose its strength and brightness in the square, and its hue in the strip below.",
+      "blender": "Base Color"
+    },
+    "takeColor": {
+      "name": "Pick Up Color",
+      "description": "Click a place on the model: what is selected gets the color there.",
+      "blender": "Eyedropper"
     }
   },
   "command": {
@@ -919,6 +940,7 @@
       "setTransform": "Changing position and angle",
       "setSize": "Changing the size",
       "dropToGround": "Dropping to the ground",
+      "placeOn": "Putting on a face",
       "rename": "Renaming",
       "setVisible": "Hiding / showing",
       "align": "Aligning",
@@ -935,6 +957,7 @@
       "setOrigin": "Moving the center point",
       "applyTransform": "Applying the transform",
       "makeUnique": "Making the shape independent",
+      "setMaterial": "Color",
       "setSmooth": "Surface look",
       "smoothByAngle": "Smooth by angle"
     },
@@ -960,6 +983,12 @@
       "create": "Grouping",
       "dissolve": "Ungrouping",
       "rename": "Renaming a group"
+    },
+    "material": {
+      "add": "Adding a material",
+      "set": "Changing a material",
+      "rename": "Renaming a material",
+      "remove": "Removing a material"
     },
     "edit": {
       "start": "Starting to edit",
@@ -1011,6 +1040,7 @@
       "flip": "Flipping faces",
       "fixFacing": "Fixing the face direction",
       "setSmooth": "Surface look",
+      "setMaterial": "Color",
       "markSharp": "Edge sharpness",
       "separate": "Separating"
     },
@@ -1368,6 +1398,8 @@
     "join": "Join where they touch",
     "riseOfEach": "Rise of each",
     "level": "Smoothness",
+    "base": "Side it stands on",
+    "sunk": "Sunk in",
     "thickness": "Thickness",
     "wallThickness": "Wall thickness",
     "inside": "Inside",
@@ -1466,7 +1498,10 @@
       "weld": "take a point, let go on another one",
       "rip": "take an edge or a point and pull",
       "bisect": "draw a line right across the model",
-      "sketch": "click the corners, or hold and draw"
+      "sketch": "click the corners, or hold and draw",
+      "place": "hold an object, let go on a face of another one",
+      "align": "click a button; click the object that shall stay",
+      "takeColor": "click where the color you want is"
     },
     "sketch": {
       "half": "draw one half beside the dashed line",
@@ -1502,7 +1537,9 @@
       "number": "Type a number: exact value",
       "length": "Type a length, such as 30 cm",
       "cuts": "Type a number: how many cuts",
-      "percent": "Type a number: percent"
+      "percent": "Type a number: percent",
+      "turn": "[Wheel] or [←] [→] turn it",
+      "degrees": "Type a number: degrees"
     },
     "mouse": {
       "orbit": "Drag with the [Middle button], or [Alt] + [Left button]",
@@ -1520,7 +1557,8 @@
       "move": "drag a part or an arrow",
       "bisect": "cuts the selection; click outside for all"
     },
-    "onlySelectedFaces": "only the selected faces"
+    "onlySelectedFaces": "only the selected faces",
+    "inTheMiddle": "right in the middle"
   },
   "error": {
     "gpu": {
@@ -1577,7 +1615,8 @@
     "document": {
       "objectNotFound": "This object is no longer in the scene (number {{id}}). Choose another one in the Scene List.",
       "corrupt": "Information about a model in the scene is missing (number {{id}}). Start the app again.",
-      "groupNotFound": "This group no longer exists (number {{id}}). Choose another one in the Scene List."
+      "groupNotFound": "This group no longer exists (number {{id}}). Choose another one in the Scene List.",
+      "materialNotFound": "This material no longer exists (number {{id}}). Choose another one."
     },
     "object": {
       "outOfRange": "The object would have moved too far away or become too large or too small, so it was not changed. Try a value closer to the current one.",
@@ -1727,6 +1766,70 @@
   "dialog": {
     "close": "Close"
   },
+  "color": {
+    "title": "Color",
+    "readyOnes": "Ready-made colors",
+    "plain": "No color",
+    "plainHelp": "Takes the paint off: the model looks like clay again.",
+    "inModel": "Other colors in this model",
+    "mix": "Strength and brightness",
+    "mixed": "Strength {{strength}}, brightness {{brightness}}",
+    "hue": "Hue",
+    "code": "Color code",
+    "ready": {
+      "white": "White",
+      "grey": "Gray",
+      "black": "Black",
+      "brown": "Brown",
+      "skin": "Skin",
+      "red": "Red",
+      "orange": "Orange",
+      "yellow": "Yellow",
+      "lime": "Lime",
+      "green": "Green",
+      "turquoise": "Turquoise",
+      "blue": "Blue",
+      "navy": "Navy",
+      "purple": "Purple",
+      "pink": "Pink"
+    }
+  },
+  "material": {
+    "color": "Color",
+    "plastic": "Plastic",
+    "glossy": "Glossy",
+    "matte": "Matte",
+    "glowing": "Glowing",
+    "gold": "Gold",
+    "steel": "Steel",
+    "copper": "Copper",
+    "chrome": "Chrome",
+    "glass": "Glass",
+    "colouredGlass": "Colored Glass",
+    "frostedGlass": "Frosted Glass",
+    "porcelain": "Porcelain",
+    "wood": "Wood",
+    "stone": "Stone",
+    "clay": "Clay",
+    "rubber": "Rubber"
+  },
+  "materials": {
+    "title": "Material",
+    "readyOnes": "Ready-made materials",
+    "pullHelp": "Click one, or drag it onto your model.",
+    "inColor": "{{material}}, {{color}}",
+    "metallic": "Metallic",
+    "roughness": "Roughness",
+    "transparency": "Transparency",
+    "glow": "Glow",
+    "name": "Name of the material",
+    "everywhere": "Change it in all {{objects}} objects that have this material",
+    "inModel": "Materials in this model",
+    "usedBy_one": "{{count}} object has it.",
+    "usedBy_other": "{{count}} objects have it.",
+    "remove": "Delete the material {{name}}",
+    "removeHelp": "Objects that have it are left without a color."
+  },
   "myShapes": {
     "title": "My Shapes",
     "hint": "Click a shape to add it to the scene. They are the same in every project.",
@@ -1754,7 +1857,7 @@
       "off": "I will look"
     },
     "description": "Every change takes effect at once and is saved by itself.",
-    "theme": "Colours",
+    "theme": "Colors",
     "unit": {
       "label": "Unit of length",
       "choose": "Automatic",
@@ -1839,6 +1942,7 @@
   },
   "align": {
     "title": "Align",
+    "anchor": "Stays here",
     "distribute": "Equal gaps",
     "distributeDescription": "The two outermost ones stay in place. Needs at least three objects.",
     "x": {
@@ -1892,13 +1996,13 @@
       "looseParts": "Lines and points without a face that were left out: {{count}}.",
       "curves": "Curved surfaces that were left out: {{count}}. Turn them into a mesh in the program that made the model and export it again.",
       "emptyObjects": "Objects with nothing to see that were left out: {{count}}.",
-      "materials": "Colours and materials that were left out: {{count}}. The model has one plain colour.",
+      "materials": "Colors and materials that were left out: {{count}}. Those parts have one plain color.",
       "textures": "Pictures on the surface that were left out: {{count}}.",
       "skins": "Skeletons that were left out: {{count}}. The model may stand differently.",
       "animations": "Animations that were left out: {{count}}.",
       "shapeKeys": "Changes of shape (such as facial expressions) that were left out: {{count}}. The model came in its first shape.",
       "unknownExtensions": "Extra features in the file that Polyfinch does not know: {{count}}. If something is missing, save the model as STL or OBJ and try that.",
-      "colours": "Colours of the drawing that were left out: {{count}}. Each one became a part of its own; to keep them apart, one stands a little higher than the other.",
+      "colours": "Color gradients and patterns in the drawing that became one plain color: {{count}}.",
       "texts": "Texts in the drawing that were left out: {{count}}. Turn them into paths in the drawing program and try again, or use the Text tool here.",
       "pictures": "Pictures inside the drawing that were left out: {{count}}.",
       "drawingEffects": "Effects of the drawing such as masks, shadows and blur that were left out: {{count}}. Some places may look different."
@@ -1987,8 +2091,8 @@
       "one": "One body",
       "separate": "Separate parts",
       "note": {
-        "one": "Everything is printed together, in one colour.",
-        "separate": "For printing in several colours. If the printing program asks whether it is one object with several parts, say Yes."
+        "one": "Everything is printed together, in one color.",
+        "separate": "For printing in several colors. If the printing program asks whether it is one object with several parts, say Yes."
       }
     },
     "unit": {
@@ -2135,6 +2239,14 @@
     "at": {
       "center": "All in the middle",
       "eachPiece": "Piece by piece"
+    },
+    "base": {
+      "bottom": "Bottom",
+      "top": "Top",
+      "front": "Front",
+      "back": "Back",
+      "left": "Left",
+      "right": "Right"
     },
     "part": {
       "front": "One side",

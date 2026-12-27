@@ -257,24 +257,24 @@ impl<'a> Regions<'a> {
             if is_turned(self.region_of_face[face as usize] as usize) {
                 corners = turned(&corners);
             }
-            draft.push(&corners, mesh.is_smooth(face as usize));
+            draft.push(&corners, mesh.face_look(face as usize));
         }
         for &face in &self.faces {
             let region = self.region_of_face[face as usize] as usize;
-            let smooth = mesh.is_smooth(face as usize);
+            let look = mesh.face_look(face as usize);
             for corner in topology.corners(face).filter(|&c| self.is_rim(c)) {
                 let next = topology.next(corner);
                 let (a, b) = (topology.point(corner), topology.point(next));
                 let wall = [a, b, top(next), top(corner)];
                 match is_turned(region) {
-                    true => draft.push(&turned(&wall), smooth),
-                    false => draft.push(&wall, smooth),
+                    true => draft.push(&turned(&wall), look),
+                    false => draft.push(&wall, look),
                 }
             }
             if is_closed(region) {
                 match is_turned(region) {
-                    true => draft.push(topology.points(face), smooth),
-                    false => draft.push(&turned(topology.points(face)), smooth),
+                    true => draft.push(topology.points(face), look),
+                    false => draft.push(&turned(topology.points(face)), look),
                 }
             }
         }

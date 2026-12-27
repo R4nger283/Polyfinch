@@ -9,9 +9,10 @@ use crate::mesh::MeshData;
 use crate::render::{Curves, corners_of};
 use crate::triangulate::triangulate;
 
-/// Every point of a mesh is a vertex. A vertex has one normal, so that is enough where all faces
-/// around the point look like one curved surface. Everywhere else each corner at the point has a
-/// vertex of its own: the first one that of the point, and the others come after all points.
+/// Every point of a mesh is a vertex. A vertex has one normal and one slot, so that is enough where
+/// all faces around the point look like one curved surface of one material. Everywhere else each
+/// corner at the point has a vertex of its own: the first one that of the point, and the others
+/// come after all points.
 ///
 /// A vertex for every corner would be three to six times as many: as much more memory, and as much
 /// more to do for the graphics card.
@@ -39,7 +40,7 @@ impl Shared {
 
     pub fn look_at(&mut self, mesh: &MeshData, curves: &mut Curves, points: Range<u32>) {
         for point in points {
-            if !curves.is_one_surface(mesh, point) {
+            if !curves.is_one_surface(mesh, point) || !has_one_slot(mesh, curves, point) {
                 self.split(point, curves.corners().at(point).len());
             }
         }
@@ -112,9 +113,25 @@ impl Shared {
     }
 }
 
+fn has_one_slot(mesh: &MeshData, curves: &Curves, point: u32) -> bool {
+    if mesh.slot_count() < 2 {
+        return true;
+    }
+    let corners = curves.corners().at(point).iter();
+    let mut slots = corners.map(|&corner| slot_at(mesh, curves, corner));
+    slots
+        .next()
+        .is_none_or(|first| slots.all(|slot| slot == first))
+}
+
+fn slot_at(mesh: &MeshData, curves: &Curves, corner: u32) -> u16 {
+    mesh.slot(curves.corners().face(mesh, corner) as usize)
+}
+
 /// What to write for a mesh with such vertices.
 impl RenderPart {
     pub(super) fn add_points(&mut self, mesh: &MeshData, curves: &mut Curves, points: Range<u32>) {
+        let has_slots = mesh.slot_count() > 1;
         self.add([points.start, 0, 0], |part| {
             for point in points {
                 let first = curves.corners().at(point).first().copied();
@@ -123,6 +140,10 @@ impl RenderPart {
                 part.positions
                     .extend_from_slice(&mesh.points()[point as usize]);
                 part.normals.extend_from_slice(&normal);
+                if has_slots {
+                    let slot = first.map_or(0, |corner| slot_at(mesh, curves, corner));
+                    part.slots.push(f32::from(slot));
+                }
             }
         });
     }
@@ -139,6 +160,7 @@ impl RenderPart {
         let Some(&(_, first)) = split.first() else {
             return;
         };
+        let has_slots = mesh.slot_count() > 1;
         self.add([first, 0, 0], |part| {
             for &(point, _) in split {
                 for number in 1..curves.corners().at(point).len() {
@@ -147,6 +169,9 @@ impl RenderPart {
                         .extend_from_slice(&mesh.points()[point as usize]);
                     part.normals
                         .extend_from_slice(&curves.normal(mesh, corner, point));
+                    if has_slots {
+                        part.slots.push(f32::from(slot_at(mesh, curves, corner)));
+                    }
                 }
             }
         });

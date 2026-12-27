@@ -49,13 +49,46 @@ fn found(document: &Document) -> Vec<Found> {
     infos.iter().map(look).collect()
 }
 
-/// Nothing is left out but the colours if there are several.
+/// Nothing is left out.
 fn taken(content: &str) -> Vec<Found> {
     let (document, warnings) = open(drawing(content).as_bytes(), "svg");
-    let all = found(&document);
-    let colours = (all.len() > 1).then_some(("colours", all.len() as u32));
-    assert_eq!(short_names(&warnings), Vec::from_iter(colours));
-    all
+    assert_eq!(short_names(&warnings), []);
+    found(&document)
+}
+
+/// The colour of every object.
+fn colours(content: &str) -> (Vec<Option<String>>, Vec<(&'static str, u32)>) {
+    let (document, warnings) = open(drawing(content).as_bytes(), "svg");
+    let colour = |id| {
+        let material = document.palette_of(id).unwrap().material(0)?;
+        Some(document.material(material).unwrap().look.color.to_string())
+    };
+    let colours = document.object_ids().map(colour).collect();
+    (colours, short_names(&warnings))
+}
+
+#[test]
+fn objects_have_the_colours_of_the_drawing() {
+    let square = |x: u32, fill: &str| format!("<rect x='{x}' width='9' height='9' {fill}/>");
+    let some = |colour: &str| Some(colour.to_owned());
+    let red = square(0, "fill='#d0342c'");
+    assert_eq!(colours(&red), (vec![some("#d0342c")], vec![]));
+    // Nobody chose this black, unless there is something else beside it.
+    assert_eq!(colours(&square(0, "")), (vec![None], vec![]));
+    let two = square(0, "") + &square(20, "fill='white'");
+    assert_eq!(
+        colours(&two),
+        (vec![some("#000000"), some("#ffffff")], vec![])
+    );
+    let fade = "<linearGradient id='a'><stop offset='0' stop-color='#ff0000'/>\
+                <stop offset='1' stop-color='#0000ff'/></linearGradient>";
+    let fade = format!(
+        "{fade}{}{}",
+        square(0, "fill='url(#a)'"),
+        square(20, "fill='#ffffff'")
+    );
+    let expected = vec![some("#800080"), some("#ffffff")];
+    assert_eq!(colours(&fade), (expected, vec![("colours", 1)]));
 }
 
 fn refused(file: &str) -> ImportError {

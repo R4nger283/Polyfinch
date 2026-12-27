@@ -33,6 +33,11 @@ sharp?: Array<[number, number]>,
  */
 soft?: Array<[number, number]>, 
 /**
+ * For every face which place in the list of materials of its object it has, counted from 0.
+ * Left out if all have the first.
+ */
+slots?: Array<number>, 
+/**
  * What it was written from, so that the words can still be changed.
  */
 text?: Text, };

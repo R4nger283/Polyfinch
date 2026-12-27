@@ -200,6 +200,7 @@ mod tests {
         let command = Command::AddObject {
             shape: CUBE,
             position,
+            on: None,
         };
         command.apply(document).unwrap();
         position
@@ -255,9 +256,7 @@ mod tests {
             segments: 1,
         };
         let position = [0.0; 3];
-        Command::AddObject { shape, position }
-            .apply(&mut document)
-            .unwrap();
+        Command::add(shape, position).apply(&mut document).unwrap();
         assert_eq!(document.place_for(&CUBE, [2.0, 0.0]), Ok([2.0, 0.0, 0.0]));
         let ids: Vec<_> = document.object_ids().collect();
         let [x, y, z] = document.offset_for_copies(&ids).unwrap();

@@ -6,6 +6,7 @@ import type { ModifierInfo } from "./ModifierInfo";
 import type { ModifierProblem } from "./ModifierProblem";
 import type { ObjectId } from "./ObjectId";
 import type { ObjectName } from "./ObjectName";
+import type { Palette } from "./Palette";
 import type { Role } from "./Role";
 import type { Text } from "./Text";
 import type { Transform } from "./Transform";
@@ -32,6 +33,11 @@ sourceId: MeshId,
  * Bounds of the source, before the transform.
  */
 sourceMin: [number, number, number], sourceMax: [number, number, number], 
+/**
+ * What its faces are painted with, by their slots, also the edited ones: those of the source
+ * come first. Empty when everything is plain.
+ */
+materials: Palette, 
 /**
  * The effects, in the order in which they are applied.
  */

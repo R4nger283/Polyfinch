@@ -16,6 +16,7 @@ export function takeFirstSteps(session: CoreSession): void {
     });
     session.groups();
     session.images();
+    session.materials();
     session.history();
     session.steps();
     session.counts();

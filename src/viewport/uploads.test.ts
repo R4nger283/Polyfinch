@@ -16,6 +16,7 @@ import { initSync } from '../../crates/core-wasm/pkg/polyfinch_core.js';
 import { createSession, type Command, type CoreSession, type MeshId } from '../session';
 import { createElementOverlay } from './elements';
 import { createSceneMirror } from './mirror';
+import { createPaints } from './paints';
 import { graphicsMemory } from './testing';
 import type { ViewportTheme } from './theme';
 
@@ -90,7 +91,7 @@ function view() {
     ...{ batchSurface: material(), batchEdges: material() },
     ...{ cage: material(), tool: material() },
   };
-  const mirror = createSceneMirror(materials, card.memory.gl);
+  const mirror = createSceneMirror(materials, createPaints(), card.memory.gl);
   const overlay = createElementOverlay(theme);
   return {
     card,

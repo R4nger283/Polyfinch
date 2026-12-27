@@ -219,6 +219,14 @@ export const SymmetrizeIcon = icon(
   </>,
 );
 export const AlignToolIcon = icon('AlignToolIcon', <path d="M4 3v18M7 7h13v3H7zM7 14h8v3H7z" />);
+/** A block with something on its side. */
+export const PlaceToolIcon = icon(
+  'PlaceToolIcon',
+  <>
+    <path d="M3 7.5L11 4l8 3.5v9L11 20l-8-3.5zM3 7.5L11 11l8-3.5M11 11v9" />
+    <path d="M13.5 13l3-1.3v3.4l-3 1.3z" fill="currentColor" />
+  </>,
+);
 export const DropToGroundIcon = icon(
   'DropToGroundIcon',
   <path d="M8 3h8v6H8zM12 11v6M9.5 14.5L12 17l2.5-2.5M4 21h16" />,
@@ -289,6 +297,14 @@ export const XrayIcon = icon(
   <>
     <path d="M12 3l8 4v10l-8 4-8-4V7zM4 7l8 4 8-4M12 11v10" />
     <path d="M4 17l8-4 8 4M12 3v10" strokeDasharray="1.5 3" />
+  </>,
+);
+/** A ball with a light on it. */
+export const MaterialIcon = icon(
+  'MaterialIcon',
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M7 11a5 5 0 0 1 4-4M16.5 15.5a6 6 0 0 1-3 2" />
   </>,
 );
 export const ViewSettingsIcon = icon(
@@ -803,5 +819,21 @@ export const OriginCenterIcon = icon(
   <>
     <path d="M5 4h14v14H5z" />
     {dot(12, 11)}
+  </>,
+);
+
+/** A drop of paint in a circle of colours. */
+export const MixColorIcon = icon(
+  'MixColorIcon',
+  <>
+    <path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.9 0-1.4-1-1.6-1-2.8 0-1 .8-1.8 1.9-1.8H17a4 4 0 0 0 4-4C21 6.300 17 3 12 3z" />
+    <path d="M7.500 12.500h.01M8.500 8h.01M13 6.700h.01M17 9.500h.01" strokeWidth={2.5} />
+  </>,
+);
+/** A pipette with a drop. */
+export const TakeColorIcon = icon(
+  'TakeColorIcon',
+  <>
+    <path d="M13.500 6.500l4 4M12 8l4.500-4.200a2.300 2.300 0 0 1 3.300 3.300L15.500 11.500M12 8L5.500 14.500 4.500 19.500 9.500 18.500 15.500 12" />
   </>,
 );

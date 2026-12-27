@@ -11,12 +11,13 @@ use super::draft::Draft;
 use super::merge::sorted;
 use super::space::{area_normal, exact};
 use super::topology::{Sets, Topology};
+use crate::mesh::FaceLook;
 
 /// What is left of a face, or of a part of it. With two corners it is only an edge.
 pub(super) struct Rest {
     pub face: u32,
     pub corners: Vec<u32>,
-    pub smooth: bool,
+    pub look: FaceLook,
 }
 
 /// Faces with the same corners in the same order, seen from either side.
@@ -70,10 +71,10 @@ pub(super) fn without_doubles(
     let mut is_out = vec![false; rests.len()];
     let mut pairs = vec![];
     for stack in stacks {
-        let is_smooth = stack.members.iter().any(|&(rest, _)| rests[rest].smooth);
+        let look = FaceLook::between(stack.members.iter().map(|&(rest, _)| rests[rest].look));
         for &(rest, _) in &stack.members {
             is_out[rest] = true;
-            rests[rest].smooth = is_smooth;
+            rests[rest].look = look;
         }
         let in_front = stack.members.iter().filter(|member| member.1).count();
         let behind = stack.members.len() - in_front;

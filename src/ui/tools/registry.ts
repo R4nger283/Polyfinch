@@ -57,6 +57,8 @@ import { effectTools } from './effectTools';
 import { formTools } from './formTools';
 import { finderTools } from './finderTools';
 import { groupSelected, holeTool } from './holeTool';
+import { colorTools } from '../color/colorTools';
+import { goToProperty } from './goToProperty';
 import { watchLinks } from './links';
 import { addNew, resized, scaleForNew } from './newShapes';
 import { partTools } from './partTools';
@@ -133,6 +135,7 @@ export interface ToolDefinition {
     /** In the properties of objects, and in the menu there. */
     | 'effects'
     | 'effect'
+    | 'color'
     | 'surface'
     | 'cleanup'
     | 'form'
@@ -151,6 +154,8 @@ export interface ToolDefinition {
    * while no object is being edited.
    */
   isOn?(ui: UiState, edited: EditState | null): boolean;
+  /** What it adds, for tools whose button can be pulled into the 3D view. */
+  shape?: (context: ToolContext) => Shape;
   /** May throw a `CoreError`; `runTool` turns it into a message. */
   run(context: ToolContext): void;
 }
@@ -179,6 +184,7 @@ function shapeTool(
   level: Level = 'basic',
   group: ToolDefinition['group'] = 'shape',
 ): ToolDefinition {
+  const shape = ({ viewport }: ToolContext) => resized(usual, scaleForNew(viewport));
   return {
     id: `add${name}`,
     command: 'object.add',
@@ -189,8 +195,9 @@ function shapeTool(
     level,
     group,
     mode: 'object',
+    shape,
     run(context) {
-      addNew(context, resized(usual, scaleForNew(context.viewport)));
+      addNew(context, shape(context));
     },
   };
 }
@@ -307,13 +314,8 @@ function selectionTool(
   };
 }
 
-/** Opens the properties and puts the focus on a part of them that exists only for a selection. */
-function goToProperty(tutorialId: string) {
-  useUi.getState().showPanel('properties');
-  requestAnimationFrame(() => {
-    document.querySelector<HTMLElement>(`[data-tutorial-id="${tutorialId}"]`)?.focus();
-  });
-}
+/** So far out the handles for lining up stand beside the objects, in CSS pixels. */
+const ROOM_FOR_HANDLES = 64;
 
 /** The toolbar, the shortcuts and (later) command search and lessons all read this one list. */
 export const tools: readonly ToolDefinition[] = [
@@ -510,6 +512,7 @@ export const tools: readonly ToolDefinition[] = [
   },
   shadingTool('wireframe', 'KeyT', icons.WireframeIcon),
   shadingTool('xray', 'KeyX', icons.XrayIcon),
+  shadingTool('material', 'Digit4', icons.MaterialIcon),
   {
     id: 'viewSettings',
     command: null,
@@ -683,6 +686,11 @@ export const tools: readonly ToolDefinition[] = [
     },
   },
   {
+    ...modeTool('place', 'place', 'object.placeOn', 'KeyU', icons.PlaceToolIcon, 'object'),
+    shortcut: { code: 'KeyU', ctrl: true },
+    group: 'object',
+  },
+  {
     id: 'align',
     command: 'object.align',
     icon: icons.AlignToolIcon,
@@ -692,11 +700,20 @@ export const tools: readonly ToolDefinition[] = [
     level: 'basic',
     group: 'object',
     mode: 'object',
-    run({ session }) {
+    isOn: ({ activeTool }, edited) => edited === null && activeTool === 'align',
+    run({ session, viewport }) {
+      const { activeTool, activateTool } = useUi.getState();
+      if (activeTool === 'align') {
+        activateTool('move');
+        return;
+      }
       const needed = 2;
       if (requireSelection(session).length < needed) {
         throw new CoreError('selection.tooFew', 'error.selection.tooFew', { needed });
       }
+      activateTool('align');
+      // Its handles stand around all of them.
+      viewport.bringIntoView(ROOM_FOR_HANDLES);
       goToProperty('align.x.min');
     },
   },
@@ -850,6 +867,7 @@ export const tools: readonly ToolDefinition[] = [
   ...turnTools,
   ...finderTools,
   ...effectTools,
+  ...colorTools,
 
   dialogTool('commandSearch', 'commands', 'Space', Search),
   {

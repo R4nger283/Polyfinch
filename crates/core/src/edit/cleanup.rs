@@ -13,7 +13,7 @@ use super::space::area_normal;
 use super::topology::{Sets, Topology};
 use super::{ElementKind, Elements, Outcome, Work};
 use crate::error::CoreError;
-use crate::mesh::MeshData;
+use crate::mesh::{FaceLook, MeshData};
 use crate::shapes::{SIZE_RANGE, ShapeError};
 
 /// Makes one point out of those that lie no farther apart than `distance`, in metres.
@@ -183,9 +183,9 @@ pub(crate) fn close_holes(work: &Work, most_edges: u32) -> Result<Outcome, CoreE
     }
     let first_new = draft.face_count();
     for hole in holes {
-        let mut faces = hole.sides.iter().map(|&side| topology.face(side) as usize);
-        let smooth = faces.all(|face| topology.mesh.is_smooth(face));
-        draft.push(&hole.outline, smooth);
+        let faces = hole.sides.iter().map(|&side| topology.face(side) as usize);
+        let look = FaceLook::instead_of(faces.map(|face| topology.mesh.face_look(face)));
+        draft.push(&hole.outline, look);
     }
     let new = (first_new..draft.face_count()).collect();
     Ok(Outcome::with_faces(draft.finish()?.mesh, new, work.kind))
@@ -319,6 +319,7 @@ fn join_flat(
             };
             let fits = |face: u32| {
                 is_in(face)
+                    && topology.mesh.slot(face as usize) == topology.mesh.slot(start as usize)
                     && normals[face as usize].dot(normal) >= most
                     && match is_across {
                         true => image(face).is_some_and(is_in),

@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
@@ -9,7 +10,7 @@ use crate::text::Text;
 /// Compact mesh storage: what the document keeps and what display code reads.
 ///
 /// A face is a run of corners, a corner names a point. Faces may have any number of corners
-/// (n-gons). Attribute layers such as UV and colour are not stored yet.
+/// (n-gons).
 ///
 /// The fields are private so that every `MeshData` in the program has passed [`validate`].
 /// Each array is its own `Arc`, so changing one later does not copy the others.
@@ -28,6 +29,10 @@ pub struct MeshData {
     /// For every face whether it is shown as part of a curved surface. Empty when none is, so
     /// that equal meshes have equal arrays.
     smooth: Arc<Vec<bool>>,
+    /// For every face which of the materials of the object it has. Empty when all have the first.
+    slots: Arc<Vec<u16>>,
+    /// One more than the highest of them.
+    slot_count: usize,
     /// Edges of faces with a look of their own: the lower point first, sorted, each once.
     edge_looks: Arc<Vec<EdgeLook>>,
     /// What it was written from. Every other change makes it a shape like any other, so all that
@@ -75,6 +80,64 @@ pub enum Look {
 /// An edge, as the two points that it joins, and its look.
 pub type EdgeLook = ([u32; 2], Look);
 
+/// How a face is shown. Whoever makes a face says where it has this from: a tool that asks its
+/// neighbours for one half of it and forgets the other does not compile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct FaceLook {
+    /// As part of a curved surface.
+    pub smooth: bool,
+    /// Which of the materials of the object it has, counted from 0. What that one looks like is
+    /// up to the object, so linked copies can have the same shape in other colours.
+    pub slot: u16,
+}
+
+impl FaceLook {
+    /// Of new shapes: a flat face, and one of a curved surface.
+    pub(crate) const FLAT: Self = Self::plain(false);
+    pub(crate) const CURVED: Self = Self::plain(true);
+
+    const fn plain(smooth: bool) -> Self {
+        Self { smooth, slot: 0 }
+    }
+
+    /// For a face that comes to lie between these: smooth if one of them is.
+    pub(crate) fn between(faces: impl IntoIterator<Item = Self>) -> Self {
+        Self::like_most(faces, |all, smooth| all || smooth, false)
+    }
+
+    /// For a face that takes the place of all these: smooth if every one of them is.
+    pub(crate) fn instead_of(faces: impl IntoIterator<Item = Self>) -> Self {
+        let mut faces = faces.into_iter().peekable();
+        let has_any = faces.peek().is_some();
+        Self::like_most(faces, |all, smooth| all && smooth, has_any)
+    }
+
+    /// In the material that most of them have. If there are several such ones it is that with the
+    /// lowest number: the two halves of a mirrored object come by here in different orders, and
+    /// must look the same.
+    fn like_most(
+        faces: impl IntoIterator<Item = Self>,
+        both: impl Fn(bool, bool) -> bool,
+        mut smooth: bool,
+    ) -> Self {
+        let mut votes: Vec<(u16, usize)> = vec![];
+        for face in faces {
+            smooth = both(smooth, face.smooth);
+            match votes.iter_mut().find(|(slot, _)| *slot == face.slot) {
+                Some((_, count)) => *count += 1,
+                None => votes.push((face.slot, 1)),
+            }
+        }
+        let most = votes
+            .iter()
+            .max_by_key(|&&(slot, count)| (count, Reverse(slot)));
+        Self {
+            smooth,
+            slot: most.map_or(0, |(slot, _)| *slot),
+        }
+    }
+}
+
 /// Why arrays do not form a mesh.
 #[derive(Debug, Clone, PartialEq, Error)]
 pub enum MeshError {
@@ -92,7 +155,7 @@ pub enum MeshError {
     RepeatedPoint { face: usize, point: u32 },
     #[error("loose edge {edge} does not join two existing points or comes twice")]
     WrongEdge { edge: usize },
-    #[error("there must be one smooth mark for each face")]
+    #[error("there must be one smooth mark and one material for each face")]
     SmoothMismatch,
     #[error("the look number {number} belongs to no edge of a face or comes twice")]
     WrongLook { number: usize },
@@ -167,6 +230,8 @@ impl MeshData {
             corners: Arc::new(corners),
             loose_edges: Arc::default(),
             smooth: Arc::default(),
+            slots: Arc::default(),
+            slot_count: 1,
             edge_looks: Arc::default(),
             text: None,
             links: KnownLinks::default(),
@@ -218,7 +283,8 @@ impl MeshData {
         Ok(mesh)
     }
 
-    /// One mark for each face.
+    /// One mark for each face. For a mesh whose faces are new there is
+    /// [`with_face_looks`](Self::with_face_looks).
     pub fn with_smooth(mut self, smooth: Vec<bool>) -> Result<Self, MeshError> {
         if smooth.len() != self.face_count() {
             return Err(MeshError::SmoothMismatch);
@@ -227,6 +293,24 @@ impl MeshData {
         self.smooth = Arc::new(if has_any { smooth } else { vec![] });
         self.text = None;
         Ok(self)
+    }
+
+    /// The slot of each face.
+    pub fn with_slots(mut self, slots: Vec<u16>) -> Result<Self, MeshError> {
+        if slots.len() != self.face_count() {
+            return Err(MeshError::SmoothMismatch);
+        }
+        self.slot_count = slots.iter().max().map_or(1, |&slot| usize::from(slot) + 1);
+        self.slots = Arc::new(if self.slot_count > 1 { slots } else { vec![] });
+        self.text = None;
+        Ok(self)
+    }
+
+    /// Everything that there is to say about each face.
+    pub fn with_face_looks(self, looks: Vec<FaceLook>) -> Result<Self, MeshError> {
+        let slots = looks.iter().map(|look| look.slot).collect();
+        self.with_smooth(looks.into_iter().map(|look| look.smooth).collect())?
+            .with_slots(slots)
     }
 
     /// Edges that look sharp or soft whatever the angle there is, in any order. Those that no
@@ -343,7 +427,13 @@ impl MeshData {
         }
         let is_canonical = self.smooth.is_empty()
             || (self.smooth.len() == self.face_count() && self.smooth.contains(&true));
-        if !is_canonical {
+        let most = self
+            .slots
+            .iter()
+            .max()
+            .map_or(1, |&slot| usize::from(slot) + 1);
+        let has_slots = self.slots.len() == self.face_count() && most > 1;
+        if !is_canonical || !(self.slots.is_empty() || has_slots) || most != self.slot_count {
             return Err(MeshError::SmoothMismatch);
         }
         let mut last = None;
@@ -408,6 +498,27 @@ impl MeshData {
         !self.smooth.is_empty()
     }
 
+    /// Which of the materials of its object a face has.
+    pub fn slot(&self, face: usize) -> u16 {
+        self.slots.get(face).copied().unwrap_or(0)
+    }
+
+    /// One more than the highest slot of a face, and at least one.
+    pub fn slot_count(&self) -> usize {
+        self.slot_count
+    }
+
+    pub fn face_look(&self, face: usize) -> FaceLook {
+        FaceLook {
+            smooth: self.is_smooth(face),
+            slot: self.slot(face),
+        }
+    }
+
+    pub(crate) fn face_looks(&self) -> impl Iterator<Item = FaceLook> {
+        (0..self.face_count()).map(|face| self.face_look(face))
+    }
+
     /// Edges that look sharp or soft whatever the angle there is: the lower point first, in rising
     /// order.
     pub fn edge_looks(&self) -> &[EdgeLook] {
@@ -460,9 +571,11 @@ impl MeshData {
             && same(&self.loose_edges, &other.loose_edges)
     }
 
-    /// Its faces and edges are smooth or sharp like those of the other one.
+    /// Its faces and edges are smooth or sharp like those of the other one, and in the same slots.
     pub(crate) fn looks_like(&self, other: &Self) -> bool {
-        same(&self.smooth, &other.smooth) && same(&self.edge_looks, &other.edge_looks)
+        same(&self.smooth, &other.smooth)
+            && same(&self.slots, &other.slots)
+            && same(&self.edge_looks, &other.edge_looks)
     }
 
     /// The table of [`Topology`](crate::edit::Topology), if somebody has it.
@@ -489,6 +602,7 @@ impl MeshData {
             + size(&self.corners, other.map(|mesh| &mesh.corners))
             + size(&self.loose_edges, other.map(|mesh| &mesh.loose_edges))
             + size(&self.smooth, other.map(|mesh| &mesh.smooth))
+            + size(&self.slots, other.map(|mesh| &mesh.slots))
             + size(&self.edge_looks, other.map(|mesh| &mesh.edge_looks))
     }
 }

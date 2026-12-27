@@ -20,6 +20,7 @@ mod select;
 mod sharp;
 mod shear;
 mod slide_points;
+mod slots;
 mod soft;
 mod spin;
 mod split;

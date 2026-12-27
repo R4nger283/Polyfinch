@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use polyfinch_core::{Command, command_examples, command_schema};
+use polyfinch_core::{Command, Session, command_examples, command_schema};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
@@ -17,6 +17,7 @@ use crate::texts::Texts;
 
 const OBJECT: &str = "#/$defs/ObjectId";
 const GROUP: &str = "#/$defs/GroupId";
+const MATERIAL: &str = "#/$defs/MaterialId";
 const DEFS: &str = "#/$defs/";
 /// Where a `$ref` points to after [`simplify`].
 const TYPES: &str = "#/types/";
@@ -90,13 +91,13 @@ enum Meaning {
     Object,
     Objects,
     Group,
+    Material,
 }
 
 impl Catalog {
     pub fn new(texts: &Texts) -> Result<Self, Problem> {
         let mut schema = command_schema();
         let (document, examples) = command_examples()?;
-        let names = Names::of(&document, texts);
         let examples: BTreeMap<_, _> = examples
             .iter()
             .map(|example| (example.command.name(), example))
@@ -107,10 +108,11 @@ impl Catalog {
             let ids = id_fields(&described["properties"]["params"], &schema["$defs"]);
             fields.insert(name.unwrap_or_default().to_owned(), ids);
         }
-        let printed = |command: &Command| {
+        let printed = |command: &Command, names: &Names| {
             let ids = fields.get(command.name()).map_or(&[][..], Vec::as_slice);
-            with_names(command, ids, &names)
+            with_names(command, ids, names)
         };
+        let start = Session::new(document);
 
         let mut entries = Vec::new();
         for described in schema["oneOf"].as_array_mut().into_iter().flatten() {
@@ -121,9 +123,13 @@ impl Catalog {
             share_vectors(&mut params);
             let (mut before, mut shown) = (vec![], Value::Null);
             if let Some(example) = examples.get(name.as_str()) {
-                shown = printed(&example.command)?;
-                let first = example.before.iter().map(printed);
-                before = first.collect::<Result<_, _>>()?;
+                let mut session = start.clone();
+                let names = |session: &Session| Names::of(session.document(), texts);
+                for first in &example.before {
+                    before.push(printed(first, &names(&session))?);
+                    session.execute(first.clone())?;
+                }
+                shown = printed(&example.command, &names(&session))?;
             }
             let ids = fields.get(&name).cloned().unwrap_or_default();
             entries.push(Entry {
@@ -146,6 +152,7 @@ impl Catalog {
                     json!({ "description": "An object: its name as the scene shows it, or its id. In a list the name of a group stands for everything in it." })
                 }
                 "GroupId" => json!({ "description": "A group: its name or its id." }),
+                "MaterialId" => json!({ "description": "A material: its name or its id." }),
                 _ => {
                     simplify(described);
                     share_vectors(described);
@@ -329,6 +336,7 @@ fn ids_among(schema: &Value) -> impl Iterator<Item = (String, Meaning)> {
     let meaning = |schema: &Value| match schema["$ref"].as_str() {
         Some(OBJECT) => Some(Meaning::Object),
         Some(GROUP) => Some(Meaning::Group),
+        Some(MATERIAL) => Some(Meaning::Material),
         _ if schema["items"]["$ref"] == OBJECT => Some(Meaning::Objects),
         _ => None,
     };
@@ -340,6 +348,7 @@ fn look_up(value: &mut Value, meaning: Meaning, names: &Names) -> Result<(), Pro
     match (meaning, &*value) {
         (Meaning::Object, Value::String(name)) => *value = names.object(name)?.0.into(),
         (Meaning::Group, Value::String(name)) => *value = names.group(name)?.0.into(),
+        (Meaning::Material, Value::String(name)) => *value = names.material(name)?.0.into(),
         (Meaning::Objects, Value::Array(list)) => {
             let mut ids = Vec::with_capacity(list.len());
             for item in list {
@@ -365,6 +374,7 @@ fn with_names(
 ) -> Result<Value, Problem> {
     let mut value = serde_json::to_value(command)?;
     let name_of = |id: &Value| id.as_u64().and_then(|id| names.name_of(id));
+    let material = |id: &Value| id.as_u64().and_then(|id| names.name_of_material(id));
     for (place, meaning) in ids {
         let Some(value) = value["params"].pointer_mut(place) else {
             continue;
@@ -375,7 +385,10 @@ fn with_names(
                     *item = name.into();
                 }
             }
-        } else if let Some(name) = name_of(value) {
+        } else if let Some(name) = match meaning {
+            Meaning::Material => material(value),
+            _ => name_of(value),
+        } {
             *value = name.into();
         }
     }
@@ -489,7 +502,9 @@ mod tests {
             let command = entry.command(params, names).unwrap();
             let change = session.execute(command).unwrap();
             assert!(
-                !change.changed_objects.is_empty() || entry.name == "group.rename",
+                !change.changed_objects.is_empty()
+                    || entry.name == "group.rename"
+                    || entry.name.starts_with("material."),
                 "{}",
                 entry.name
             );
@@ -519,13 +534,20 @@ mod tests {
         let looked_up: usize = entries
             .map(|entry| id_fields(&entry["properties"]["params"], &json!({})).len())
             .sum();
-        // The others are the definitions themselves, and one in the type of the effects.
-        assert_eq!(found, looked_up + 3);
+        // The others are the three definitions themselves, and one each in the types of the effects
+        // and of what is painted with.
+        assert_eq!(found, looked_up + 5);
         let catalog = Catalog::new(&texts()).unwrap();
         for name in ["modifier.add", "modifier.set"] {
             let ids = &catalog.entry(name).unwrap().ids;
             assert!(ids.iter().any(|(place, _)| place == "/modifier/with"));
         }
+        for name in ["object.setMaterial", "mesh.setMaterial"] {
+            let ids = &catalog.entry(name).unwrap().ids;
+            assert!(ids.iter().any(|(place, _)| place == "/paint/material"));
+        }
+        let example = &catalog.entry("object.setMaterial").unwrap().example;
+        assert_eq!(example["params"]["paint"], json!({ "material": "Red" }));
         let example = &catalog.entry("modifier.add").unwrap().example;
         assert_eq!(example["params"]["modifier"]["with"], "Back");
     }

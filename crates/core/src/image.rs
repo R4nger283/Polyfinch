@@ -19,6 +19,7 @@ use thiserror::Error;
 use crate::command::Command;
 use crate::document::{Document, ImageId, Object, ObjectId, ObjectName};
 use crate::error::CoreError;
+use crate::material::Palette;
 use crate::mesh::{MeshData, MeshError};
 use crate::transform::Transform;
 
@@ -459,6 +460,7 @@ pub(crate) fn add_card(
         transform,
         visible: true,
         mesh,
+        palette: Palette::default(),
         image: Some(Card { image, look }),
         hole: false,
         group: None,

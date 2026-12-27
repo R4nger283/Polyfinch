@@ -14,4 +14,5 @@ export {
 } from './camera';
 export { graphicsCard } from './graphicsCard';
 export { asEdited } from './mirror';
+export { attachPull, type Pull } from './pull';
 export { roundLength } from './roundLength';

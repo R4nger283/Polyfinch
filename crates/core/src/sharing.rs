@@ -93,7 +93,7 @@ mod tests {
                 rings: 6,
             };
             let position = [f32::from(place), 0.0, 0.0];
-            run(&mut session, Command::AddObject { shape, position });
+            run(&mut session, Command::add(shape, position));
         }
         let ids = session.document().object_ids().collect();
         (session, ids)

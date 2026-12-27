@@ -8,6 +8,7 @@ use super::region::{Fan, Regions};
 use super::topology::Sets;
 use super::{Outcome, Work};
 use crate::error::CoreError;
+use crate::mesh::FaceLook;
 
 /// How faces are pulled out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -223,10 +224,9 @@ fn extrude_edges(
     for (edge, [a, b]) in edges.iter().zip(oriented(work, &edges)) {
         // Seen from the face next to it, the edge runs the other way.
         let sides = topology.sides(*edge);
-        let smooth = sides
-            .iter()
-            .any(|&side| topology.mesh.is_smooth(topology.face(side) as usize));
-        draft.push(&[a, b, copy(b), copy(a)], smooth);
+        let faces = sides.iter().map(|&side| topology.face(side) as usize);
+        let look = FaceLook::between(faces.map(|face| topology.mesh.face_look(face)));
+        draft.push(&[a, b, copy(b), copy(a)], look);
         new_edges.push([copy(a), copy(b)]);
     }
     Ok(Outcome::with_edges(draft.finish()?, &new_edges, work.kind))

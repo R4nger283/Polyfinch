@@ -10,6 +10,7 @@ use super::topology::Topology;
 use crate::counts::Counts;
 use crate::document::{Document, ObjectId};
 use crate::error::CoreError;
+use crate::material::{MaterialId, Palette};
 use crate::mesh::{Look, MeshData};
 use crate::render::face_normal;
 use crate::triangulate::triangulate;
@@ -42,6 +43,26 @@ pub struct EditInfo {
     pub bounds_max: Option<[f32; 3]>,
     /// Where `mesh.extrude` pulls to, one metre long. `null` if parts of it go different ways.
     pub direction: Option<[f32; 3]>,
+    /// What the selected faces are painted with, or all if none is selected: each material once,
+    /// and `null` for plain.
+    pub materials: Vec<Option<MaterialId>>,
+}
+
+/// Those of the marked faces, or of all if none is marked.
+fn materials_of(mesh: &MeshData, palette: &Palette, marks: &[bool]) -> Vec<Option<MaterialId>> {
+    let mut is_there = vec![mesh.slot_count() < 2 || palette.is_plain(); 1];
+    is_there.resize(mesh.slot_count(), false);
+    if !is_there[0] {
+        let all = !marks.contains(&true);
+        for (face, _) in marks.iter().enumerate().filter(|(_, mark)| all || **mark) {
+            is_there[usize::from(mesh.slot(face))] = true;
+        }
+    }
+    let slots = (0u16..).zip(is_there).filter(|(_, is_there)| *is_there);
+    let mut materials: Vec<_> = slots.map(|(slot, _)| palette.material(slot)).collect();
+    materials.sort_unstable();
+    materials.dedup();
+    materials
 }
 
 /// How one part is called in `edit.select`.
@@ -121,6 +142,7 @@ impl Document {
             bounds_max: max,
             mirror: edit.mirror,
             direction: pulling_way(&work).map(|way: DVec3| way.as_vec3().into()),
+            materials: materials_of(topology.mesh, &object.palette, &work.marks.faces),
         }))
     }
 

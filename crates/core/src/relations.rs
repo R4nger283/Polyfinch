@@ -367,7 +367,7 @@ mod tests {
         for index in 0..count {
             let shape = Shape::Cube { size: 1.0 };
             let position = [index as f32 * 2.0, 0.0, 0.0];
-            run(&mut document, Command::AddObject { shape, position });
+            run(&mut document, Command::add(shape, position));
             ids.extend(document.selection().iter().copied());
         }
         (document, ids)
@@ -626,6 +626,7 @@ mod tests {
             objects: ids.clone(),
             axis: crate::Axis::X,
             to: crate::AlignTo::Max,
+            anchor: None,
         };
         run(&mut document, align);
         let rows = ids.iter().map(|&id| place(&document, id)[0]);

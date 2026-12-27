@@ -797,7 +797,7 @@ impl Cut<'_> {
         if let Some(pieces) = self.around_rings.get(&face) {
             for piece in pieces {
                 self.draft
-                    .push(piece, topology.mesh.is_smooth(face as usize));
+                    .push(piece, topology.mesh.face_look(face as usize));
             }
             return Ok(());
         }
@@ -812,9 +812,9 @@ impl Cut<'_> {
                 false => outline.extend(on.into_iter().rev()),
             }
         }
-        let smooth = topology.mesh.is_smooth(face as usize);
+        let look = topology.mesh.face_look(face as usize);
         let Some(lines) = self.lines.get(&face) else {
-            self.draft.push(&outline, smooth);
+            self.draft.push(&outline, look);
             return Ok(());
         };
         // Around the piece that it cuts out the face would touch itself.
@@ -849,7 +849,7 @@ impl Cut<'_> {
             }
         }
         for piece in pieces.into_list() {
-            self.draft.push(&piece, smooth);
+            self.draft.push(&piece, look);
         }
         Ok(())
     }

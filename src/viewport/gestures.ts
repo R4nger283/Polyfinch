@@ -1,4 +1,4 @@
-/** Left button on the 3D view: press, click and drag, and everything that ends a drag early. */
+/** Left button, mostly on the 3D view: click and drag, and everything that ends a drag early. */
 import type { ScreenPoint } from './types';
 
 export type Modifiers = Pick<PointerEvent, 'shiftKey' | 'ctrlKey'>;
@@ -42,7 +42,7 @@ export interface Gestures {
 /** Hands shake a little while clicking; less movement than this is no drag. */
 const CLICK_SLACK = 4;
 
-export function attachGestures(canvas: HTMLCanvasElement, handlers: GestureHandlers): Gestures {
+export function attachGestures(canvas: HTMLElement, handlers: GestureHandlers): Gestures {
   let press: {
     pointerId: number;
     start: ScreenPoint;

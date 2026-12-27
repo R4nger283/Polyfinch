@@ -54,7 +54,7 @@ mod tests {
         // All different: equal ones are drawn as the first of them, so they depend on it.
         let shape = Shape::Cube { size: 1.0 + x };
         let position = [x, 0.0, 0.0];
-        let add = Command::AddObject { shape, position };
+        let add = Command::add(shape, position);
         session.execute(add).unwrap();
         *session.document().selection().first().unwrap()
     }

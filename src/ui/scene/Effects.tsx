@@ -3,15 +3,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Command, CoreSession, Modifier, ModifierInfo, ObjectInfo } from '../../session';
 import { Hint } from '../components/Hint';
-import { Slider } from '../components/Slider';
-import { ValueField } from '../components/ValueField';
 import { useUi } from '../state/store';
 import { watchLinks } from '../tools/links';
 import { tools, type ToolContext } from '../tools/registry';
 import { attempt } from '../tools/runTool';
 import { ToolChoices } from '../tools/ToolChoices';
-import { effectChoices, effectValues, type EffectValue } from './effectFields';
+import { effectChoices, effectValues } from './effectFields';
 import { PartnerField } from './PartnerField';
+import { SlidingValue } from './SlidingValue';
 
 const addEffect = tools.find(({ id }) => id === 'addEffect');
 
@@ -246,7 +245,10 @@ function EffectSettings(props: EffectSettingsProps) {
       {effectValues(info, object.transform.scale, settings).map((value) => (
         <SlidingValue
           key={value.id}
-          {...{ session, set, value }}
+          {...{ session }}
+          label={value.axis ? `${t(value.label)} ${value.axis}` : t(value.label)}
+          {...{ value: value.value, quantity: value.quantity, range: value.range }}
+          set={(next) => set(value.with(next))}
           tutorialId={`${id}.${value.id}`}
         />
       ))}
@@ -268,63 +270,6 @@ function EffectSettings(props: EffectSettingsProps) {
           </button>
         </Hint>
       )}
-    </div>
-  );
-}
-
-interface SlidingValueProps {
-  session: CoreSession;
-  value: EffectValue;
-  tutorialId: string;
-  set: (modifier: Modifier) => Command;
-}
-
-/** A number that can be typed, and below it a slider that shows every place on the way. */
-function SlidingValue({ session, value, tutorialId, set }: SlidingValueProps) {
-  const { t } = useTranslation();
-  const { quantity, range } = value;
-  const name = value.axis ? `${t(value.label)} ${value.axis}` : t(value.label);
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center justify-between gap-3">
-        <span aria-hidden className="text-soft">
-          {name}
-        </span>
-        <span className="w-36 shrink-0">
-          <ValueField
-            steppers
-            label={name}
-            value={value.value}
-            quantity={quantity}
-            onChange={(next) => {
-              session.execute(set(value.with(next)));
-            }}
-            {...{ tutorialId }}
-          />
-        </span>
-      </div>
-      <Slider
-        label={name}
-        value={value.value}
-        text={`${quantity.format(value.value)} ${quantity.unit}`}
-        {...{ range }}
-        tutorialId={`${tutorialId}.slider`}
-        onSlide={(next) => {
-          attempt(() => {
-            session.preview(set(value.with(next)));
-          });
-        }}
-        onSettle={() => {
-          attempt(() => {
-            session.commit();
-          });
-        }}
-        onCancel={() => {
-          attempt(() => {
-            session.cancel();
-          });
-        }}
-      />
     </div>
   );
 }

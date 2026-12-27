@@ -1,4 +1,4 @@
-import type { Command, Outline, OutlineBody, Soft } from '../../session';
+import type { Command, Footing, Outline, OutlineBody, Soft } from '../../session';
 import { roundLength } from '../../viewport';
 import type { TextKey } from '../i18n';
 import {
@@ -102,6 +102,13 @@ export function adjustableValues(
     return lengthIn(unit, language, canBeZero);
   };
 
+  /** How far something is turned on the surface on which it stands. */
+  const turnOn = (on: Footing, build: (on: Footing) => Command): AdjustableValue => ({
+    ...{ id: 'turn', label: 'field.angle', quantity: degrees(language) },
+    value: ((on.turn ?? 0) * 180) / Math.PI,
+    with: (value) => build({ ...on, turn: (value * Math.PI) / 180 }),
+  });
+
   const softReach = (command: Command): AdjustableValue[] => {
     const soft = softOf(command);
     if (!soft) return [];
@@ -121,7 +128,7 @@ export function adjustableValues(
         typeof value === 'number' ? [[key, value] as const] : [],
       );
       const lengths = entries.flatMap(([key, value]) => (countedFields.has(key) ? [] : [value]));
-      return entries.flatMap(([id, value]) => {
+      const measures = entries.flatMap(([id, value]) => {
         const label = shapeLabels[id];
         if (!label) return [];
         const withMeasure = (next: number) => ({ ...params.shape, [id]: next });
@@ -137,6 +144,23 @@ export function adjustableValues(
           }),
         };
       });
+      const { on } = params;
+      if (!on) return measures;
+      const turn = turnOn(on, (next) => ({ ...command, params: { ...params, on: next } }));
+      return [...measures, turn];
+    }
+    case 'object.placeOn': {
+      const { params } = command;
+      const { depth = 0 } = params;
+      return [
+        turnOn(params.on, (on) => ({ ...command, params: { ...params, on } })),
+        {
+          ...{ id: 'depth', label: 'field.sunk', value: depth },
+          // From 0 on in centimetres: nobody sinks a shelf into a wall by whole metres.
+          quantity: metresLike([depth === 0 ? 0.01 : depth]),
+          with: (next) => ({ ...command, params: { ...params, depth: next } }),
+        },
+      ];
     }
     case 'outline.add': {
       const { body } = command.params.outline;
@@ -609,6 +633,7 @@ const mergePlaces = ['center', 'eachPiece'] as const;
 const triangleWays = ['corners', 'center'] as const;
 export const yesNo = ['no', 'yes'] as const;
 const cutParts = ['front', 'back', 'both'] as const;
+const sidesOfBox = ['bottom', 'top', 'front', 'back', 'left', 'right'] as const;
 /** The side where the axis points comes first. */
 const sidesAlong = {
   x: ['right', 'left'],
@@ -665,6 +690,17 @@ export function adjustableChoices(
     case 'object.rotate':
     case 'object.resize':
       return level === 'advanced' ? frameChoices(command) : [];
+    case 'object.placeOn': {
+      const { params } = command;
+      const { side } = params;
+      if (side === undefined) return [];
+      return [
+        choice('base', 'field.base', sidesOfBox, side, (next) => ({
+          ...command,
+          params: { ...params, side: next },
+        })),
+      ];
+    }
     case 'object.applyTransform':
       return fixable.map(([part, label]) =>
         choice(part, label, yesNo, command.params[part] ? 'yes' : 'no', (next) => ({

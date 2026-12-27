@@ -42,6 +42,25 @@ describe('files', () => {
     expect(place(session)).toBe(2);
   });
 
+  it('takes the materials of an OBJ out of the file next to it', async () => {
+    const session = await createSession();
+    const [cube] = session.objects();
+    const objects = [cube!.id];
+    const options = { format: 'obj', fileName: 'my chair' };
+    expect(session.exportCompanion(options)).toBeNull();
+    const paint = { change: { color: '#d0342c' } };
+    session.execute({ name: 'object.setMaterial', params: { objects, paint } });
+    const companion = session.exportCompanion(options);
+    expect(companion).toMatchObject({ name: 'my_chair.mtl' });
+    const file = await session.jobs.convertFile(session.snapshot(), options, 12);
+    expect(session.companionsOf(file, 'obj')).toEqual(['my_chair.mtl']);
+
+    const add = async (companions: string[]) =>
+      session.addParcel(await session.jobs.readFile(file, { format: 'obj', companions }));
+    expect((await add([])).warnings).toMatchObject([{ messageKey: 'warning.import.materials' }]);
+    expect((await add([companion!.text])).warnings).toEqual([]);
+  });
+
   it('hands out the picture without opening the file', async () => {
     const session = await createSession();
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);

@@ -18,7 +18,7 @@ fn run(session: &mut Session, command: Command) -> Change {
 /// A cube of this size whose base stands around `position`.
 fn cube(session: &mut Session, size: f32, position: [f32; 3]) -> ObjectId {
     let shape = Shape::Cube { size };
-    run(session, Command::AddObject { shape, position });
+    run(session, Command::add(shape, position));
     *session.document().selection().first().unwrap()
 }
 
@@ -259,7 +259,7 @@ fn what_is_open_cannot_be_cut_and_says_so() {
         segments: 1,
     };
     let position = [0.0, 0.0, 0.2];
-    run(&mut session, Command::AddObject { shape, position });
+    run(&mut session, Command::add(shape, position));
     let sheet = *session.document().selection().first().unwrap();
     let block = cube(&mut session, 1.0, [0.0; 3]);
     let hole = rod(&mut session, 0.0);
@@ -768,7 +768,7 @@ fn a_dragged_partner_is_sent_alone() {
         rings: 64,
     };
     let position = [0.0; 3];
-    run(&mut session, Command::AddObject { shape, position });
+    run(&mut session, Command::add(shape, position));
     let ball = *session.document().selection().first().unwrap();
     let block = cube(&mut session, 1.0, [0.0; 3]);
     session.let_effects_wait(0);
@@ -810,6 +810,7 @@ fn a_journal_brings_everything_back() {
         objects: vec![block, hole],
         axis: Axis::X,
         to: crate::arrange::AlignTo::Min,
+        anchor: None,
     };
     // One group is one thing, and one thing cannot be lined up.
     assert!(session.execute(align).is_err());

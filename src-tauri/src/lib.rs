@@ -1,6 +1,7 @@
 //! The desktop shell: window, dialogs, files on the disk and log. No geometry, no document
 //! logic.
 
+mod beside;
 mod closing;
 mod commands;
 mod dialogs;
@@ -111,6 +112,9 @@ pub fn run() -> tauri::Result<()> {
             commands::receive_bytes,
             commands::send_bytes,
             commands::save_file,
+            commands::read_beside,
+            commands::name_beside,
+            commands::save_beside,
             commands::list_recent_files,
             commands::add_recent_file,
             commands::remove_recent_file,

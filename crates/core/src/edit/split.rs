@@ -42,7 +42,7 @@ pub(super) fn come_apart(
     let at = |corner: u32| new[corner as usize].unwrap_or_else(|| topology.point(corner));
     for face in 0..topology.mesh.face_count() as u32 {
         let corners: Vec<_> = topology.corners(face).map(at).collect();
-        draft.push(&corners, topology.mesh.is_smooth(face as usize));
+        draft.push(&corners, topology.mesh.face_look(face as usize));
     }
     // Faces keep their numbers, and all old points are still in use.
     let finished = draft.finish()?;

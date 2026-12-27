@@ -234,6 +234,102 @@ fn holes_and_partners_go_by_name_and_are_told() {
 }
 
 #[test]
+fn colours_go_by_name_and_are_told() {
+    let mut bench = Bench::new("colours");
+    let red = json!({ "look": { "color": "#d0342c", "roughness": 0.3 } });
+    let answer = bench.run(json!([
+        cube("Seat", [0.0; 3]),
+        cube("Back", [3.0, 0.0, 0.0]),
+        // The first one that looks like this gets the name.
+        { "name": "object.setMaterial", "as": "Red",
+            "params": { "objects": ["Seat"], "paint": red } },
+        { "name": "object.setMaterial",
+            "params": { "objects": ["Back"], "paint": { "material": "Red" } } },
+        { "name": "material.add", "as": "Lamp",
+            "params": { "text": "", "look": { "color": "#ffffff", "glow": 4 } } },
+        { "name": "edit.start", "params": { "object": "Back", "kind": "faces" } },
+        { "name": "edit.select", "params": { "elements": { "faces": [1] } } },
+        { "name": "mesh.setMaterial", "params": { "paint": { "material": "Lamp" } } },
+    ]));
+    let look = json!({ "color": "#d0342c", "roughness": 0.3 });
+    assert_eq!(answer["materials"][0]["name"], "Red");
+    assert_eq!(answer["materials"][0]["look"], look);
+    assert_eq!(answer["materials"][0]["objects"], 2);
+    let scene = bench.done("scene", json!({}));
+    assert_eq!(scene["objects"][0]["materials"], json!(["Red"]));
+    assert_eq!(scene["objects"][1]["materials"], json!(["Red", "Lamp"]));
+    assert_eq!(scene["materials"][1]["look"]["glow"], 4.0);
+    // The selected face is listed first.
+    let parts = scene["editing"]["parts"].as_array().unwrap();
+    let materials: Vec<_> = parts.iter().map(|part| &part["material"]).collect();
+    assert_eq!(
+        (materials[0], materials[1]),
+        (&json!("Lamp"), &json!("Red"))
+    );
+
+    let blue = json!({ "name": "material.set",
+        "params": { "material": "Red", "look": { "color": "#0000ff" } } });
+    let answer = bench.run(json!([blue]));
+    assert_eq!(answer["materials"][0]["look"]["color"], "#0000ff");
+    assert!(
+        answer["changed"].is_null(),
+        "the objects themselves are the same"
+    );
+
+    let paint = |material: &str| {
+        json!({ "steps": [{ "name": "object.setMaterial",
+            "params": { "objects": ["Seat"], "paint": { "material": material } } }] })
+    };
+    let problem = bench.refused("run", paint("Rad"));
+    assert_eq!(problem.code, "name.unknown");
+    assert_eq!(problem.did_you_mean, ["Red"]);
+    let again = json!({ "steps": [{ "name": "material.add", "as": "Red",
+        "params": { "text": "", "look": {} } }] });
+    assert_eq!(bench.refused("run", again).code, "name.taken");
+    let wrong = json!({ "steps": [{ "name": "material.add",
+        "params": { "text": "", "look": { "color": "red" } } }] });
+    let problem = bench.refused("run", wrong);
+    assert!(problem.problem.contains("#d0342c"), "{}", problem.problem);
+}
+
+#[test]
+fn materials_lie_beside_an_obj() {
+    let mut bench = Bench::new("beside");
+    let red = json!({ "look": { "color": "#d0342c", "roughness": 0.3 } });
+    bench.run(json!([
+        cube("Seat", [0.0; 3]),
+        { "name": "object.setMaterial", "as": "Red",
+            "params": { "objects": ["Seat"], "paint": red } },
+    ]));
+    let answer = bench.done("export", json!({ "file": "seat.obj" }));
+    assert_eq!(answer["materialsIn"], "seat.mtl");
+    // One that has its own list needs no second file.
+    let answer = bench.done("export", json!({ "file": "seat.glb" }));
+    assert!(answer["materialsIn"].is_null());
+    bench.done("new", json!({ "discardChanges": true }));
+    for file in ["seat.obj", "seat.glb"] {
+        let answer = bench.done("import", json!({ "file": file }));
+        assert!(answer["leftOut"].is_null(), "{answer}");
+    }
+    let scene = bench.done("scene", json!({}));
+    assert_eq!(scene["materials"].as_array().unwrap().len(), 1);
+    assert_eq!(scene["materials"][0]["name"], "Red");
+    assert_eq!(scene["materials"][0]["objects"], 2);
+
+    // Somebody else's file stays, and then the model is not written either.
+    fs::write(bench.dir.0.join("chair.mtl"), "mine").unwrap();
+    let problem = bench.refused("export", json!({ "file": "chair.obj" }));
+    assert_eq!(problem.code, "file.exists");
+    assert!(!bench.dir.0.join("chair.obj").exists());
+    fs::remove_file(bench.dir.0.join("seat.mtl")).unwrap();
+    let answer = bench.done("import", json!({ "file": "seat.obj" }));
+    assert!(
+        answer["leftOut"].to_string().contains("plain color"),
+        "{answer}"
+    );
+}
+
+#[test]
 fn a_name_plate_is_written_and_corrected() {
     let mut bench = Bench::new("text");
     let text = json!({ "words": "Ayse", "size": 0.01, "depth": 0.002 });

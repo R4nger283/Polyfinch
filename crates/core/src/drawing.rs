@@ -30,6 +30,8 @@ pub struct Room {
     pub indices: u32,
     /// Two for each line around a face; none if nobody wants lines.
     pub line_ends: u32,
+    /// As many as vertices, or none if all faces have the first slot.
+    pub slots: u32,
 }
 
 /// About how many bytes these buffers take, for somebody who has not looked at the points yet. Sharp
@@ -58,6 +60,9 @@ pub struct RenderPart {
     pub indices: Vec<u32>,
     /// Two vertices for each line around a face.
     pub lines: Vec<u32>,
+    /// One for each vertex: that of its face (`crate::mesh::FaceLook`). None if all faces have the
+    /// first one.
+    pub slots: Vec<f32>,
 }
 
 /// What comes next for a mesh that needs new buffers.
@@ -375,11 +380,18 @@ impl RenderPart {
         self.add([first.corner, first.index, first.line_end], |part| {
             let to = [&mut part.positions, &mut part.normals];
             append_faces(mesh, faces.clone(), curves, to, &mut part.indices);
+            let starts = &mesh.face_starts()[faces.start as usize..=faces.end as usize];
+            let ends = starts.windows(2).map(|ends| ends[0]..ends[1]);
+            if mesh.slot_count() > 1 {
+                for (face, around) in faces.zip(ends.clone()) {
+                    let slot = f32::from(mesh.slot(face as usize));
+                    part.slots.extend(around.map(|_| slot));
+                }
+            }
             if !with_lines {
                 return;
             }
-            let starts = &mesh.face_starts()[faces.start as usize..=faces.end as usize];
-            for around in starts.windows(2).map(|ends| ends[0]..ends[1]) {
+            for around in ends {
                 let next = around.clone().cycle().skip(1);
                 let lines = around.zip(next);
                 part.lines.extend(lines.flat_map(|(from, to)| [from, to]));
@@ -442,12 +454,14 @@ impl Making {
                 }
                 (Stage::Room, shared) => {
                     let corner_count = mesh.corner_count() as u32;
-                    let vertices = shared.map(|(shared, _)| shared.make_room());
-                    self.stage = vertices.map_or(Stage::Faces(0), |_| Stage::Points(0));
+                    let shared = shared.map(|(shared, _)| shared.make_room());
+                    self.stage = shared.map_or(Stage::Faces(0), |_| Stage::Points(0));
+                    let vertices = shared.unwrap_or(corner_count);
                     return Some(More::Room(Room {
-                        vertices: vertices.unwrap_or(corner_count),
+                        vertices,
                         indices: 3 * mesh.triangle_count() as u32,
                         line_ends: if self.with_lines { 2 * corner_count } else { 0 },
+                        slots: if mesh.slot_count() > 1 { vertices } else { 0 },
                     }));
                 }
                 (Stage::Points(first), Some((_, curves))) if first < point_count => {
@@ -497,6 +511,7 @@ pub(crate) mod tests {
     use crate::document::{ObjectId, ObjectInfo};
     use crate::edit::{ElementKind, Elements, SelectHow};
     use crate::listing::Listed;
+    use crate::material::{Color, MaterialLook, Paint};
     use crate::render::RenderBuffers;
     use crate::render::tests::normals_by_topology;
     use crate::session::Session;
@@ -521,6 +536,7 @@ pub(crate) mod tests {
         normals: Vec<f32>,
         indices: Vec<u32>,
         lines: Vec<u32>,
+        slots: Vec<f32>,
     }
 
     impl Buffers {
@@ -531,6 +547,7 @@ pub(crate) mod tests {
                 normals: numbers(),
                 indices: vec![u32::MAX; room.indices as usize],
                 lines: vec![u32::MAX; room.line_ends as usize],
+                slots: vec![f32::NAN; room.slots as usize],
             }
         }
 
@@ -553,6 +570,10 @@ pub(crate) mod tests {
                     &part.positions[new.clone()],
                 );
                 put(&mut self.normals, 3 * vertex, &part.normals[new]);
+                if !self.slots.is_empty() {
+                    let new = &part.slots[read[0]..read[0] + vertices];
+                    put(&mut self.slots, vertex, new);
+                }
                 let new = &part.indices[read[1]..read[1] + indices];
                 put(&mut self.indices, index, new);
                 let new = &part.lines[read[2]..read[2] + line_ends];
@@ -562,13 +583,22 @@ pub(crate) mod tests {
                 }
             }
             assert_eq!([part.positions.len(), part.normals.len()], [3 * read[0]; 2]);
+            let slot_count = if self.slots.is_empty() { 0 } else { read[0] };
+            assert_eq!(part.slots.len(), slot_count);
             assert_eq!([part.indices.len(), part.lines.len()], read[1..]);
-            2 * part.positions.len() + part.indices.len() + part.lines.len()
+            2 * part.positions.len() + part.indices.len() + part.lines.len() + part.slots.len()
         }
 
         /// The place and the normal at every corner of every triangle.
         fn triangles(&self) -> Vec<[f32; 6]> {
             corners_of(&self.positions, &self.normals, &self.indices)
+        }
+
+        /// The slot at every corner of every triangle.
+        fn slots(&self) -> Vec<f32> {
+            let slot = |&index: &u32| self.slots.get(index as usize).copied();
+            let slots = self.indices.iter().map(slot);
+            slots.map(|slot| slot.unwrap_or(0.0)).collect()
         }
     }
 
@@ -612,6 +642,10 @@ pub(crate) mod tests {
                 assert!(seen.triangles() == corners_of(positions, normals, indices));
                 let mesh = document.evaluated_mesh(id).unwrap().mesh;
                 assert_eq!(wanted.normals, normals_by_topology(mesh).as_flattened());
+                let faces = wanted.triangle_faces.iter();
+                let slots = faces.map(|&face| f32::from(mesh.slot(face as usize)));
+                let slots: Vec<_> = slots.flat_map(|slot| [slot; 3]).collect();
+                assert!(seen.slots() == slots);
                 let places = seen.positions.as_chunks::<3>().0;
                 let ends = seen.lines.iter().map(|&end| places[end as usize]);
                 assert!(ends.eq(lines_of(mesh)));
@@ -680,7 +714,7 @@ pub(crate) mod tests {
             rings: 32,
         };
         let position = [0.0; 3];
-        run(&mut session, Command::AddObject { shape, position });
+        run(&mut session, Command::add(shape, position));
         let object = session.document().object_ids().next().unwrap();
         if is_smooth {
             let (objects, smooth) = (vec![object], true);
@@ -862,7 +896,9 @@ pub(crate) mod tests {
             vertices,
             indices,
             line_ends,
+            slots,
         } = room(session.document());
+        assert_eq!(slots, 0);
         assert_eq!([vertices, line_ends], [corners, 2 * corners]);
         let expected = |session: &Session| {
             bytes_of_buffers(session.document().meshes().next().unwrap().1) as u32
@@ -889,6 +925,42 @@ pub(crate) mod tests {
         run(&mut session, Command::SetFacesSmooth { smooth: false });
         assert_eq!(room(session.document()).vertices, corners);
         window.look(session.document());
+    }
+
+    /// One vertex has one slot, so two colours that meet on a curved surface need more of them.
+    #[test]
+    fn faces_of_another_slot_have_vertices_of_their_own() {
+        for is_smooth in [false, true] {
+            let (mut session, _) = ball(is_smooth);
+            let mut window = Window::default();
+            window.look(session.document());
+            let before = room(session.document());
+            select(&mut session, vec![700, 701, 900]);
+            let red = MaterialLook {
+                color: Color([200, 30, 30]),
+                ..MaterialLook::default()
+            };
+            let paint = Paint::Look(red);
+            let faces = None;
+            run(&mut session, Command::PaintFaces { paint, faces });
+            let painted = room(session.document());
+            assert_eq!(painted.slots, painted.vertices);
+            assert_eq!(painted.vertices > before.vertices, is_smooth);
+            window.look(session.document());
+            let everything = window.sent;
+
+            // Another colour in the same slot changes nothing about the shape.
+            let material = session.document().material_infos()[0].id;
+            let look = MaterialLook::default();
+            run(&mut session, Command::SetMaterial { material, look });
+            window.look(session.document());
+            assert_eq!(window.sent, 0);
+            let offset = [0.0, 0.0, 0.1];
+            let shift = Command::MoveElements { offset, soft: None };
+            session.preview(shift).unwrap();
+            window.look(session.document());
+            assert!(window.sent > 0 && window.sent * 10 < everything);
+        }
     }
 
     /// An edge that becomes sharp while somebody bends the surface.

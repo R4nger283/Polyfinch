@@ -335,6 +335,7 @@ fn letters_cut_and_join_other_shapes() {
     let plate = Command::AddObject {
         shape: crate::shapes::Shape::Cube { size: 4.0 },
         position: [0.0, 0.0, -3.9],
+        on: None,
     };
     run(&mut session, plate);
     let plate = *session.document().selection().first().unwrap();

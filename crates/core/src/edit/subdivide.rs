@@ -6,6 +6,7 @@ use super::draft::Draft;
 use super::space::{area_normal, exact};
 use super::{ElementKind, Outcome, Work};
 use crate::error::CoreError;
+use crate::mesh::FaceLook;
 
 pub(super) const MAX_CUTS: u32 = 100;
 /// A corner in the middle of a straight side bends by rounding errors only, and not alike on both
@@ -122,40 +123,40 @@ impl Cutter<'_> {
             self.draft.keep_face(face);
             return;
         }
-        let smooth = topology.mesh.is_smooth(face as usize);
+        let look = topology.mesh.face_look(face as usize);
         let sides: Vec<_> = topology.corners(face).map(|c| self.side(c)).collect();
         let cut: Vec<_> = sides.iter().map(|side| side.len() > 2).collect();
         let bends_outwards = self.bends_outwards(face);
         let (marked, is_whole) = (self.work.marks.has_face(face), !cut.contains(&false));
         match &sides[..] {
             [a, b, c, d] if marked && is_whole && bends_outwards => {
-                self.grid([a, b, c, d], smooth);
+                self.grid([a, b, c, d], look);
             }
-            [a, b, c] if marked && is_whole => self.triangle([a, b, c], smooth),
-            _ if marked && is_whole && bends_outwards => self.star(&sides, smooth),
+            [a, b, c] if marked && is_whole => self.triangle([a, b, c], look),
+            _ if marked && is_whole && bends_outwards => self.star(&sides, look),
             // Straight across, but not where only the neighbours were meant.
             [a, b, c, d] if self.work.kind != ElementKind::Faces && bends_outwards => match cut[..]
             {
-                [true, false, true, false] => self.strips(a, c, smooth),
-                [false, true, false, true] => self.strips(b, d, smooth),
-                _ => self.outline(&sides, smooth),
+                [true, false, true, false] => self.strips(a, c, look),
+                [false, true, false, true] => self.strips(b, d, look),
+                _ => self.outline(&sides, look),
             },
-            _ => self.outline(&sides, smooth),
+            _ => self.outline(&sides, look),
         }
     }
 
     /// The same face with more corners.
-    pub fn outline(&mut self, sides: &[Vec<u32>], smooth: bool) {
+    pub fn outline(&mut self, sides: &[Vec<u32>], look: FaceLook) {
         let corners = sides.iter().flat_map(|side| &side[..side.len() - 1]);
         let corners: Vec<_> = corners.copied().collect();
-        self.draft.push(&corners, smooth);
+        self.draft.push(&corners, look);
     }
 
     /// Between two opposite sides of a quad.
-    fn strips(&mut self, first: &[u32], second: &[u32], smooth: bool) {
+    fn strips(&mut self, first: &[u32], second: &[u32], look: FaceLook) {
         let across: Vec<_> = second.iter().rev().copied().collect();
         for (a, b) in first.windows(2).zip(across.windows(2)) {
-            self.draft.push(&[a[0], a[1], b[1], b[0]], smooth);
+            self.draft.push(&[a[0], a[1], b[1], b[0]], look);
         }
     }
 
@@ -163,7 +164,7 @@ impl Cutter<'_> {
         exact(self.draft.point(point))
     }
 
-    fn grid(&mut self, [a, b, c, d]: [&[u32]; 4], smooth: bool) {
+    fn grid(&mut self, [a, b, c, d]: [&[u32]; 4], look: FaceLook) {
         let count = a.len() - 1;
         let corners = [a[0], a[count], c[0], c[count]].map(|point| self.place(point));
         let mut before = a.to_vec();
@@ -183,13 +184,13 @@ impl Cutter<'_> {
                 [&[ends.0], &inside[..], &[ends.1]].concat()
             };
             for (low, high) in before.windows(2).zip(line.windows(2)) {
-                self.draft.push(&[low[0], low[1], high[1], high[0]], smooth);
+                self.draft.push(&[low[0], low[1], high[1], high[0]], look);
             }
             before = line;
         }
     }
 
-    fn triangle(&mut self, [a, b, c]: [&[u32]; 3], smooth: bool) {
+    fn triangle(&mut self, [a, b, c]: [&[u32]; 3], look: FaceLook) {
         let count = a.len() - 1;
         let corners = [a[0], b[0], c[0]].map(|point| self.place(point));
         let mut before = a.to_vec();
@@ -212,9 +213,9 @@ impl Cutter<'_> {
                 .collect();
             for column in 0..before.len() - 1 {
                 let (low, next) = (before[column], before[column + 1]);
-                self.draft.push(&[low, next, line[column]], smooth);
+                self.draft.push(&[low, next, line[column]], look);
                 if let Some(&beyond) = line.get(column + 1) {
-                    self.draft.push(&[next, beyond, line[column]], smooth);
+                    self.draft.push(&[next, beyond, line[column]], look);
                 }
             }
             before = line;
@@ -223,7 +224,7 @@ impl Cutter<'_> {
 
     /// A face with more than four corners, from a point in its middle: a grid at every corner if
     /// the sides have a middle point, otherwise a triangle at every side.
-    fn star(&mut self, sides: &[Vec<u32>], smooth: bool) {
+    fn star(&mut self, sides: &[Vec<u32>], look: FaceLook) {
         let corners = sides.iter().map(|side| self.place(side[0]));
         let middle = corners.sum::<DVec3>() / sides.len() as f64;
         let centre = self.draft.add_point(middle.as_vec3().into());
@@ -257,11 +258,11 @@ impl Cutter<'_> {
                         &spokes[number],
                         &back(&spokes[before]),
                     ],
-                    smooth,
+                    look,
                 );
             } else {
                 let next = (number + 1) % sides.len();
-                self.triangle([side, &spokes[next], &back(&spokes[number])], smooth);
+                self.triangle([side, &spokes[next], &back(&spokes[number])], look);
             }
         }
     }

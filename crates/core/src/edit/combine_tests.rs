@@ -24,6 +24,7 @@ fn other(mesh: MeshData, transform: Transform) -> Other {
     Other {
         mesh: Arc::new(mesh),
         transform,
+        slots: vec![],
     }
 }
 
@@ -374,9 +375,7 @@ fn how_long_combining_takes() {
         let mut session = Session::default();
         let shape = Shape::Cube { size: 1.0 };
         let position = [0.2, 0.0, 0.0];
-        session
-            .execute(Command::AddObject { shape, position })
-            .unwrap();
+        session.execute(Command::add(shape, position)).unwrap();
         let objects = vec![*session.document().selection().first().unwrap()];
         let id = objects[0];
         session
@@ -563,6 +562,7 @@ fn plate_and_rod(shift: f32) -> (Session, ObjectId, ObjectId) {
     let plate = Command::AddObject {
         shape: Shape::Cube { size: 2.0 },
         position: [0.0; 3],
+        on: None,
     };
     let rod = Command::AddObject {
         shape: Shape::Cylinder {
@@ -571,6 +571,7 @@ fn plate_and_rod(shift: f32) -> (Session, ObjectId, ObjectId) {
             segments: 16,
         },
         position: [shift, 0.0, -1.0],
+        on: None,
     };
     session.execute(plate).unwrap();
     session.execute(rod).unwrap();
@@ -589,6 +590,7 @@ fn the_command_leaves_one_object() {
         let follow = Command::AddObject {
             shape: Shape::Cube { size: 0.1 },
             position: [5.0, 0.0, 0.0],
+            on: None,
         };
         session.execute(follow).unwrap();
         let last = session.document().object_ids().last().unwrap();
@@ -661,6 +663,7 @@ fn the_command_says_why_not() {
             segments: 1,
         },
         position: [0.0, 0.0, 1.0],
+        on: None,
     };
     session.execute(sheet).unwrap();
     let sheet = session.document().object_ids().last().unwrap();

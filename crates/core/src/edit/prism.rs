@@ -6,7 +6,7 @@ use super::draft::Draft;
 use super::slice::close;
 use super::topology::Topology;
 use crate::error::CoreError;
-use crate::mesh::MeshData;
+use crate::mesh::{FaceLook, MeshData};
 
 /// Closed lines that belong together, such as the outside of a letter and the hole in it. Counter-
 /// clockwise around what is filled and clockwise around what is not. They do not cross.
@@ -29,9 +29,12 @@ pub(crate) fn prism(parts: &[Outlines], height: f64) -> Result<MeshData, CoreErr
             let (low, high) = (row(0.0), row(height));
             for at in 0..outline.len() {
                 let next = (at + 1) % outline.len();
-                draft.push(&[low[at], low[next], high[next], high[at]], true);
-                ends[0].push(([low[at], low[next]], false));
-                ends[1].push(([high[next], high[at]], false));
+                draft.push(
+                    &[low[at], low[next], high[next], high[at]],
+                    FaceLook::CURVED,
+                );
+                ends[0].push(([low[at], low[next]], FaceLook::FLAT));
+                ends[1].push(([high[next], high[at]], FaceLook::FLAT));
             }
         }
         let [low, high] = ends;

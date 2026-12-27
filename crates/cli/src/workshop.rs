@@ -67,7 +67,7 @@ pub struct Step {
     /// As the catalog describes them.
     #[serde(default)]
     pub params: Map<String, Value>,
-    /// Name for the object or group that this step makes. Later steps can use it.
+    /// Name for the object, group or material that this step makes. Later steps can use it.
     #[serde(rename = "as")]
     pub result: Option<String>,
 }
@@ -163,7 +163,8 @@ pub struct OpenInput {
 }
 
 /// Adds what is in a file of the folder to the scene: a model from glTF, OBJ, STL or PLY, or an
-/// SVG drawing, of which each colour becomes a flat solid body.
+/// SVG drawing, of which each colour becomes a flat solid body. Materials of an OBJ are taken from
+/// the `.mtl` file beside it.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImportInput {
@@ -186,9 +187,9 @@ pub struct SaveInput {
     pub replace: bool,
 }
 
-/// Writes the model for other programs: `.glb` or `.gltf` (Blender, games, the web), `.obj`,
-/// `.3mf` (3D printing; use check first), `.stl` (printing with older programs) or `.ply`
-/// (scanning and measuring).
+/// Writes the model for other programs: `.glb` or `.gltf` (Blender, games, the web), `.obj` (its
+/// materials go into a `.mtl` file beside it), `.3mf` (3D printing; use check first), `.stl`
+/// (printing with older programs, no colours) or `.ply` (scanning and measuring).
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExportInput {
@@ -321,14 +322,17 @@ impl Workshop {
         if let Some(result) = &step.result
             && Names::of(&before, &self.texts).is_taken(result)
         {
-            let text = format!("\"{result}\" exists already. Choose another name in \"as\".");
-            return Err(Problem::new("name.taken", text));
+            return Err(taken(result));
         }
         trial.execute(command)?;
         if let Some(result) = &step.result {
             let commands = naming(&before, trial.document(), result);
             if commands.is_empty() {
                 return Err(nothing_to_name(&step.name));
+            }
+            let is_material = matches!(commands[..], [Command::RenameMaterial { .. }, ..]);
+            if is_material && Names::of(&before, &self.texts).is_material(result) {
+                return Err(taken(result));
             }
             for command in commands {
                 trial.execute(command)?;
@@ -434,6 +438,10 @@ impl Workshop {
             "objects": objects,
             "groups": reader.groups(),
         });
+        let materials = reader.materials(None);
+        if !materials.is_empty() {
+            value["materials"] = serde_json::to_value(materials)?;
+        }
         if not_listed > 0 {
             value["notListed"] = not_listed.into();
         }
@@ -553,10 +561,14 @@ impl Workshop {
     pub fn import(&mut self, input: ImportInput) -> Result<Answer, Problem> {
         let format = format_of(&input.file, |format| format.can_import)?;
         let bytes = self.folder.read(&input.file)?;
-        let name = Path::new(&input.file).file_stem().unwrap_or_default();
+        // One that is missing or cannot be read leaves parts plain, and the answer says so.
+        let beside = io::companions(&bytes, format.id)?.into_iter();
+        let beside = beside.filter_map(|name| self.folder.read(&name).ok());
+        let companions = beside.map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
         let options = ImportOptions {
+            companions: companions.collect(),
             format: format.id.to_owned(),
-            name: name.to_string_lossy().into_owned(),
+            name: stem(&input.file),
             unit: input.unit,
             up: input.up,
         };
@@ -606,7 +618,7 @@ impl Workshop {
             .object_ids()
             .map(|id| (id, reader.name(id)))
             .collect();
-        let bytes = self.document().export(&ExportOptions {
+        let options = ExportOptions {
             format: format.id.to_owned(),
             objects,
             names,
@@ -614,17 +626,29 @@ impl Workshop {
             up: input.up,
             plate: input.plate,
             separate: input.separate,
-        })?;
+            file_name: Some(stem(&input.file)),
+        };
+        let bytes = self.document().export(&options)?;
+        let beside = self.document().export_companion(&options)?;
+        // First: if it would replace something, the model must not refer to that.
+        if let Some(beside) = &beside {
+            let bytes = beside.text.as_bytes();
+            self.folder.write(&beside.name, bytes, input.replace)?;
+        }
         self.folder.write(&input.file, &bytes, input.replace)?;
         let size = [measures.width, measures.depth, measures.height].map(tidy);
-        Answer::new(&json!({
+        let mut answer = json!({
             "exported": input.file,
             "folder": self.folder(),
             "bytes": bytes.len(),
             "objects": measures.object_count,
             "triangles": measures.triangle_count,
             "sizeInMetres": size,
-        }))
+        });
+        if let Some(beside) = beside {
+            answer["materialsIn"] = beside.name.into();
+        }
+        Answer::new(&answer)
     }
 
     /// For the command line, which cannot show pictures.
@@ -653,8 +677,14 @@ impl Workshop {
     }
 }
 
+fn stem(file: &str) -> String {
+    let stem = Path::new(file).file_stem().unwrap_or_default();
+    stem.to_string_lossy().into_owned()
+}
+
 /// Gives a name to what is new: to the outermost group if there is one, otherwise to every
-/// object. Several of them are numbered by the core.
+/// object, and to a material only if there is nothing else. Several of them are numbered by the
+/// core.
 fn naming(before: &Document, after: &Document, text: &str) -> Vec<Command> {
     let is_new = |id| before.group(id).is_err();
     let groups = after.group_infos().into_iter();
@@ -674,7 +704,22 @@ fn naming(before: &Document, after: &Document, text: &str) -> Vec<Command> {
         object,
         text: text.to_owned(),
     };
-    objects.map(rename).collect()
+    let objects: Vec<_> = objects.map(rename).collect();
+    if !objects.is_empty() {
+        return objects;
+    }
+    let materials = after.materials().map(|(id, _)| id);
+    let materials = materials.filter(|id| before.material(*id).is_err());
+    let rename = |material| Command::RenameMaterial {
+        material,
+        text: text.to_owned(),
+    };
+    materials.map(rename).collect()
+}
+
+fn taken(name: &str) -> Problem {
+    let text = format!("\"{name}\" exists already. Choose another name in \"as\".");
+    Problem::new("name.taken", text)
 }
 
 fn nothing_to_name(command: &str) -> Problem {

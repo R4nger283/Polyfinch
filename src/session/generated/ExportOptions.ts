@@ -33,4 +33,9 @@ plate?: [number, number, number],
 /**
  * Every object becomes a part of its own, as for printing in several colours.
  */
-separate?: boolean, };
+separate?: boolean, 
+/**
+ * What the file will be called, without its ending. OBJ needs it to mention the second file
+ * that has the materials ([`Document::export_companion`]); without it they are left out.
+ */
+fileName?: string, };

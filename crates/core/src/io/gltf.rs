@@ -9,14 +9,16 @@ use std::collections::BTreeMap;
 
 use glam::{DMat3, DMat4, DQuat, DVec3};
 use serde::Deserialize;
-use serde::de::{Deserializer, IgnoredAny, SeqAccess, Visitor};
+use serde::de::{Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
 
-use super::draft::{Draft, MAX_OBJECTS, MeshBuilder, bake};
+use super::draft::{Draft, MAX_MATERIALS, MAX_OBJECTS, MeshBuilder, bake};
+use super::finish::{Finish, PLAIN_MATERIAL, from_light, glow, sent_out, to_light, within};
 use super::problem::{FilePart, ImportError, Loss};
 use super::space::{Rest, Space, Unit, UpAxis, split, to_f32, to_f64};
-use super::{ExportOptions, Format, Piece, base64, for_each_face};
+use super::{ExportOptions, Format, Model, base64, for_each_face};
 use crate::error::CoreError;
+use crate::material::MaterialLook;
 use crate::mesh::MeshData;
 use crate::render::curved_normals;
 use crate::triangulate::triangulate;
@@ -30,6 +32,7 @@ pub(super) const FORMAT: Format = Format {
     options: &[],
     read: Some(read),
     write: Some(write),
+    beside: None,
 };
 
 const MAGIC: &[u8; 4] = b"glTF";
@@ -43,31 +46,35 @@ const TRIANGLES: u32 = 4;
 const VERTEX_BUFFER: u32 = 34962;
 const INDEX_BUFFER: u32 = 34963;
 
-/// The look of the viewer. Without a material, programs would show dark metal. Files with this
-/// name do not lose anything when they are imported again.
-const PLAIN_MATERIAL: &str = "Polyfinch plain";
+const TRANSMISSION: &str = "KHR_materials_transmission";
+const STRENGTH: &str = "KHR_materials_emissive_strength";
 
 // ---------------------------------------------------------------------------------- writing
 
-fn write(pieces: &[Piece], space: &Space, _: &ExportOptions) -> Result<Vec<u8>, CoreError> {
+fn write(model: &Model, space: &Space, _: &ExportOptions) -> Result<Vec<u8>, CoreError> {
     let mut data = BinaryData::default();
+    let mut shapes = BTreeMap::new();
     let mut meshes: Vec<Value> = Vec::new();
     let mut mesh_numbers = BTreeMap::new();
-    let mut nodes = Vec::with_capacity(pieces.len());
-    for piece in pieces {
-        let mesh = *mesh_numbers.entry(piece.mesh_id).or_insert_with(|| {
-            let vertices = Vertices::new(piece.mesh, space);
+    let mut nodes = Vec::with_capacity(model.pieces.len());
+    for piece in &model.pieces {
+        // Copies in other colours have the same numbers under another name.
+        let shape = shapes
+            .entry(piece.mesh_id)
+            .or_insert_with(|| data.add_shape(&Vertices::new(piece.mesh, space)));
+        let key = (piece.mesh_id, &piece.finishes);
+        let mesh = *mesh_numbers.entry(key).or_insert_with(|| {
+            let primitive = |&(slot, indices): &(usize, usize)| {
+                json!({
+                    "attributes": { "POSITION": shape.positions, "NORMAL": shape.normals },
+                    "indices": indices,
+                    "material": piece.finishes.get(slot).copied().unwrap_or(0),
+                    "mode": TRIANGLES,
+                })
+            };
             meshes.push(json!({
                 "name": piece.name,
-                "primitives": [{
-                    "attributes": {
-                        "POSITION": data.add_vectors(&vertices.positions, true),
-                        "NORMAL": data.add_vectors(&vertices.normals, false),
-                    },
-                    "indices": data.add_indices(&vertices.indices),
-                    "material": 0,
-                    "mode": TRIANGLES,
-                }],
+                "primitives": shape.indices.iter().map(primitive).collect::<Vec<_>>(),
             }));
             meshes.len() - 1
         });
@@ -80,26 +87,76 @@ fn write(pieces: &[Piece], space: &Space, _: &ExportOptions) -> Result<Vec<u8>, 
             "scale": scale.to_array(),
         }));
     }
-    let root = json!({
+    let mut root = json!({
         "asset": { "version": "2.0", "generator": "Polyfinch" },
         "scene": 0,
         "scenes": [{ "nodes": (0..nodes.len()).collect::<Vec<_>>() }],
         "nodes": nodes,
         "meshes": meshes,
-        "materials": [{
-            "name": PLAIN_MATERIAL,
+        "materials": model.finishes.iter().map(material).collect::<Vec<_>>(),
+        "accessors": data.accessors,
+        "bufferViews": data.views,
+        "buffers": [{ "byteLength": data.bytes.len() }],
+    });
+    let looks = || model.finishes.iter().filter_map(|finish| finish.look);
+    let extensions = [
+        (STRENGTH, looks().any(|look| look.glow > 1.0)),
+        (TRANSMISSION, looks().any(|look| look.transparency > 0.0)),
+    ];
+    let used = extensions.iter().filter(|(_, is_used)| *is_used);
+    let used: Vec<_> = used.map(|(name, _)| name).collect();
+    if !used.is_empty() {
+        root["extensionsUsed"] = json!(used);
+    }
+    container(root.to_string().into_bytes(), data.bytes)
+}
+
+fn material(finish: &Finish) -> Value {
+    let Some(look) = finish.look else {
+        return json!({
+            "name": finish.name,
             "pbrMetallicRoughness": {
                 "baseColorFactor": [0.58, 0.61, 0.67, 1.0],
                 "metallicFactor": 0.0,
                 "roughnessFactor": 0.9,
             },
             "doubleSided": true,
-        }],
-        "accessors": data.accessors,
-        "bufferViews": data.views,
-        "buffers": [{ "byteLength": data.bytes.len() }],
+        });
+    };
+    let [red, green, blue] = to_light(look.color);
+    let mut material = json!({
+        "name": finish.name,
+        "pbrMetallicRoughness": {
+            "baseColorFactor": [red, green, blue, 1.0],
+            "metallicFactor": short(look.metallic),
+            "roughnessFactor": short(look.roughness),
+        },
+        "doubleSided": true,
     });
-    container(root.to_string().into_bytes(), data.bytes)
+    let mut extensions = serde_json::Map::new();
+    if look.glow > 0.0 {
+        // The numbers for the light end at 1; an extension makes it brighter.
+        let strength = look.glow.max(1.0);
+        let light = sent_out(&look).map(|part| part / f64::from(strength));
+        material["emissiveFactor"] = json!(light.map(|part| part.min(1.0)));
+        if strength > 1.0 {
+            let strength = json!({ "emissiveStrength": short(strength) });
+            extensions.insert(STRENGTH.into(), strength);
+        }
+    }
+    if look.transparency > 0.0 {
+        let transmission = json!({ "transmissionFactor": short(look.transparency) });
+        extensions.insert(TRANSMISSION.into(), transmission);
+    }
+    if !extensions.is_empty() {
+        material["extensions"] = extensions.into();
+    }
+    material
+}
+
+/// As people write it: 0.3 and not 0.30000001192092896.
+fn short(value: f32) -> f64 {
+    value.to_string().parse().unwrap_or(0.0)
 }
 
 fn container(mut json: Vec<u8>, binary: Vec<u8>) -> Result<Vec<u8>, CoreError> {
@@ -127,7 +184,28 @@ struct BinaryData {
     accessors: Vec<Value>,
 }
 
+/// Where the numbers of a shape are.
+struct Stored {
+    positions: usize,
+    normals: usize,
+    /// For every slot that has faces: which one it is, and its triangles.
+    indices: Vec<(usize, usize)>,
+}
+
 impl BinaryData {
+    fn add_shape(&mut self, vertices: &Vertices) -> Stored {
+        let positions = self.add_vectors(&vertices.positions, true);
+        let normals = self.add_vectors(&vertices.normals, false);
+        let slots = vertices.indices.iter().enumerate();
+        let used = slots.filter(|(_, indices)| !indices.is_empty());
+        let indices = used.map(|(slot, indices)| (slot, self.add_indices(indices)));
+        Stored {
+            positions,
+            normals,
+            indices: indices.collect(),
+        }
+    }
+
     fn add_vectors(&mut self, vectors: &[[f32; 3]], with_bounds: bool) -> usize {
         let start = self.bytes.len();
         for value in vectors.iter().flatten() {
@@ -181,7 +259,8 @@ impl BinaryData {
 struct Vertices {
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
-    indices: Vec<u32>,
+    /// The triangles of each slot.
+    indices: Vec<Vec<u32>>,
 }
 
 impl Vertices {
@@ -191,7 +270,10 @@ impl Vertices {
         /// thousands of faces may meet.
         const MAX_SEARCH: usize = 8;
 
-        let mut vertices = Self::default();
+        let mut vertices = Self {
+            indices: vec![vec![]; mesh.slot_count()],
+            ..Self::default()
+        };
         // Faces that lie in one plane share vertices. The latest vertex of each point, and for
         // each vertex the one before it at the same point.
         let mut latest: Vec<Option<u32>> = vec![None; mesh.point_count()];
@@ -199,6 +281,7 @@ impl Vertices {
         let mut own = Vec::new();
         let curved = curved_normals(mesh);
         let mut corner = 0;
+        let mut number = 0;
         for_each_face(mesh, |face, positions, normal| {
             own.clear();
             for (&point, &position) in face.iter().zip(positions) {
@@ -223,9 +306,14 @@ impl Vertices {
                     vertex
                 }));
             }
+            let indices = vertices.indices.get_mut(usize::from(mesh.slot(number)));
+            number += 1;
+            let Some(indices) = indices else {
+                return;
+            };
             triangulate(positions, normal.map(f64::from), |triangle| {
                 let vertex = |corner: u32| own.get(corner as usize).copied().unwrap_or(0);
-                vertices.indices.extend(triangle.map(vertex));
+                indices.extend(triangle.map(vertex));
             });
         });
         vertices
@@ -411,7 +499,7 @@ struct Root<'a> {
     #[serde(default, borrow)]
     buffers: List<Buffer<'a>>,
     #[serde(default)]
-    materials: List<Named>,
+    materials: List<Material>,
     #[serde(default)]
     images: List<IgnoredAny>,
     #[serde(default)]
@@ -427,9 +515,192 @@ struct Asset {
     version: String,
 }
 
+/// The parts of a material that a single colour can have. Pictures are only noticed: what they
+/// belong to is wrong without them.
 #[derive(Deserialize)]
-struct Named {
+#[serde(rename_all = "camelCase")]
+struct Material {
     name: Option<String>,
+    pbr_metallic_roughness: Option<Metallic>,
+    #[serde(default)]
+    emissive_factor: Factor,
+    emissive_texture: Option<IgnoredAny>,
+    alpha_mode: Option<String>,
+    extensions: Option<Extensions>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Metallic {
+    #[serde(default)]
+    base_color_factor: Factor,
+    #[serde(default)]
+    metallic_factor: Factor,
+    #[serde(default)]
+    roughness_factor: Factor,
+    metallic_roughness_texture: Option<IgnoredAny>,
+}
+
+#[derive(Default, Deserialize)]
+struct Extensions {
+    #[serde(rename = "KHR_materials_transmission")]
+    transmission: Option<Transmission>,
+    #[serde(rename = "KHR_materials_emissive_strength")]
+    strength: Option<Strength>,
+    /// From before the standard had metal; there are still many such files.
+    #[serde(rename = "KHR_materials_pbrSpecularGlossiness")]
+    glossy: Option<Glossy>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Transmission {
+    #[serde(default)]
+    transmission_factor: Factor,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Strength {
+    #[serde(default)]
+    emissive_strength: Factor,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Glossy {
+    #[serde(default)]
+    diffuse_factor: Factor,
+    #[serde(default)]
+    glossiness_factor: Factor,
+    specular_glossiness_texture: Option<IgnoredAny>,
+}
+
+/// A number or up to four of them. Anything else that stands there is passed over: how a surface
+/// looks is no reason to refuse a file.
+#[derive(Default)]
+struct Factor([Option<f64>; 4]);
+
+impl Factor {
+    /// With others for those that are missing.
+    fn or<const N: usize>(&self, usual: [f64; N]) -> [f64; N] {
+        std::array::from_fn(|at| self.0.get(at).copied().flatten().unwrap_or(usual[at]))
+    }
+}
+
+impl<'de> Deserialize<'de> for Factor {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Numbers;
+
+        impl<'de> Visitor<'de> for Numbers {
+            type Value = Factor;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("numbers")
+            }
+
+            fn visit_f64<E>(self, value: f64) -> Result<Factor, E> {
+                Ok(Factor([Some(value), None, None, None]))
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, value: u64) -> Result<Factor, E> {
+                self.visit_f64(value as f64)
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, value: i64) -> Result<Factor, E> {
+                self.visit_f64(value as f64)
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Factor, E> {
+                Ok(Factor::default())
+            }
+
+            fn visit_str<E>(self, _: &str) -> Result<Factor, E> {
+                Ok(Factor::default())
+            }
+
+            fn visit_unit<E>(self) -> Result<Factor, E> {
+                Ok(Factor::default())
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Factor, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(Factor::default())
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut list: A) -> Result<Factor, A::Error> {
+                let mut factor = Factor::default();
+                for place in &mut factor.0 {
+                    let Some(Factor([number, ..])) = list.next_element()? else {
+                        return Ok(factor);
+                    };
+                    *place = number;
+                }
+                while list.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(factor)
+            }
+        }
+
+        deserializer.deserialize_any(Numbers)
+    }
+}
+
+impl Material {
+    fn is_plain(&self) -> bool {
+        self.name.as_deref() == Some(PLAIN_MATERIAL)
+    }
+
+    fn look(&self) -> MaterialLook {
+        let usual = MaterialLook::default();
+        let no_metal = Metallic::default();
+        let metallic = self.pbr_metallic_roughness.as_ref().unwrap_or(&no_metal);
+        let no_extensions = Extensions::default();
+        let extensions = self.extensions.as_ref().unwrap_or(&no_extensions);
+        // What the standard says for numbers that are left out would be metal wherever a picture
+        // says that it is none.
+        let (mut metal, mut roughness) = match metallic.metallic_roughness_texture {
+            Some(_) => (usual.metallic, usual.roughness),
+            None => {
+                let [metal] = metallic.metallic_factor.or([1.0]);
+                let [roughness] = metallic.roughness_factor.or([1.0]);
+                (metal as f32, roughness as f32)
+            }
+        };
+        let mut color = metallic.base_color_factor.or([1.0; 4]);
+        if let Some(glossy) = &extensions.glossy {
+            color = glossy.diffuse_factor.or([1.0; 4]);
+            metal = 0.0;
+            let [gloss] = glossy.glossiness_factor.or([1.0]);
+            roughness = match glossy.specular_glossiness_texture {
+                Some(_) => usual.roughness,
+                None => (1.0 - gloss) as f32,
+            };
+        }
+        let [red, green, blue, alpha] = color;
+        let color = from_light([red, green, blue]);
+        let is_blended = self.alpha_mode.as_deref() == Some("BLEND");
+        let alpha = if is_blended { within(alpha, 1.0) } else { 1.0 };
+        let transmission = extensions.transmission.as_ref();
+        let transmission = transmission.map_or([0.0], |it| it.transmission_factor.or([0.0]));
+        let solid = alpha * (1.0 - within(transmission[0], 1.0));
+
+        let strength = extensions.strength.as_ref();
+        let [strength] = strength.map_or([1.0], |it| it.emissive_strength.or([1.0]));
+        // A picture says where the light is; without it everything would shine.
+        let light = match self.emissive_texture {
+            Some(_) => [0.0; 3],
+            None => self.emissive_factor.or([0.0; 3]),
+        };
+        let (glow, glow_color) = glow(light.map(|part| part * strength), color);
+        MaterialLook {
+            color,
+            metallic: metal,
+            roughness,
+            glow,
+            glow_color,
+            transparency: (1.0 - solid) as f32,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -462,6 +733,7 @@ struct Mesh {
 struct Primitive {
     attributes: Attributes,
     indices: Option<u32>,
+    material: Option<u32>,
     mode: Option<u32>,
     #[serde(default)]
     targets: List<IgnoredAny>,
@@ -561,12 +833,9 @@ impl Root<'_> {
             required().filter(is_unknown).count(),
         );
 
-        let is_plain = |material: &&Named| material.name.as_deref() == Some(PLAIN_MATERIAL);
-        let plain = self.materials.iter().filter(is_plain).count();
-        let primitives = || self.meshes.iter().flat_map(|mesh| &mesh.primitives);
-        let colored = primitives().filter(|primitive| primitive.attributes.color.is_some());
-        let materials = self.materials.total - plain + colored.count();
-        draft.lose(Loss::Materials, materials);
+        let primitives = self.meshes.iter().flat_map(|mesh| &mesh.primitives);
+        let colored = primitives.filter(|primitive| primitive.attributes.color.is_some());
+        draft.lose(Loss::Materials, colored.count());
         draft.lose(Loss::Textures, self.images.total);
         draft.lose(Loss::Skins, self.skins.total);
         draft.lose(Loss::Animations, self.animations.total);
@@ -816,7 +1085,8 @@ impl File<'_> {
         Ok(numbers)
     }
 
-    fn mesh(&self, index: u32, draft: &mut Draft) -> Result<MeshData, ImportError> {
+    /// For `looks` see [`Twins`].
+    fn mesh(&self, index: u32, looks: &[u32], draft: &mut Draft) -> Result<Read, ImportError> {
         let part = FilePart::Mesh;
         let damaged = ImportError::Damaged {
             part,
@@ -824,19 +1094,34 @@ impl File<'_> {
         };
         let mesh = self.root.meshes.get(index as usize);
         let mut builder = MeshBuilder::default();
-        for primitive in &mesh.ok_or(damaged.clone())?.primitives {
+        let primitives = &mesh.ok_or(damaged.clone())?.primitives;
+        for (primitive, &look) in primitives.iter().zip(looks) {
             let mode = primitive.mode.unwrap_or(TRIANGLES);
             // 0 to 3 are points and lines, 4 to 6 triangles.
             match (mode, primitive.attributes.position) {
                 (0..=3, _) => draft.lose(Loss::LooseParts, 1),
                 (4..=6, Some(position)) => {
+                    builder.paint(Some(look));
                     self.add_triangles(&mut builder, draft, mode, position, primitive.indices)?;
                 }
                 (4..=6, None) => {}
                 _ => return Err(damaged),
             }
         }
-        draft.finish_mesh(builder)
+        let looks = builder.palette.iter().copied().flatten().collect();
+        let mesh = draft.finish_mesh(builder)?;
+        Ok(Read { mesh, looks })
+    }
+
+    /// The number that a material has in the draft. A wrong one is no reason to refuse a file: the
+    /// shape is still there.
+    fn material(&self, number: u32, draft: &mut Draft) -> Option<u32> {
+        let material = self.root.materials.get(number as usize);
+        let material = material.filter(|material| !material.is_plain())?;
+        draft.add_material(
+            material.name.as_deref().unwrap_or_default(),
+            material.look(),
+        )
     }
 
     fn add_triangles(
@@ -924,7 +1209,7 @@ impl File<'_> {
 
         let mut waiting = Vec::new();
         visit(&self.roots()?, DMat4::IDENTITY, &mut waiting)?;
-        let mut meshes = Meshes::default();
+        let mut meshes = Meshes::new(self.root, draft);
         while let Some((index, parent)) = waiting.pop() {
             let node = nodes.get(index).ok_or(damaged(index))?;
             let place = parent * node.placement();
@@ -943,8 +1228,8 @@ impl File<'_> {
                 let name = name.or(mesh_name).unwrap_or_default();
                 let (transform, rest) = split(linear, position)?;
                 match meshes.get(self, draft, mesh, rest)? {
-                    Some(mesh) => draft.add_object(name, mesh, transform)?,
-                    None => draft.lose(Loss::EmptyObjects, 1),
+                    (Some(mesh), palette) => draft.add_object(name, mesh, transform, &palette)?,
+                    (None, _) => draft.lose(Loss::EmptyObjects, 1),
                 }
             }
         }
@@ -988,38 +1273,108 @@ impl Node {
     }
 }
 
+/// Meshes with the same faces. A copy in other colours has to be a mesh of its own in the file,
+/// but it refers to the same numbers.
+#[derive(Default)]
+struct Twins {
+    /// For every part the first one that has the same material as it in each of the twins. They
+    /// share a slot.
+    looks: Vec<u32>,
+    read: Option<Read>,
+}
+
+struct Read {
+    mesh: MeshData,
+    /// For every slot the part that shows its material.
+    looks: Vec<u32>,
+}
+
 /// What has been made of the meshes of the file so far. Nodes with the same mesh share the
 /// result and become linked copies.
 #[derive(Default)]
 struct Meshes {
-    read: BTreeMap<u32, MeshData>,
-    /// By number in the file and whether it is mirrored.
-    added: BTreeMap<(u32, bool), Option<u32>>,
+    twins: Vec<Twins>,
+    /// Which of these each mesh of the file belongs to.
+    numbers: Vec<usize>,
+    /// The number in the draft of each material that something has.
+    materials: BTreeMap<u32, Option<u32>>,
+    /// By number of the twins and whether they are mirrored.
+    added: BTreeMap<(usize, bool), Option<u32>>,
 }
 
 impl Meshes {
-    /// The number of the mesh in the draft; `None` when there is nothing to see.
+    fn new(root: &Root, draft: &mut Draft) -> Self {
+        let mut alike: BTreeMap<Vec<_>, Vec<usize>> = BTreeMap::new();
+        for (number, mesh) in root.meshes.iter().enumerate() {
+            let faces = |part: &Primitive| (part.attributes.position, part.indices, part.mode);
+            let faces = mesh.primitives.iter().map(faces).collect();
+            alike.entry(faces).or_default().push(number);
+        }
+        let mut all = Self {
+            numbers: vec![0; root.meshes.len()],
+            ..Self::default()
+        };
+        for (faces, meshes) in alike {
+            let mut first = BTreeMap::new();
+            let look = |part: usize| {
+                let of = |mesh: &usize| root.meshes.get(*mesh)?.primitives.get(part)?.material;
+                let materials: Vec<_> = meshes.iter().map(of).collect();
+                if first.len() == MAX_MATERIALS && !first.contains_key(&materials) {
+                    draft.lose(Loss::Materials, 1);
+                    return 0;
+                }
+                *first.entry(materials).or_insert(part as u32)
+            };
+            let looks = (0..faces.len()).map(look).collect();
+            for number in meshes {
+                if let Some(twins) = all.numbers.get_mut(number) {
+                    *twins = all.twins.len();
+                }
+            }
+            all.twins.push(Twins { looks, read: None });
+        }
+        all
+    }
+
+    /// The number of the mesh in the draft, or `None` when there is nothing to see, and the
+    /// materials of its slots.
     fn get(
         &mut self,
         file: &File,
         draft: &mut Draft,
         number: u32,
         rest: Rest,
-    ) -> Result<Option<u32>, ImportError> {
-        let key = (number, rest == Rest::Mirrored);
+    ) -> Result<(Option<u32>, Vec<Option<u32>>), ImportError> {
+        let damaged = ImportError::Damaged {
+            part: FilePart::Mesh,
+            index: number as usize,
+        };
+        let own = file.root.meshes.get(number as usize);
+        let own = own.ok_or(damaged.clone())?;
+        let twins_number = self.numbers.get(number as usize).copied();
+        let twins_number = twins_number.ok_or(damaged.clone())?;
+        let twins = self.twins.get_mut(twins_number).ok_or(damaged)?;
+        let read = match &mut twins.read {
+            Some(read) => read,
+            empty => empty.insert(file.mesh(number, &twins.looks, draft)?),
+        };
+        let mut palette = Vec::with_capacity(read.looks.len());
+        for &part in &read.looks {
+            let part = own.primitives.get(part as usize);
+            let material = part.and_then(|part| part.material);
+            palette.push(material.and_then(|number| {
+                let known = self.materials.entry(number);
+                *known.or_insert_with(|| file.material(number, draft))
+            }));
+        }
+
+        let key = (twins_number, rest == Rest::Mirrored);
         let can_share = !matches!(rest, Rest::Everything(_));
         if let Some(&known) = self.added.get(&key).filter(|_| can_share) {
-            return Ok(known);
+            return Ok((known, palette));
         }
         // Cloning copies pointers, not geometry.
-        let mut mesh = match self.read.get(&number) {
-            Some(mesh) => mesh.clone(),
-            None => {
-                let mesh = file.mesh(number, draft)?;
-                self.read.insert(number, mesh.clone());
-                mesh
-            }
-        };
+        let mut mesh = read.mesh.clone();
         if let Some(linear) = rest.matrix() {
             draft.take_triangles(mesh.triangle_count())?;
             mesh = bake(&mesh, linear)?;
@@ -1028,7 +1383,7 @@ impl Meshes {
         if can_share {
             self.added.insert(key, added);
         }
-        Ok(added)
+        Ok((added, palette))
     }
 }
 
@@ -1066,9 +1421,13 @@ pub(super) fn sample_text() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::super::import;
-    use super::super::tests::{export_options, flag, import_options, open, short_names};
+    use super::super::tests::{
+        export_options, flag, import_options, looks, open, painted_cubes, short_names,
+    };
     use super::*;
+    use crate::command::Command;
     use crate::document::{Document, ObjectInfo};
+    use crate::material::{Color, Paint};
     use crate::mesh::Look;
     use crate::render::face_normal;
     use crate::shapes::Shape;
@@ -1183,7 +1542,7 @@ mod tests {
             };
             assert_eq!(
                 corners(
-                    &written.indices,
+                    &written.indices.concat(),
                     written.positions.as_flattened(),
                     written.normals.as_flattened()
                 ),
@@ -1412,7 +1771,8 @@ mod tests {
         let expected = [
             ("looseParts", 1),
             ("emptyObjects", 1),
-            ("materials", 3),
+            // The colours of the points.
+            ("materials", 1),
             ("textures", 1),
             ("skins", 1),
             ("animations", 2),
@@ -1420,6 +1780,149 @@ mod tests {
             ("unknownExtensions", 1),
         ];
         assert_eq!(losses(&bytes), expected);
+    }
+
+    /// The look of the only object, whose material is this one.
+    fn look(material: Value) -> Option<(Option<String>, MaterialLook)> {
+        let bytes = changed(|json| {
+            json["materials"] = json!([material]);
+            json["meshes"][0]["primitives"][0]["material"] = 0.into();
+        });
+        let (document, _) = open(&bytes, "gltf");
+        let id = document.object_ids().next().unwrap();
+        let material = document.palette_of(id).unwrap().material(0)?;
+        let material = document.material(material).unwrap();
+        Some((material.name.custom.clone(), material.look))
+    }
+
+    #[test]
+    fn materials_are_understood_as_the_standard_means_them() {
+        let usual = MaterialLook::default();
+        let white = MaterialLook {
+            color: Color([255; 3]),
+            metallic: 1.0,
+            roughness: 1.0,
+            ..usual
+        };
+        let of = |material: Value| look(material).unwrap();
+        assert_eq!(look(json!({ "name": PLAIN_MATERIAL })), None);
+        assert_eq!(of(json!({})), (None, white));
+        // Nothing in it is a reason to refuse the file.
+        let odd = json!({
+            "name": "Tuhaf",
+            "pbrMetallicRoughness": {
+                "baseColorFactor": [1, [2], "a", null, {}, 7],
+                "metallicFactor": { "a": [1] },
+                "roughnessFactor": true,
+            },
+            "emissiveFactor": [],
+            "extensions": null,
+        });
+        assert_eq!(of(odd), (Some("Tuhaf".into()), white));
+
+        let glass = of(json!({
+            "pbrMetallicRoughness": {
+                "baseColorFactor": [0.5, 0.0, 0.0, 0.5], "metallicFactor": 0, "roughnessFactor": 0.1,
+            },
+            "alphaMode": "BLEND",
+            "emissiveFactor": [0.0, 1.0, 0.0],
+            "extensions": {
+                "KHR_materials_transmission": { "transmissionFactor": 0.5 },
+                "KHR_materials_emissive_strength": { "emissiveStrength": 5.0 },
+            },
+        }));
+        let expected = MaterialLook {
+            color: Color([188, 0, 0]),
+            metallic: 0.0,
+            roughness: 0.1,
+            glow: 5.0,
+            glow_color: Some(Color([0, 255, 0])),
+            transparency: 0.75,
+        };
+        assert_eq!(glass.1, expected);
+        // Only what is blended is seen through.
+        let solid = json!({ "pbrMetallicRoughness": { "baseColorFactor": [1.0, 1.0, 1.0, 0.0] } });
+        assert_eq!(of(solid).1, white);
+
+        // Where a picture says it, neither metal nor light may cover everything.
+        let pictures = json!({
+            "pbrMetallicRoughness": { "metallicRoughnessTexture": { "index": 0 } },
+            "emissiveFactor": [1.0, 1.0, 1.0],
+            "emissiveTexture": { "index": 0 },
+        });
+        let expected = MaterialLook {
+            color: Color([255; 3]),
+            ..usual
+        };
+        assert_eq!(of(pictures).1, expected);
+        let old = json!({ "extensions": { "KHR_materials_pbrSpecularGlossiness": {
+            "diffuseFactor": [0.0, 0.0, 1.0, 1.0], "glossinessFactor": 0.75,
+        } } });
+        let expected = MaterialLook {
+            color: Color([0, 0, 255]),
+            metallic: 0.0,
+            roughness: 0.25,
+            ..usual
+        };
+        assert_eq!(of(old).1, expected);
+    }
+
+    #[test]
+    fn copies_in_other_colours_stay_linked() {
+        let mut document = painted_cubes();
+        let first = document.object_ids().next().unwrap();
+        Command::DuplicateObjects {
+            objects: vec![first],
+            offset: [0.0, 5.0, 0.0],
+            linked: true,
+        }
+        .apply(&mut document)
+        .unwrap();
+        let copy = document.object_ids().last().unwrap();
+        let blue = MaterialLook {
+            color: Color([0, 0, 255]),
+            ..MaterialLook::default()
+        };
+        // All over, so that the parts of this copy are alike and those of the other are not.
+        Command::PaintObjects {
+            objects: vec![copy],
+            paint: Paint::Look(blue),
+        }
+        .apply(&mut document)
+        .unwrap();
+        let bytes = document.export(&export_options("gltf")).unwrap();
+        let (json, _) = json_and_binary(&bytes);
+        assert_eq!(json["meshes"].as_array().unwrap().len(), 3);
+        // Positions, normals and two slots for each of the two shapes.
+        assert_eq!(json["accessors"].as_array().unwrap().len(), 8);
+
+        let (back, warnings) = open(&bytes, "gltf");
+        assert_eq!(warnings, []);
+        let ids: Vec<_> = back.object_ids().collect();
+        let mesh = |id| back.object(id).unwrap().mesh;
+        assert_eq!(mesh(ids[0]), mesh(ids[2]));
+        assert_ne!(mesh(ids[0]), mesh(ids[1]));
+        assert_eq!(looks(&back), looks(&document));
+    }
+
+    #[test]
+    fn a_file_with_countless_parts_ends_with_as_many_materials_as_allowed() {
+        let count = MAX_MATERIALS + 20;
+        let bytes = changed(|json| {
+            let part = |number| json!({ "attributes": { "POSITION": 0 }, "indices": 1, "material": number });
+            let color = |number: usize| {
+                let factor = [number as f64 / count as f64, 0.0, 0.0, 1.0];
+                json!({ "name": format!("{number}"), "pbrMetallicRoughness": { "baseColorFactor": factor } })
+            };
+            json["meshes"][0]["primitives"] = (0..count).map(part).collect();
+            json["materials"] = (0..count).map(color).collect();
+        });
+        let (document, warnings) = open(&bytes, "gltf");
+        assert!(
+            short_names(&warnings).contains(&("materials", 20)),
+            "{warnings:?}"
+        );
+        assert_eq!(document.materials().count(), MAX_MATERIALS);
     }
 
     #[test]

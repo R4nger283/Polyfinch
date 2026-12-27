@@ -34,6 +34,15 @@ impl Document {
     /// nothing else is, so that it is never in the way of what is modelled along it; a locked one
     /// not at all. Of several pictures the one that is drawn on top counts.
     pub fn ray_query(&self, ray: Ray) -> Result<Option<RayHit>, CoreError> {
+        self.first_hit(ray, |_| true)
+    }
+
+    /// The same, as if there were no other objects than these.
+    pub(crate) fn first_hit(
+        &self,
+        ray: Ray,
+        is_meant: impl Fn(ObjectId) -> bool,
+    ) -> Result<Option<RayHit>, CoreError> {
         let origin = DVec3::from(ray.origin);
         let Some(direction) = DVec3::from(ray.direction).try_normalize() else {
             return Ok(None);
@@ -44,7 +53,7 @@ impl Document {
         let mut nearest: Option<RayHit> = None;
         // How far in front the nearest one is drawn; higher is nearer to the eye.
         let mut layer = 0;
-        for (id, object) in self.seen_objects() {
+        for (id, object) in self.seen_objects().filter(|&(id, _)| is_meant(id)) {
             let Some(own_layer) = layer_of(object).filter(|&own| own >= layer) else {
                 continue;
             };
@@ -265,7 +274,7 @@ fn winding_number(outline: impl Iterator<Item = DVec2> + Clone) -> i32 {
 }
 
 /// Points along the normal; its length is twice the area.
-fn area_vector(corners: &[DVec3]) -> DVec3 {
+pub(crate) fn area_vector(corners: &[DVec3]) -> DVec3 {
     let Some((&first, rest)) = corners.split_first() else {
         return DVec3::ZERO;
     };
@@ -413,7 +422,7 @@ mod tests {
     const DOWN: [f64; 3] = [0.0, 0.0, -1.0];
 
     fn add(document: &mut Document, shape: Shape, position: [f32; 3]) -> ObjectId {
-        let command = Command::AddObject { shape, position };
+        let command = Command::add(shape, position);
         command.apply(document).unwrap();
         *document.selection().first().unwrap()
     }

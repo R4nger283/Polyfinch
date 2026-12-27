@@ -6,7 +6,7 @@ use glam::DVec3;
 
 use crate::edit::Topology;
 use crate::error::CoreError;
-use crate::mesh::{EdgeLook, Look, MeshData};
+use crate::mesh::{EdgeLook, FaceLook, Look, MeshData};
 
 /// Two are enough for most shapes, and each one makes four times as many faces.
 pub(super) const MAX_LEVEL: u32 = 4;
@@ -18,8 +18,7 @@ pub(super) fn smooth_surface(old: &MeshData, level: u32) -> Result<MeshData, Cor
     for _ in 1..level {
         mesh = once(&mesh)?;
     }
-    let smooth = vec![true; mesh.face_count()];
-    Ok(mesh.with_smooth(smooth)?)
+    Ok(mesh)
 }
 
 /// The new points are rounded one by one and what is not needed any more goes at once: at the
@@ -58,8 +57,15 @@ fn once(old: &MeshData) -> Result<MeshData, CoreError> {
 
     let count = old.corner_count();
     let mut corners = Vec::with_capacity(count * 4);
+    let mut face_looks = Vec::with_capacity(count);
     for face in 0..old.face_count() as u32 {
         let around = topology.corners(face);
+        // Smooth, whatever it was before.
+        let look = FaceLook {
+            smooth: true,
+            ..old.face_look(face as usize)
+        };
+        face_looks.extend(around.clone().map(|_| look));
         let mut before = on_edge[topology.edge(around.end - 1) as usize];
         for corner in around {
             let after = on_edge[topology.edge(corner) as usize];
@@ -82,6 +88,7 @@ fn once(old: &MeshData) -> Result<MeshData, CoreError> {
     let mesh = MeshData::new(points, starts, corners)?;
     Ok(mesh
         .with_loose_edges(old.loose_edges().to_vec())?
+        .with_face_looks(face_looks)?
         .with_edge_looks(looks)?)
 }
 

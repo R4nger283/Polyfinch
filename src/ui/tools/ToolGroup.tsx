@@ -6,7 +6,8 @@ import { ToolChoices } from './ToolChoices';
 import { useEditing } from './useEditing';
 
 interface ToolGroupProps {
-  title: string;
+  /** Null inside of a part that has one already. */
+  title: string | null;
   group: ToolDefinition['group'];
   context: ToolContext | null;
 }
@@ -22,10 +23,12 @@ export const ToolGroup = memo(function ToolGroup({ title, group, context }: Tool
     (tool) => tool.group === group && (usable.includes(tool) || tool.id === toolMenu),
   );
   return (
-    <section aria-label={title}>
-      <h4 aria-hidden className="text-small font-semibold text-soft">
-        {title}
-      </h4>
+    <section aria-label={title ?? undefined}>
+      {title !== null && (
+        <h4 aria-hidden className="text-small font-semibold text-soft">
+          {title}
+        </h4>
+      )}
       {/* A single one gets the whole width, so that its name fits. */}
       <div className={`mt-1 grid gap-1 ${shown.length > 1 ? 'grid-cols-2' : ''}`}>
         {shown.map((tool) => {

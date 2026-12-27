@@ -11,11 +11,11 @@ use glam::{DMat3, DVec3};
 use super::exact;
 use crate::edit::clear_normal;
 use crate::error::CoreError;
-use crate::mesh::{EdgeLook, Look, MeshData};
+use crate::mesh::{EdgeLook, FaceLook, Look, MeshData};
 use crate::triangulate::triangulate;
 
 /// How much more a line counts that can be seen as such, compared with the surface beside it: the
-/// rim of an opening, a sharp edge, and where a smooth look ends.
+/// rim of an opening, a sharp edge, and where a smooth look or a material ends.
 const LINE: f64 = 10.0;
 /// Where nothing would be lost, short edges go first, so that the rest is spread evenly.
 const SHORT_FIRST: f64 = 1e-8;
@@ -141,7 +141,7 @@ struct Surface {
     /// loose edges hang.
     is_fixed: Vec<bool>,
     triangles: Vec<[u32; 3]>,
-    is_smooth: Vec<bool>,
+    face_looks: Vec<FaceLook>,
     is_gone: Vec<bool>,
     /// The triangles at each point; those that are gone are still among them.
     around: Vec<Vec<u32>>,
@@ -164,7 +164,7 @@ impl Surface {
             .map(|&it| exact(it) * scale - middle)
             .collect();
         let mut triangles = Vec::with_capacity(old.triangle_count());
-        let mut is_smooth = Vec::with_capacity(old.triangle_count());
+        let mut face_looks = Vec::with_capacity(old.triangle_count());
         for (face, corners) in old.faces().enumerate() {
             let here: Vec<_> = corners.iter().map(|&it| places[it as usize]).collect();
             let normal = clear_normal(&here, DVec3::ZERO);
@@ -173,7 +173,7 @@ impl Surface {
                 let [a, b, c] = triangle.map(|corner| corners[corner as usize]);
                 if a != b && b != c && c != a {
                     triangles.push([a, b, c]);
-                    is_smooth.push(old.is_smooth(face));
+                    face_looks.push(old.face_look(face));
                 }
             });
         }
@@ -202,7 +202,7 @@ impl Surface {
             left: triangles.len(),
             places,
             triangles,
-            is_smooth,
+            face_looks,
         };
         for &end in old.loose_edges().iter().flatten() {
             new.is_fixed[end as usize] = true;
@@ -237,8 +237,8 @@ impl Surface {
                 self.is_rim[end as usize] |= is_rim;
                 self.is_fixed[end as usize] |= here.len() > 2;
             }
-            let smooth = |it: &(_, u32)| self.is_smooth[it.1 as usize];
-            let changes = here.iter().any(|it| smooth(it) != smooth(&here[0]));
+            let look = |it: &(_, u32)| self.face_looks[it.1 as usize];
+            let changes = here.iter().any(|it| look(it) != look(&here[0]));
             if is_rim || changes || self.looks.get(&ends) == Some(&Look::Sharp) {
                 for &(_, triangle) in here {
                     self.hold_line(ends, triangle);
@@ -453,10 +453,10 @@ impl Surface {
         looks.sort_unstable_by_key(|look| look.0);
         looks.dedup_by_key(|look| look.0);
         let edges = old.loose_edges().iter().map(|&edge| edge.map(new));
-        let smooth = left.iter().map(|&it| self.is_smooth[it]).collect();
+        let face_looks = left.iter().map(|&it| self.face_looks[it]).collect();
         let mesh = MeshData::new(points, starts, corners)?
             .with_loose_edges(edges.collect())?
-            .with_smooth(smooth)?;
+            .with_face_looks(face_looks)?;
         Ok(mesh.with_edge_looks(looks)?)
     }
 }

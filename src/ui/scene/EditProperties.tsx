@@ -5,6 +5,7 @@ import { useUi } from '../state/store';
 import { tools, type ToolContext } from '../tools/registry';
 import { ToolButton } from '../tools/ToolButton';
 import { ToolGroup } from '../tools/ToolGroup';
+import { PaintSection } from '../color/PaintSection';
 import { objectName } from './objectName';
 import { SharedShape } from './SharedShape';
 
@@ -79,6 +80,7 @@ export function EditProperties({ session, edited, object, context }: EditPropert
         </p>
       )}
       <ToolGroup title={t('editing.selecting')} group="selecting" context={context} />
+      <PaintSection {...{ session, context }} materials={edited.materials} />
       <ToolGroup title={t('object.surface')} group="surface" context={context} />
       <ToolGroup title={t('editing.cleanup')} group="cleanup" context={context} />
       {level === 'advanced' && (

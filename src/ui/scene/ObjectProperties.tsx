@@ -13,7 +13,9 @@ import {
 import { useUi } from '../state/store';
 import type { ToolContext } from '../tools/registry';
 import { ToolGroup } from '../tools/ToolGroup';
+import { PaintSection } from '../color/PaintSection';
 import { AlignButtons } from './AlignButtons';
+import { materialsOf } from '../color/materials';
 import { AttachField } from './AttachField';
 import { Effects } from './Effects';
 import { objectName } from './objectName';
@@ -83,6 +85,9 @@ export function ObjectProperties({
           <p className="-mt-1.5 text-small text-soft">{t('picture.proportions')}</p>
           <PictureLook {...{ session }} object={id} look={image.look} />
         </>
+      )}
+      {!image && (
+        <PaintSection {...{ session, context }} materials={materialsOf([object])} objects={[id]} />
       )}
       <Vector3
         id="position"
@@ -199,6 +204,7 @@ export function SelectionSummary({
   const { language, level, lengthUnit } = useUi((state) => state.settings);
   const isAttaching = useUi((state) => state.isAttaching);
   const group = whole?.group;
+  const painted = objects.filter(({ image }) => !image);
   // Holes and partners are no part of the model.
   const solid = objects.filter(({ role }) => role === 'solid');
   const measured = solid.length > 0 ? solid : objects;
@@ -235,8 +241,15 @@ export function SelectionSummary({
           {t('object.role.amongOthers')}
         </p>
       )}
+      {painted.length > 0 && (
+        <PaintSection
+          {...{ session, context }}
+          materials={materialsOf(painted)}
+          objects={painted.map(({ id }) => id)}
+        />
+      )}
       <AlignButtons session={session} objects={objects.map(({ id }) => id)} />
-      {objects.some(({ image }) => !image) && (
+      {painted.length > 0 && (
         <ToolGroup title={t('effect.title')} group="effects" context={context} />
       )}
       {(level === 'advanced' || isAttaching) && (

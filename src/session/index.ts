@@ -1,4 +1,8 @@
-import init, { fileFormats, Session } from '../../crates/core-wasm/pkg/polyfinch_core.js';
+import init, {
+  fileCompanions,
+  fileFormats,
+  Session,
+} from '../../crates/core-wasm/pkg/polyfinch_core.js';
 import { createEffects } from './effects';
 import { createJobs } from './jobs';
 import { updated } from './listing';
@@ -7,6 +11,7 @@ import { callCore, toCoreError } from './problems';
 import {
   type Change,
   type Command,
+  type Companion,
   type CoreSession,
   type EditBuffers,
   type EditInfo,
@@ -15,6 +20,7 @@ import {
   type FormatInfo,
   type HistoryInfo,
   type ImageInfo,
+  type MaterialInfo,
   type ObjectInfo,
   type Recovery,
   type RenderBuffers,
@@ -34,6 +40,9 @@ export * from './types';
  * Adding it here as optional lets this file compile against both builds.
  */
 type WasmSession = Session & { loadTestGrid?(segments: number): string };
+
+/** Files name what belongs to them in their first lines; the rest may be hundreds of megabytes. */
+const HEAD_BYTES = 1024 * 1024;
 
 /** Loads the core (once per page) and opens a new document with the starting cube. */
 export async function createSession(log?: (message: string) => void): Promise<CoreSession> {
@@ -102,6 +111,7 @@ export async function createSession(log?: (message: string) => void): Promise<Co
     history: askAgain<HistoryInfo>(() => core.history()),
     counts: () => (counted ??= ask<SceneCounts>(() => core.counts())),
     rayQuery: (ray) => ask(() => core.rayQuery(JSON.stringify(ray))),
+    paintQuery: (ray) => ask(() => core.paintQuery(JSON.stringify(ray))),
     faceCorners: (object, face) => ask(() => core.faceCorners(object, face)),
     boxQuery: (corners) => ask(() => core.boxQuery(JSON.stringify(corners))),
     withGroups: (objects) => ask(() => core.withGroups(JSON.stringify(objects))),
@@ -136,6 +146,11 @@ export async function createSession(log?: (message: string) => void): Promise<Co
           ...([reach, JSON.stringify(sight), JSON.stringify(rest)] as const),
         ),
       ),
+    surfaceQuery: (ray, objects) =>
+      ask(() => core.surfaceQuery(JSON.stringify(ray), JSON.stringify(objects))),
+    restOf: (objects) => ask(() => core.restOf(JSON.stringify(objects))),
+    boxToAlign: (objects, anchor) =>
+      ask(() => core.boxToAlign(JSON.stringify(objects), JSON.stringify(anchor))),
     snapSource: (near) => ask(() => core.snapSource(JSON.stringify(near))),
     elementsInBox: (corners, kind, sight) =>
       ask(() =>
@@ -202,6 +217,8 @@ export async function createSession(log?: (message: string) => void): Promise<Co
     addSaved: (file, name, [x, y]) => mustAnnounce(callCore(() => core.addSaved(file, name, x, y))),
     thumbnailOf: (file) => callCore(() => Session.thumbnailOf(file)) ?? null,
     formats: () => ask<FormatInfo[]>(fileFormats),
+    companionsOf: (file, format) =>
+      ask<string[]>(() => fileCompanions(file.subarray(0, HEAD_BYTES), format)),
     addParcel(parcel) {
       type Result = ReturnType<CoreSession['addParcel']>;
       const result = ask<Result>(() => core.addParcel(parcel));
@@ -221,8 +238,11 @@ export async function createSession(log?: (message: string) => void): Promise<Co
     addImage: (file, image) =>
       mustAnnounce(callCore(() => core.addImage(file, JSON.stringify(image)))),
     images: askAgain<readonly ImageInfo[]>(() => core.images()),
+    materials: askAgain<readonly MaterialInfo[]>(() => core.materials()),
     imageBytes: (id) => callCore(() => core.imageBytes(id)) as Uint8Array<ArrayBuffer>,
     exportMeasures: (objects) => ask(() => core.exportMeasures(JSON.stringify(objects))),
+    exportCompanion: (options) =>
+      ask<Companion | null>(() => core.exportCompanion(JSON.stringify(options))),
     fitsPlate: (size, plate) =>
       callCore(() => Session.fitsPlate(JSON.stringify(size), JSON.stringify(plate))),
     withRenderBuffers(meshId, read) {
@@ -325,6 +345,7 @@ function viewRenderPart(places: RenderPartPlaces, { buffer }: WebAssembly.Memory
     normals: new Float32Array(buffer, ...places.normals),
     indices: new Uint32Array(buffer, ...places.indices),
     lines: new Uint32Array(buffer, ...places.lines),
+    slots: new Float32Array(buffer, ...places.slots),
   };
 }
 

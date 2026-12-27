@@ -160,6 +160,23 @@ describe('files', () => {
     expect(sent('save_file')).toHaveLength(3);
   });
 
+  it('reaches the materials next to a model by its ticket and their name', async () => {
+    shell.answers = { name_beside: () => 'chair_2.mtl' };
+    const platform = createTauriPlatform();
+    expect(await platform.readBeside(chair, 'chair.mtl')).toBeNull();
+    expect(sent('receive_bytes')).toEqual([]);
+    shell.answers.read_beside = () => ({ number: 1, size: 2 });
+    shell.answers.receive_bytes = () => Uint8Array.of(8, 9).buffer;
+    expect(await platform.readBeside(chair, 'chair.mtl')).toEqual(Uint8Array.of(8, 9));
+    expect(sent('read_beside')[0]?.args).toEqual({ id: '4', name: 'chair.mtl' });
+
+    const name = await platform.nameBeside(chair, 'chair.mtl');
+    await platform.saveBeside(chair, name, Uint8Array.of(1));
+    expect(sent('save_beside').map((call) => call.args)).toEqual([
+      { id: '4', name: 'chair_2.mtl', upload: 1 },
+    ]);
+  });
+
   it('keeps shapes by name and changes them by their tickets', async () => {
     shell.answers = {
       list_shapes: () => [chair],

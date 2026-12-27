@@ -2,7 +2,7 @@
 //! shows them to other programs: whoever adds a command has to add its example here.
 
 use crate::arrange::{AlignTo, Axis};
-use crate::command::{Command, ImportedObject};
+use crate::command::{Command, ImportedMaterial, ImportedObject};
 use crate::document::{Document, GroupId, ObjectId};
 use crate::edit::{
     AxisSide, BisectKeep, Combining, ElementKind, ElementTrait, Elements, ExtrudeWay, Falloff,
@@ -11,9 +11,11 @@ use crate::edit::{
 use crate::error::CoreError;
 use crate::frames::Around;
 use crate::image::{Facing, ImageBytes, ImageDepth, ImageLook};
+use crate::material::{Color, MaterialId, MaterialLook, Paint};
 use crate::modifiers::{Beside, End, Modifier, WallSide};
 use crate::outline::{Outline, OutlineBody};
 use crate::shapes::Shape;
+use crate::surfaces::{Footing, Side};
 use crate::text::{Text, TextAlign};
 use crate::transform::Transform;
 
@@ -50,10 +52,19 @@ pub(crate) fn import_command(count: usize) -> Result<Command, CoreError> {
         name: "Roof".into(),
         mesh: 0,
         transform: Transform::at([number as f32, 0.0, 0.0]),
+        materials: vec![Some(0)],
+    };
+    let tiles = ImportedMaterial {
+        name: "Tiles".into(),
+        look: MaterialLook {
+            color: Color([0xb0, 0x4a, 0x32]),
+            ..MaterialLook::default()
+        },
     };
     Ok(Command::ImportObjects {
         meshes: vec![cone.mesh()?],
         objects: (0..count).map(object).collect(),
+        materials: vec![tiles],
         group: (count > 1).then(|| "Roofs".into()),
     })
 }
@@ -144,6 +155,23 @@ const CIRCLE: Modifier = Modifier::RepeatAround {
     join: true,
 };
 
+/// Bright red, and as shiny as new plastic.
+const RED: MaterialLook = MaterialLook {
+    color: Color([0xd0, 0x34, 0x2c]),
+    metallic: 0.0,
+    roughness: 0.3,
+    glow: 0.0,
+    glow_color: None,
+    transparency: 0.0,
+};
+
+const GOLD: MaterialLook = MaterialLook {
+    color: Color([0xff, 0xc3, 0x56]),
+    metallic: 1.0,
+    roughness: 0.2,
+    ..RED
+};
+
 /// What has to be done in [`scene`] before an example works: commands that change the points,
 /// edges and faces need an object that is being edited and something selected. Nothing for the
 /// others.
@@ -223,6 +251,13 @@ pub(crate) fn before(command: &Command, ids: [ObjectId; 5]) -> Vec<Command> {
         Command::WeldPoints { .. } => vec![start, select(Elements::Points(vec![6]))],
         Command::SelectPath {} => vec![start, select(Elements::Faces(vec![0, 1]))],
         Command::SelectEvery { .. } => vec![start, select(Elements::Faces(vec![1, 2]))],
+        Command::SetMaterial { .. }
+        | Command::RenameMaterial { .. }
+        | Command::RemoveMaterial { .. }
+        | Command::PaintObjects { .. } => vec![Command::AddMaterial {
+            text: "Red".into(),
+            look: RED,
+        }],
         Command::MakeUnique { objects } => vec![Command::DuplicateObjects {
             objects: objects.clone(),
             offset: [0.0, 3.0, 0.0],
@@ -251,6 +286,8 @@ pub(crate) fn before(command: &Command, ids: [ObjectId; 5]) -> Vec<Command> {
 pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command>, CoreError> {
     let [seat, back, cushion, table, lamp] = ids;
     let (object, objects) = (seat, vec![seat]);
+    // The one that `before` adds.
+    let red = MaterialId(group.0 + 1);
     let three = vec![cushion, table, lamp];
     Ok(vec![
         // The first seven add something and need no object.
@@ -262,6 +299,7 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
                 tube_segments: 6,
             },
             position: [1.0, 2.0, 3.0],
+            on: None,
         },
         import_command(2)?,
         Command::PasteObjects {
@@ -298,10 +336,22 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
             offset: [0.0, 3.0, 0.0],
             linked: true,
         },
+        Command::PlaceObjects {
+            objects: vec![lamp],
+            at: [0.0, -1.0, 0.5],
+            on: Footing {
+                facing: [0.0, -1.0, 0.0],
+                along: None,
+                turn: 0.0,
+            },
+            side: Some(Side::Bottom),
+            depth: 0.0,
+        },
         Command::AlignObjects {
             objects: three.clone(),
             axis: Axis::X,
             to: AlignTo::Center,
+            anchor: Some(table),
         },
         Command::DistributeObjects {
             objects: three,
@@ -403,6 +453,23 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
         Command::SmoothByAngle {
             objects: objects.clone(),
             angle: 0.52,
+        },
+        Command::AddMaterial {
+            text: "Gold".into(),
+            look: GOLD,
+        },
+        Command::SetMaterial {
+            material: red,
+            look: GOLD,
+        },
+        Command::RenameMaterial {
+            material: red,
+            text: "Seat cover".into(),
+        },
+        Command::RemoveMaterial { material: red },
+        Command::PaintObjects {
+            objects: vec![seat, back],
+            paint: Paint::Material(red),
         },
         Command::RepairObjects {
             objects: vec![table],
@@ -661,6 +728,10 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
         Command::FlipFaces {},
         Command::FixFacing {},
         Command::SetFacesSmooth { smooth: true },
+        Command::PaintFaces {
+            paint: Paint::Look(RED),
+            faces: None,
+        },
         Command::MarkSharp { sharp: true },
         Command::SeparateFaces {},
         Command::SetHole {

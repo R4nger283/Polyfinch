@@ -22,6 +22,7 @@ use std::sync::Arc;
 
 use crate::document::{Document, MeshId, ObjectId};
 use crate::error::CoreError;
+use crate::material::Palette;
 use crate::mesh::{Bounds, MeshData};
 use crate::modifiers::{Made, Modifier, ModifierProblem, Stack, StepReport, outlook};
 
@@ -118,6 +119,10 @@ pub(crate) struct Results {
     /// A result bears the number of the first object that shows it. Objects and meshes draw
     /// their numbers from one counter, so it is no other mesh's.
     outcomes: BTreeMap<MeshId, Arc<Outcome>>,
+    /// What the faces of those are painted with that others have brought materials along to. Of
+    /// all others it is the palette of the object. While a result waits, this fits to that one and
+    /// not to what is seen until then.
+    palettes: BTreeMap<ObjectId, Palette>,
     pub patience: Patience,
     /// While a command is carried out that has not asked for finished results.
     #[cfg(debug_assertions)]
@@ -127,7 +132,9 @@ pub(crate) struct Results {
 /// Says what is shown; how that came about makes no difference.
 impl PartialEq for Results {
     fn eq(&self, other: &Self) -> bool {
-        self.shown == other.shown && self.outcomes == other.outcomes
+        self.shown == other.shown
+            && self.outcomes == other.outcomes
+            && self.palettes == other.palettes
     }
 }
 
@@ -216,10 +223,11 @@ impl Results {
     pub fn forget(&mut self) {
         self.shown.clear();
         self.outcomes.clear();
+        self.palettes.clear();
     }
 
     /// Those that are not in both, or not with the same geometry; and objects that show one of
-    /// them, or another one.
+    /// them, or another one, or the same in other colours.
     pub fn difference(&self, other: &Self) -> (Vec<MeshId>, Vec<ObjectId>) {
         let is_other = |id: &MeshId| match (self.mesh(*id), other.mesh(*id)) {
             (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
@@ -230,7 +238,10 @@ impl Results {
         meshes.sort_unstable();
         meshes.dedup();
         let shows_other = |id: &ObjectId| match (self.shown.get(id), other.shown.get(id)) {
-            (Some(a), Some(b)) => a != b || meshes.binary_search(a).is_ok(),
+            (Some(a), Some(b)) => {
+                let is_painted_so = self.palettes.get(id) == other.palettes.get(id);
+                a != b || meshes.binary_search(a).is_ok() || !is_painted_so
+            }
             _ => true,
         };
         let ids = self.shown.keys().chain(other.shown.keys());
@@ -271,6 +282,12 @@ impl Document {
             "this command belongs to Command::reads_results"
         );
         self.evaluated_mesh(shown.copied().unwrap_or(object.mesh))
+    }
+
+    /// What the faces of [`evaluated`](Self::evaluated) are painted with.
+    pub fn palette_of(&self, id: ObjectId) -> Result<&Palette, CoreError> {
+        let own = &self.object(id)?.palette;
+        Ok(self.results.palettes.get(&id).unwrap_or(own))
     }
 
     /// `id` comes from [`Document::evaluated`].
@@ -330,21 +347,28 @@ impl Document {
         for &id in &influences.order {
             // Everything that it needs came before.
             let is_held_up = Cell::new(false);
-            let shape_of = |other: ObjectId| match new.of_object(other) {
-                Some(outcome) => {
-                    is_held_up.set(is_held_up.get() || outcome.waits);
-                    Some(Arc::clone(&outcome.made.mesh))
-                }
-                None => self.mesh(self.object(other).ok()?.mesh).ok().cloned(),
+            let shown = |other: ObjectId| {
+                let object = self.object(other).ok()?;
+                let mesh = match new.of_object(other) {
+                    Some(outcome) => {
+                        is_held_up.set(is_held_up.get() || outcome.waits);
+                        &outcome.made.mesh
+                    }
+                    None => self.mesh(object.mesh).ok()?,
+                };
+                let palette = new.palettes.get(&other).unwrap_or(&object.palette);
+                Some((Arc::clone(mesh), palette))
             };
-            let stack = self.stack_of(id, &influences, shape_of);
-            let object = self
-                .object(id)
-                .and_then(|it| Ok((it.mesh, self.mesh(it.mesh)?)));
-            let (Ok(stack), Ok((source_id, source))) = (stack, object) else {
+            let stack = self.stack_of(id, &influences, shown);
+            let object = self.object(id).and_then(|it| Ok((it, self.mesh(it.mesh)?)));
+            let (Ok((stack, palette)), Ok((object, source))) = (stack, object) else {
                 debug_assert!(false, "an object without geometry");
                 continue;
             };
+            let source_id = object.mesh;
+            if palette != object.palette {
+                new.palettes.insert(id, palette);
+            }
             let result = MeshId(id.0);
             if is_held_up.get() {
                 let outcome = Outcome {

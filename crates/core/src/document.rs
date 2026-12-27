@@ -9,6 +9,7 @@ use crate::error::CoreError;
 use crate::evaluate::{Evaluated, Results};
 use crate::file::FileError;
 use crate::image::{Card, Image, ImageError};
+use crate::material::{Material, MaterialId, Palette};
 use crate::mesh::{Bounds, MeshData};
 use crate::modifiers::{MAX_MODIFIERS, Modifier, ModifierProblem, StackedModifier};
 use crate::relations::Group;
@@ -47,7 +48,7 @@ pub struct GroupId(pub u64);
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, type = "number"))]
 pub struct ImageId(pub u64);
 
-/// What an object or a group is called. The default name is a key, so that it follows the
+/// What an object, a group or a material is called. The default name is a key, so that it follows the
 /// language of the interface; the number tells equal names apart and is shown from 2 on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -58,7 +59,7 @@ pub struct ObjectName {
     /// Given by the user; replaces the default name.
     pub custom: Option<String>,
     /// From 1. No two objects or groups show the same name with the same number, see
-    /// [`Document::free_number`].
+    /// [`Document::free_number`]; neither do two materials.
     pub number: u32,
 }
 
@@ -97,6 +98,9 @@ pub struct Object {
     pub mesh: MeshId,
     /// Effects, calculated one after the other on top of the mesh. Never on a reference picture.
     pub modifiers: Vec<StackedModifier>,
+    /// What the faces of the mesh are painted with. For what is shown see
+    /// [`Document::palette_of`]. Always plain for a reference picture.
+    pub palette: Palette,
     /// Makes it a reference picture; the mesh is then the flat card of [`Image::card`], which
     /// only other cards share.
     pub image: Option<Card>,
@@ -122,13 +126,15 @@ pub struct Document {
     meshes: Meshes,
     /// Never changed once they are here; no two are the same.
     images: Table<ImageId, Arc<Image>>,
+    materials: Table<MaterialId, Arc<Material>>,
     groups: Table<GroupId, Arc<Group>>,
     selection: BTreeSet<ObjectId>,
     /// What is being edited; then it is the only selected object.
     edit: Option<Edit>,
     /// Follows from the objects and the meshes; see `evaluate.rs`.
     pub(crate) results: Results,
-    /// Objects, meshes, pictures and groups draw from one counter. Ids are never used twice within one history;
+    /// Objects, meshes, pictures, materials and groups draw from one counter. Ids are never used
+    /// twice within one history;
     /// undo takes the counter back too, so that repeating a command gives the same ids.
     last_id: u64,
 }
@@ -152,6 +158,9 @@ pub struct ObjectInfo {
     /// Bounds of the source, before the transform.
     pub source_min: [f32; 3],
     pub source_max: [f32; 3],
+    /// What its faces are painted with, by their slots, also the edited ones: those of the source
+    /// come first. Empty when everything is plain.
+    pub materials: Palette,
     /// The effects, in the order in which they are applied.
     pub modifiers: Vec<ModifierInfo>,
     /// Only for a reference picture: which one, and how it is shown. Such an object is drawn as a
@@ -219,6 +228,8 @@ pub struct Difference {
     pub results: Vec<MeshId>,
     /// Added or removed pictures.
     pub images: Vec<ImageId>,
+    /// Added, removed or changed materials. Painting changes the object, not the material.
+    pub materials: Vec<MaterialId>,
     /// Added, removed or changed. Entering or leaving a group changes the object, not the group.
     pub groups: Vec<GroupId>,
 }
@@ -230,8 +241,19 @@ impl Difference {
         self.objects.is_empty()
             && self.meshes.is_empty()
             && self.images.is_empty()
+            && self.materials.is_empty()
             && self.groups.is_empty()
     }
+}
+
+/// What a document is made of, before anything about it has been checked.
+#[derive(Default)]
+pub(crate) struct Blocks {
+    pub objects: Vec<(ObjectId, Arc<Object>)>,
+    pub groups: Vec<(GroupId, Arc<Group>)>,
+    pub meshes: Vec<(MeshId, Arc<MeshData>)>,
+    pub images: Vec<(ImageId, Arc<Image>)>,
+    pub materials: Vec<(MaterialId, Arc<Material>)>,
 }
 
 impl Document {
@@ -254,6 +276,7 @@ impl Document {
         self.objects.clear();
         self.meshes.clear();
         self.images.clear();
+        self.materials.clear();
         self.groups.clear();
         self.selection.clear();
         self.edit = None;
@@ -274,6 +297,7 @@ impl Document {
             visible: true,
             mesh,
             modifiers: vec![],
+            palette: Palette::default(),
             image: None,
             hole: false,
             group: None,
@@ -285,10 +309,7 @@ impl Document {
     /// The same parts give back the same document, bit for bit. What effects make of it is still
     /// to be calculated: [`Document::refresh_results`].
     pub(crate) fn assemble(
-        objects: impl IntoIterator<Item = (ObjectId, Arc<Object>)>,
-        groups: impl IntoIterator<Item = (GroupId, Arc<Group>)>,
-        meshes: impl IntoIterator<Item = (MeshId, Arc<MeshData>)>,
-        images: impl IntoIterator<Item = (ImageId, Arc<Image>)>,
+        blocks: Blocks,
         selection: Vec<ObjectId>,
         edit: Option<Edit>,
         last_id: u64,
@@ -308,28 +329,41 @@ impl Document {
             _ => Ok(()),
         };
 
-        for (id, mesh) in meshes {
+        for (id, mesh) in blocks.meshes {
             take_id(id.0)?;
             document.meshes.insert(id, mesh);
         }
-        for (id, image) in images {
+        for (id, image) in blocks.images {
             take_id(id.0)?;
             document.images.insert(id, image);
         }
-        for (id, group) in groups {
+        for (id, material) in blocks.materials {
+            take_id(id.0)?;
+            if !material.name.is_possible() || material.look.checked().is_err() {
+                return Err(FileError::ImpossibleMaterial { id: id.0 });
+            }
+            document.materials.insert(id, material);
+        }
+        for (id, group) in blocks.groups {
             take_id(id.0)?;
             if !group.name.is_possible() {
                 return Err(FileError::ImpossibleObject { id: id.0 });
             }
             document.groups.insert(id, group);
         }
-        for (id, mut object) in objects {
+        for (id, mut object) in blocks.objects {
             take_id(id.0)?;
-            if !document.meshes.contains_key(&object.mesh) {
-                return Err(FileError::WrongId { id: object.mesh.0 });
+            let mesh = document.meshes.get(&object.mesh);
+            let mesh = mesh.ok_or(FileError::WrongId { id: object.mesh.0 })?;
+            let is_missing = |id: &MaterialId| !document.materials.contains_key(id);
+            if let Some(id) = object.palette.materials().find(is_missing) {
+                return Err(FileError::WrongId { id: id.0 });
             }
             let impossible = FileError::ImpossibleObject { id: id.0 };
-            if !object.name.is_possible() || !has_possible_modifiers(&object) {
+            if !object.name.is_possible()
+                || !has_possible_modifiers(&object)
+                || !object.palette.fits(mesh)
+            {
                 return Err(impossible);
             }
             let transform = object.transform.restored().map_err(|_| impossible)?;
@@ -377,7 +411,8 @@ impl Document {
             cards.insert(object.mesh, card.image);
             let mesh = self.meshes.get(&object.mesh);
             let fits = |shape: MeshData| mesh.is_some_and(|mesh| **mesh == shape);
-            if card.look.checked().is_err() || !image.card().is_ok_and(fits) {
+            let is_painted = !object.palette.is_plain();
+            if card.look.checked().is_err() || is_painted || !image.card().is_ok_and(fits) {
                 return Err(FileError::ImpossibleObject { id: id.0 });
             }
         }
@@ -397,6 +432,13 @@ impl Document {
         for (id, name) in objects.chain(groups) {
             if !names.insert(name.shown(name.number)) {
                 return Err(FileError::ImpossibleObject { id });
+            }
+        }
+        let mut names = BTreeSet::new();
+        for (id, material) in self.materials.iter() {
+            let name = &material.name;
+            if !names.insert(name.shown(name.number)) {
+                return Err(FileError::ImpossibleMaterial { id: id.0 });
             }
         }
         let parents = self.groups.values().map(|group| group.parent);
@@ -438,6 +480,19 @@ impl Document {
         let id = ImageId(self.next_id());
         self.images.insert(id, image);
         id
+    }
+
+    /// Numbers the name if another material has it.
+    pub(crate) fn add_material(&mut self, mut material: Material) -> MaterialId {
+        material.name.number = self.free_material_number(&material.name, None);
+        let id = MaterialId(self.next_id());
+        self.materials.insert(id, Arc::new(material));
+        id
+    }
+
+    /// Whoever has it needs another one first, see [`Document::remove_material`].
+    pub(crate) fn forget_material(&mut self, id: MaterialId) {
+        self.materials.retain(|other, _| *other != id);
     }
 
     /// Numbers the name if it is taken. Cuts one that is too long, which comes from an imported
@@ -498,11 +553,17 @@ impl Document {
     /// So a shown name always means one thing; nothing is refused because its name is taken.
     /// `except` is the object or group that is being named.
     pub(crate) fn free_number(&self, name: &ObjectName, except: Option<u64>) -> u32 {
-        let others = self.names().filter(|&(id, _)| Some(id) != except);
-        let taken: BTreeSet<_> = others.map(|(_, other)| other.shown(other.number)).collect();
-        (1..)
-            .find(|&number| !taken.contains(&name.shown(number)))
-            .unwrap_or(1)
+        lowest_free_number(name, self.names(), except)
+    }
+
+    /// The same among materials: "Red" can be a lamp and its colour.
+    pub(crate) fn free_material_number(
+        &self,
+        name: &ObjectName,
+        except: Option<MaterialId>,
+    ) -> u32 {
+        let names = self.materials.iter().map(|(id, it)| (id.0, &it.name));
+        lowest_free_number(name, names, except.map(|id| id.0))
     }
 
     /// Also removes geometry and groups that nobody needs any more. What was attached to one of
@@ -567,6 +628,23 @@ impl Document {
     pub(crate) fn group_mut(&mut self, id: GroupId) -> Result<&mut Group, CoreError> {
         let group = self.groups.get_mut(&id);
         Ok(Arc::make_mut(group.ok_or(CoreError::GroupNotFound(id))?))
+    }
+
+    pub fn material(&self, id: MaterialId) -> Result<&Arc<Material>, CoreError> {
+        let material = self.materials.get(&id);
+        material.ok_or(CoreError::MaterialNotFound(id))
+    }
+
+    pub(crate) fn material_mut(&mut self, id: MaterialId) -> Result<&mut Material, CoreError> {
+        let material = self.materials.get_mut(&id);
+        Ok(Arc::make_mut(
+            material.ok_or(CoreError::MaterialNotFound(id))?,
+        ))
+    }
+
+    /// Oldest first.
+    pub fn materials(&self) -> impl Iterator<Item = (MaterialId, &Arc<Material>)> {
+        self.materials.iter().map(|(&id, material)| (id, material))
     }
 
     pub(crate) fn groups(&self) -> impl Iterator<Item = (GroupId, &Arc<Group>)> {
@@ -723,6 +801,7 @@ impl Document {
                 source_id: object.mesh,
                 source_min: source.min,
                 source_max: source.max,
+                materials: self.palette_of(id)?.clone(),
                 modifiers: modifiers.collect(),
                 image: object.image,
                 text: text::text_of(self, id),
@@ -774,6 +853,7 @@ impl Document {
             meshes,
             results,
             images: self.images.changed_keys(&other.images, |a, b| a == b),
+            materials: self.materials.changed_keys(&other.materials, |a, b| a == b),
             groups: self.groups.changed_keys(&other.groups, |a, b| a == b),
         }
     }
@@ -791,6 +871,7 @@ impl Document {
         self.objects.is_same(&other.objects, |a, b| a == b)
             && self.meshes.is_same(&other.meshes, |_, _| false)
             && self.images.is_same(&other.images, |a, b| a == b)
+            && self.materials.is_same(&other.materials, |a, b| a == b)
             && self.groups.is_same(&other.groups, |a, b| a == b)
     }
 
@@ -808,6 +889,19 @@ impl Document {
         let images: usize = images.map(|(_, image)| image.bytes().len()).sum();
         changed.iter().map(size).sum::<usize>() + images
     }
+}
+
+/// The lowest number with which the name is none of these, `except` left aside.
+fn lowest_free_number<'a>(
+    name: &ObjectName,
+    others: impl Iterator<Item = (u64, &'a ObjectName)>,
+    except: Option<u64>,
+) -> u32 {
+    let others = others.filter(|&(id, _)| Some(id) != except);
+    let taken: BTreeSet<_> = others.map(|(_, other)| other.shown(other.number)).collect();
+    (1..)
+        .find(|&number| !taken.contains(&name.shown(number)))
+        .unwrap_or(1)
 }
 
 fn has_possible_modifiers(object: &Object) -> bool {

@@ -19,7 +19,7 @@ use glam::DVec3;
 use serde_json::{Value, json};
 
 use crate::arrange::{AlignTo, Axis};
-use crate::command::{Command, ImportedObject};
+use crate::command::{Command, ImportedMaterial, ImportedObject};
 use crate::counts::Counter;
 use crate::document::{Document, ObjectId};
 use crate::drawing::tests::Window;
@@ -37,6 +37,7 @@ use crate::image::{Facing, ImageDepth, ImageLook};
 use crate::io::{ExportOptions, formats};
 use crate::journal::Patch;
 use crate::magnet::{SnapRest, SnapTo};
+use crate::material::{Color, LookChange, MaterialId, MaterialLook, Paint};
 use crate::mesh::{Look, MeshData, sides};
 use crate::modifiers::{Beside, End, Modifier, WallSide};
 use crate::outline::{Outline, OutlineBody};
@@ -45,6 +46,7 @@ use crate::printing::PrintOptions;
 use crate::screen::{ScreenArea, ScreenView};
 use crate::session::Session;
 use crate::shapes::{Shape, cube, plane_grid};
+use crate::surfaces::{Footing, Side};
 use crate::text::{Text, TextAlign};
 use crate::transform::Transform;
 
@@ -176,6 +178,17 @@ impl Chance {
 
     fn axis(&mut self) -> Axis {
         self.pick(&[Axis::X, Axis::Y, Axis::Z])
+    }
+
+    fn footing(&mut self) -> Footing {
+        Footing {
+            facing: self.numbers(),
+            along: self.one_in(2).then(|| self.numbers()),
+            turn: match self.one_in(2) {
+                true => 0.0,
+                false => self.number() * 3.0,
+            },
+        }
     }
 
     fn kind(&mut self) -> ElementKind {
@@ -417,9 +430,13 @@ impl Chance {
             Command::AddObject { .. } => Command::AddObject {
                 shape: self.shape(),
                 position: self.lengths(),
+                on: self.one_in(2).then(|| self.footing()),
             },
             Command::ImportObjects { .. } => {
                 let shape = self.shape().mesh();
+                let mut painted = odd_mesh();
+                let slots = (0..painted.face_count()).map(|_| self.below(3) as u16);
+                painted = painted.with_slots(slots.collect()).unwrap();
                 let object = |chance: &mut Self| ImportedObject {
                     name: chance.text("Parça"),
                     // Now and then one that is not there.
@@ -429,10 +446,22 @@ impl Chance {
                         chance.below(2) as u32
                     },
                     transform: chance.transform(),
+                    // Now and then too few, or one that is not there.
+                    materials: match chance.below(8) {
+                        0 => vec![Some(0)],
+                        1 => vec![Some(2), None, Some(1)],
+                        2..=5 => vec![Some(1), None, Some(0)],
+                        _ => vec![],
+                    },
+                };
+                let material = |chance: &mut Self| ImportedMaterial {
+                    name: chance.text("Boya"),
+                    look: chance.material_look(),
                 };
                 Command::ImportObjects {
-                    meshes: vec![shape.unwrap_or_else(|_| odd_mesh()), odd_mesh()],
+                    meshes: vec![shape.unwrap_or_else(|_| odd_mesh()), painted],
                     objects: (0..self.below(4)).map(|_| object(self)).collect(),
+                    materials: vec![material(self), material(self)],
                     group: self.one_in(2).then(|| self.text("Grup")),
                 }
             }
@@ -519,10 +548,30 @@ impl Chance {
                 offset: self.lengths(),
                 linked: self.one_in(2),
             },
+            Command::PlaceObjects { .. } => Command::PlaceObjects {
+                objects: self.objects(document),
+                at: self.lengths(),
+                on: self.footing(),
+                side: self.one_in(2).then(|| {
+                    self.pick(&[
+                        Side::Bottom,
+                        Side::Top,
+                        Side::Front,
+                        Side::Back,
+                        Side::Left,
+                        Side::Right,
+                    ])
+                }),
+                depth: match self.one_in(2) {
+                    true => 0.0,
+                    false => self.length() * 0.1,
+                },
+            },
             Command::AlignObjects { .. } => Command::AlignObjects {
                 objects: self.objects(document),
                 axis: self.axis(),
                 to: self.pick(&[AlignTo::Min, AlignTo::Center, AlignTo::Max]),
+                anchor: self.one_in(3).then(|| self.object(document)),
             },
             Command::DistributeObjects { .. } => Command::DistributeObjects {
                 objects: self.objects(document),
@@ -916,6 +965,29 @@ impl Chance {
             Command::MarkSharp { .. } => Command::MarkSharp {
                 sharp: self.one_in(2),
             },
+            Command::AddMaterial { text, .. } => Command::AddMaterial {
+                text: self.text(text),
+                look: self.material_look(),
+            },
+            Command::SetMaterial { .. } => Command::SetMaterial {
+                material: self.material(document),
+                look: self.material_look(),
+            },
+            Command::RenameMaterial { text, .. } => Command::RenameMaterial {
+                material: self.material(document),
+                text: self.text(text),
+            },
+            Command::RemoveMaterial { .. } => Command::RemoveMaterial {
+                material: self.material(document),
+            },
+            Command::PaintObjects { .. } => Command::PaintObjects {
+                objects: self.objects(document),
+                paint: self.paint(document),
+            },
+            Command::PaintFaces { .. } => Command::PaintFaces {
+                paint: self.paint(document),
+                faces: self.one_in(4).then(|| vec![self.below(8) as u32]),
+            },
             Command::SetHole { .. } => Command::SetHole {
                 objects: self.objects(document),
                 hole: !self.one_in(4),
@@ -1134,6 +1206,51 @@ impl Chance {
             depth: self.pick(&[ImageDepth::Scene, ImageDepth::Behind, ImageDepth::Front]),
             mirrored: self.one_in(2),
             locked: self.one_in(3),
+        }
+    }
+
+    /// Few different ones, so that some are the same.
+    fn material_look(&mut self) -> MaterialLook {
+        let glow = match self.one_in(3) {
+            true => self.positive() * 3.0,
+            false => 0.0,
+        };
+        MaterialLook {
+            color: Color(self.pick(&[[0xd0, 0x34, 0x2c], [0, 0x80, 0xff], [0xcc; 3]])),
+            glow,
+            glow_color: self.one_in(4).then_some(Color([255; 3])),
+            metallic: self.pick(&[0.0, 0.0, 1.0]),
+            roughness: self.pick(&[0.5, 0.5, 0.2, 1.5]),
+            transparency: self.pick(&[0.0, 0.0, 0.0, 0.7]),
+        }
+    }
+
+    fn material(&mut self, document: &Document) -> MaterialId {
+        let ids: Vec<_> = document.materials().map(|(id, _)| id).collect();
+        match ids.is_empty() || self.one_in(20) {
+            true => MaterialId(self.below(100) as u64),
+            false => self.pick(&ids),
+        }
+    }
+
+    fn paint(&mut self, document: &Document) -> Paint {
+        match self.below(8) {
+            0 => Paint::Plain,
+            1 | 2 => Paint::Material(self.material(document)),
+            3 | 4 => Paint::Change(self.look_change()),
+            _ => Paint::Look(self.material_look()),
+        }
+    }
+
+    fn look_change(&mut self) -> LookChange {
+        let look = self.material_look();
+        LookChange {
+            color: self.one_in(3).then_some(look.color),
+            metallic: self.one_in(3).then_some(look.metallic),
+            roughness: self.one_in(3).then_some(look.roughness),
+            glow: self.one_in(3).then_some(look.glow),
+            glow_color: look.glow_color,
+            transparency: self.one_in(3).then_some(look.transparency),
         }
     }
 
@@ -1436,7 +1553,14 @@ fn check(document: &Document) {
     for (id, object) in document.objects() {
         assert_eq!(object.transform.restored().as_ref(), Ok(&object.transform));
         assert!(document.exact_bounds(id).unwrap().is_some());
-        document.mesh_of(id).unwrap().validate().unwrap();
+        let mesh = document.mesh_of(id).unwrap();
+        mesh.validate().unwrap();
+        let shown = document.palette_of(id).unwrap();
+        assert!(shown.fits(mesh), "a face in a material that is not there");
+        assert!(object.palette.fits(document.mesh(object.mesh).unwrap()));
+        for id in shown.materials().chain(object.palette.materials()) {
+            document.material(id).unwrap();
+        }
     }
     for (id, _) in document.images() {
         let mut cards = document.objects().filter_map(|(_, object)| object.image);
@@ -1818,6 +1942,11 @@ fn look(document: &Document, seed: u64) {
     let reach = f64::from(chance.positive()) * far * 0.1;
     let kind = chance.kind();
     let _ = document.ray_query(ray);
+    let moved = chance.objects(document);
+    let _ = document.surface_query(ray, &moved);
+    let _ = document.rest_of(&moved);
+    let anchor = chance.one_in(2).then(|| chance.object(document));
+    let _ = document.box_to_align(&moved, anchor);
     let _ = document.element_query(ray, kind, reach, sight);
     let _ = document.loop_query(ray, kind, reach, sight);
     let _ = document.cut_query(ray, reach, sight);
@@ -2255,7 +2384,7 @@ fn prepared_objects(chance: &mut Chance, document: &Document) -> Vec<Command> {
         };
         // Its geometry gets the first number.
         let new = ObjectId(document.last_id() + 2);
-        (new, Command::AddObject { shape, position })
+        (new, Command::add(shape, position))
     };
     match chance.below(10) {
         8 => {
@@ -2560,7 +2689,29 @@ fn a_file_with_any_wrong_value_is_refused_or_harmless() {
             objects: vec![other],
             modifier,
         };
+        let red = MaterialLook {
+            color: Color([0xd0, 0x34, 0x2c]),
+            glow_color: Some(Color([255; 3])),
+            ..MaterialLook::default()
+        };
         for command in [
+            Command::PaintObjects {
+                objects: vec![other],
+                paint: Paint::Look(red),
+            },
+            Command::StartEditing {
+                object,
+                kind: ElementKind::Faces,
+            },
+            Command::SelectElements {
+                elements: Elements::Faces(vec![0]),
+                how: SelectHow::Replace,
+            },
+            Command::PaintFaces {
+                paint: Paint::Look(red),
+                faces: None,
+            },
+            Command::StopEditing {},
             effect(modifier),
             effect(row),
             effect(circle),

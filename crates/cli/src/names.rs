@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use polyfinch_core::{Document, GroupId, ObjectId};
+use polyfinch_core::{Document, GroupId, MaterialId, ObjectId};
 
 use crate::problem::Problem;
 use crate::texts::Texts;
@@ -18,6 +18,8 @@ pub struct Names {
     groups: BTreeMap<String, Vec<GroupId>>,
     /// Also those in groups inside the group.
     members: BTreeMap<GroupId, Vec<ObjectId>>,
+    /// Never mistaken for the others: where a material is meant nothing else can be.
+    materials: BTreeMap<String, Vec<MaterialId>>,
 }
 
 impl Names {
@@ -28,6 +30,10 @@ impl Names {
             parents.insert(group.id, group.parent);
             let shown = texts.shown(&group.name);
             names.groups.entry(shown).or_default().push(group.id);
+        }
+        for (id, material) in document.materials() {
+            let shown = texts.shown(&material.name);
+            names.materials.entry(shown).or_default().push(id);
         }
         for id in document.object_ids() {
             let Ok(object) = document.object(id) else {
@@ -48,6 +54,10 @@ impl Names {
         self.objects.contains_key(name) || self.groups.contains_key(name)
     }
 
+    pub fn is_material(&self, name: &str) -> bool {
+        self.materials.contains_key(name)
+    }
+
     pub fn object(&self, name: &str) -> Result<ObjectId, Problem> {
         match self.objects.get(name).map(Vec::as_slice) {
             Some([id]) => Ok(*id),
@@ -59,7 +69,7 @@ impl Names {
                     ..Problem::new("name.isGroup", text)
                 })
             }
-            None => Err(self.unknown("object", name)),
+            None => Err(unknown("object", name, self.in_scene())),
         }
     }
 
@@ -67,7 +77,15 @@ impl Names {
         match self.groups.get(name).map(Vec::as_slice) {
             Some([id]) => Ok(*id),
             Some(ids) => Err(ambiguous(name, ids.iter().map(|id| id.0))),
-            None => Err(self.unknown("group", name)),
+            None => Err(unknown("group", name, self.in_scene())),
+        }
+    }
+
+    pub fn material(&self, name: &str) -> Result<MaterialId, Problem> {
+        match self.materials.get(name).map(Vec::as_slice) {
+            Some([id]) => Ok(*id),
+            Some(ids) => Err(ambiguous(name, ids.iter().map(|id| id.0))),
+            None => Err(unknown("material", name, self.materials.keys())),
         }
     }
 
@@ -103,6 +121,13 @@ impl Names {
         names.map(String::as_str).next()
     }
 
+    /// `None` if two materials show the same name.
+    pub fn name_of_material(&self, id: u64) -> Option<&str> {
+        let mut named = self.materials.iter();
+        let found = named.find(|(_, ids)| ids[..] == [MaterialId(id)]);
+        found.map(|(name, _)| name.as_str())
+    }
+
     fn names_in(&self, group: &str) -> Vec<String> {
         let members = self.objects(group).unwrap_or_default();
         let named = self.objects.iter();
@@ -113,13 +138,16 @@ impl Names {
             .collect()
     }
 
-    fn unknown(&self, kind: &str, name: &str) -> Problem {
-        let all = self.objects.keys().chain(self.groups.keys());
-        let text = format!("There is no {kind} called \"{name}\" in the scene.");
-        Problem {
-            did_you_mean: closest(name, all.map(String::as_str)),
-            ..Problem::new("name.unknown", text)
-        }
+    fn in_scene(&self) -> impl Iterator<Item = &String> {
+        self.objects.keys().chain(self.groups.keys())
+    }
+}
+
+fn unknown<'a>(kind: &str, name: &str, all: impl Iterator<Item = &'a String>) -> Problem {
+    let text = format!("There is no {kind} called \"{name}\" in the scene.");
+    Problem {
+        did_you_mean: closest(name, all.map(String::as_str)),
+        ..Problem::new("name.unknown", text)
     }
 }
 

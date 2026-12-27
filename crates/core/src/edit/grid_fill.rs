@@ -10,6 +10,7 @@ use super::merge::sorted;
 use super::space::exact;
 use super::subdivide::MAX_FACES;
 use crate::error::CoreError;
+use crate::mesh::FaceLook;
 
 /// The new faces run along the outline in its order. If there is another one, it is the mirror
 /// image of the first and gets the image of its grid. `seen` are the points of the faces that
@@ -18,7 +19,7 @@ pub(super) fn fill_with_grid(
     work: &Work,
     draft: &mut Draft,
     outlines: &[Vec<u32>],
-    smooth: bool,
+    look: FaceLook,
     seen: &mut HashSet<Vec<u32>>,
 ) -> Result<(), CoreError> {
     let Some(outline) = outlines.first() else {
@@ -39,7 +40,7 @@ pub(super) fn fill_with_grid(
     if half == 2 {
         outlines
             .iter()
-            .for_each(|outline| draft.push(outline, smooth));
+            .for_each(|outline| draft.push(outline, look));
         return Ok(());
     }
     // The image runs backwards: from its end on the points follow each other as in the first.
@@ -51,7 +52,7 @@ pub(super) fn fill_with_grid(
                 if is_turned {
                     corners.reverse();
                 }
-                draft.push(&corners, smooth);
+                draft.push(&corners, look);
             }
         }
     }

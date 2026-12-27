@@ -51,6 +51,8 @@ const partTools: ViewTool[] = [
 ];
 const forParts = new Set<ViewTool | null>(partTools);
 
-/** The pencil makes new objects, for which there is no place in another one. */
+/** These are about whole objects, and the pencil makes new ones. */
+const forObjects = new Set<ViewTool | null>(['sketch', 'place', 'align'] satisfies ViewTool[]);
+
 export const usableTool = (tool: ViewTool | null, isEditing: boolean): ViewTool | null =>
-  (isEditing ? tool === 'sketch' : forParts.has(tool)) ? 'move' : tool;
+  (isEditing ? forObjects : forParts).has(tool) ? 'move' : tool;

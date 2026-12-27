@@ -67,7 +67,7 @@ describe('the starting document', () => {
       id: expect.any(Number) as number,
       name: { key: 'shape.cube', custom: null, number: 1 },
       ...{ meshId: expect.any(Number) as number, shapeId: expect.any(Number) as number },
-      sourceId: expect.any(Number) as number,
+      ...{ sourceId: expect.any(Number) as number, materials: [] },
       sourceMin: [-0.5, -0.5, 0],
       sourceMax: [0.5, 0.5, 1],
       modifiers: [],

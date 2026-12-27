@@ -8,6 +8,7 @@ use super::merge::sorted;
 use super::space::{area_normal, shows_front};
 use super::{ElementKind, Outcome, Work};
 use crate::error::CoreError;
+use crate::mesh::FaceLook;
 
 /// Lines of edges, each as the points along it.
 pub(super) struct Lines {
@@ -37,8 +38,8 @@ pub(crate) fn fill(work: &Work, grid: bool) -> Result<Outcome, CoreError> {
     let mut edges = vec![];
     let first_new = draft.face_count();
     for outline in gaps {
-        let (outline, smooth) = match outline[..] {
-            [_, _] => (outline, false),
+        let (outline, look) = match outline[..] {
+            [_, _] => (outline, FaceLook::default()),
             _ => facing_like_neighbours(work, outline),
         };
         if work.is_uneven(&outline) {
@@ -49,7 +50,7 @@ pub(crate) fn fill(work: &Work, grid: bool) -> Result<Outcome, CoreError> {
         outlines.retain(|outline| seen.insert(sorted(outline)));
         match outlines.first() {
             Some(first) if grid && first.len() > 2 => {
-                fill_with_grid(work, &mut draft, &outlines, smooth, &mut seen)?;
+                fill_with_grid(work, &mut draft, &outlines, look, &mut seen)?;
                 continue;
             }
             _ => {}
@@ -60,7 +61,7 @@ pub(crate) fn fill(work: &Work, grid: bool) -> Result<Outcome, CoreError> {
                     draft.add_edge(a, b);
                     edges.push([a, b]);
                 }
-                _ => draft.push(&outline, smooth),
+                _ => draft.push(&outline, look),
             }
         }
     }
@@ -190,16 +191,16 @@ fn around(work: &Work, points: &[u32]) -> Vec<u32> {
 }
 
 /// Turned so that its front continues that of the faces around it.
-fn facing_like_neighbours(work: &Work, mut outline: Vec<u32>) -> (Vec<u32>, bool) {
+fn facing_like_neighbours(work: &Work, mut outline: Vec<u32>) -> (Vec<u32>, FaceLook) {
     let topology = work.topology;
     let next = outline.iter().cycle().skip(1);
-    let (mut votes, mut smooth) = (0_i64, false);
+    let (mut votes, mut looks) = (0_i64, vec![]);
     for (&a, &b) in outline.iter().zip(next) {
         let edge = topology.edge_between(a, b);
         if let Some([side]) = edge.map(|edge| topology.sides(edge)) {
             // Neighbours run along the edge between them in opposite directions.
             votes += if topology.point(*side) == a { -1 } else { 1 };
-            smooth |= topology.mesh.is_smooth(topology.face(*side) as usize);
+            looks.push(topology.mesh.face_look(topology.face(*side) as usize));
         }
     }
     if votes == 0 {
@@ -213,5 +214,5 @@ fn facing_like_neighbours(work: &Work, mut outline: Vec<u32>) -> (Vec<u32>, bool
     if votes < 0 {
         outline.reverse();
     }
-    (outline, smooth)
+    (outline, FaceLook::between(looks))
 }

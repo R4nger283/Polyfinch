@@ -13,7 +13,8 @@ use super::space::{Space, exact};
 use super::{Outcome, Work, check_range};
 use crate::document::{Document, ObjectId};
 use crate::error::CoreError;
-use crate::mesh::{EdgeLook, MeshData, MeshError};
+use crate::material::{Mixing, Palette};
+use crate::mesh::{EdgeLook, FaceLook, MeshData, MeshError};
 use crate::modifiers::{self, Moved};
 
 /// Where the origin of an object goes. It is the point around which the object is placed and
@@ -53,23 +54,37 @@ pub(crate) fn join(
     let transform = document.object(into)?.transform;
     let target = Space::of(transform);
     let mut all = Parts::default();
+    let mut mixing: Option<Mixing> = None;
     for &id in &parts {
         let space = Space::of(document.object(id)?.transform);
+        let (mesh, palette) = (document.mesh_of(id)?, document.palette_of(id)?);
+        let slots = match &mut mixing {
+            Some(mixing) => Some(mixing.add(palette, mesh)?),
+            None => {
+                mixing = Some(Mixing::of(palette, mesh));
+                None
+            }
+        };
+        let slot = |own: u16| match &slots {
+            Some(slots) => slots.get(usize::from(own)).copied().unwrap_or(0),
+            None => own,
+        };
         match id == into {
-            true => all.add(document.mesh_of(id)?, |point| point)?,
+            true => all.add(mesh, |point| point, slot)?,
             false => {
                 let to_target = |point| target.to_local(space.to_world(point));
-                all.add(document.mesh_of(id)?, to_target)?;
+                all.add(mesh, to_target, slot)?;
             }
         }
     }
+    let palette = mixing.map(Mixing::into_palette).unwrap_or_default();
     let mut mesh = all.into_mesh()?;
     // Its parts keep their numbers if they come first, and just as they are.
     let source = document.mesh(document.object(into)?.mesh)?;
     let is_itself = Arc::ptr_eq(source, document.mesh_of(into)?);
     let mut keeps_numbers = is_itself && parts.first() == Some(&into);
     if !has_solid {
-        replace_by_one(document, ids, into, mesh)?;
+        replace_by_one(document, ids, into, (mesh, palette))?;
         if !keeps_numbers {
             document.forget_elements(into);
         }
@@ -87,7 +102,7 @@ pub(crate) fn join(
         .iter()
         .filter(|&&id| document.object(id).is_ok_and(|it| it.hole));
     let missing: Vec<_> = holes.copied().filter(|hole| !is_cut(hole)).collect();
-    if let Some(cut) = combined(document, (&mesh, into), &missing, Combining::Cut)? {
+    if let Some(cut) = combined(document, (&mesh, into), &missing, Combining::Cut, None)? {
         mesh = cut;
         keeps_numbers = false;
     }
@@ -95,24 +110,32 @@ pub(crate) fn join(
     let is_done = |id: &ObjectId| *id == into || !document.is_needed_outside(*id, ids);
     let ids: BTreeSet<_> = ids.iter().copied().filter(is_done).collect();
     document.object_mut(into)?.hole = false;
-    replace_by_one(document, &ids, into, mesh)?;
+    replace_by_one(document, &ids, into, (mesh, palette))?;
     if !keeps_numbers {
         document.forget_elements(into);
     }
     Ok(())
 }
 
-/// `None` if nothing changes. `first` is a mesh and the object that it belongs to.
+/// `None` if nothing changes. `first` is a mesh and the object that it belongs to. `mixing` gets
+/// what the others are painted with; without it their faces look like the first one.
 fn combined(
     document: &Document,
     (mesh, first): (&MeshData, ObjectId),
     others: &[ObjectId],
     how: Combining,
+    mut mixing: Option<&mut Mixing>,
 ) -> Result<Option<MeshData>, CoreError> {
     let bodies = others.iter().map(|&id| {
+        let mesh = document.mesh_of(id)?;
+        let slots = match &mut mixing {
+            Some(mixing) => mixing.add(document.palette_of(id)?, mesh)?,
+            None => vec![],
+        };
         Ok(Other {
-            mesh: Arc::clone(document.mesh_of(id)?),
+            mesh: Arc::clone(mesh),
             transform: document.object(id)?.transform,
+            slots,
         })
     });
     let bodies = bodies.collect::<Result<Vec<_>, CoreError>>()?;
@@ -142,20 +165,23 @@ pub(crate) fn combine(
         return Err(CoreError::NothingSelected);
     }
     let others: Vec<_> = ids.iter().copied().filter(|&id| id != into).collect();
-    let first = (&**document.mesh_of(into)?, into);
-    let mesh = combined(document, first, &others, how)?;
-    replace_by_one(document, ids, into, mesh.ok_or(CoreError::NotTouching)?)?;
+    let first = document.mesh_of(into)?;
+    let mut mixing = Mixing::of(document.palette_of(into)?, first);
+    let bring = (how != Combining::Cut).then_some(&mut mixing);
+    let mesh = combined(document, (first, into), &others, how, bring)?;
+    let mesh = mesh.ok_or(CoreError::NotTouching)?;
+    replace_by_one(document, ids, into, (mesh, mixing.into_palette()))?;
     // Every part has another number now.
     document.forget_elements(into);
     Ok(())
 }
 
-/// `mesh`, in the space of `into`, takes the place of all these objects.
+/// `mesh`, in the space of `into` and painted like this, takes the place of all these objects.
 fn replace_by_one(
     document: &mut Document,
     ids: &BTreeSet<ObjectId>,
     into: ObjectId,
-    mesh: MeshData,
+    (mesh, palette): (MeshData, Palette),
 ) -> Result<(), CoreError> {
     check_range(&mesh)?;
     let others: BTreeSet<_> = ids.iter().copied().filter(|&id| id != into).collect();
@@ -179,6 +205,7 @@ fn replace_by_one(
     let mesh = document.add_mesh(Arc::new(mesh));
     let object = document.object_mut(into)?;
     object.mesh = mesh;
+    object.palette = palette;
     // They are part of the geometry now.
     object.modifiers = Vec::new();
     document.remove_objects(&others);
@@ -193,7 +220,7 @@ struct Parts {
     starts: Vec<u32>,
     corners: Vec<u32>,
     edges: Vec<[u32; 2]>,
-    smooth: Vec<bool>,
+    face_looks: Vec<FaceLook>,
     looks: Vec<EdgeLook>,
 }
 
@@ -202,6 +229,7 @@ impl Parts {
         &mut self,
         mesh: &MeshData,
         place: impl Fn([f32; 3]) -> [f32; 3],
+        slot: impl Fn(u16) -> u16,
     ) -> Result<(), MeshError> {
         let small = |count: usize| u32::try_from(count).map_err(|_| MeshError::TooLarge);
         small(self.points.len() + mesh.point_count())?;
@@ -220,8 +248,11 @@ impl Parts {
         let edges = mesh.loose_edges().iter();
         self.edges
             .extend(edges.map(|edge| edge.map(|end| end + first_point)));
-        self.smooth
-            .extend((0..mesh.face_count()).map(|face| mesh.is_smooth(face)));
+        let looks = mesh.face_looks().map(|look| FaceLook {
+            slot: slot(look.slot),
+            ..look
+        });
+        self.face_looks.extend(looks);
         let looks = mesh.edge_looks().iter();
         self.looks
             .extend(looks.map(|(edge, look)| (edge.map(|end| end + first_point), *look)));
@@ -231,7 +262,7 @@ impl Parts {
     fn into_mesh(self) -> Result<MeshData, MeshError> {
         MeshData::new(self.points, self.starts, self.corners)?
             .with_loose_edges(self.edges)?
-            .with_smooth(self.smooth)?
+            .with_face_looks(self.face_looks)?
             .with_edge_looks(self.looks)
     }
 }

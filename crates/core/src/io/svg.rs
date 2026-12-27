@@ -2,8 +2,9 @@
 //!
 //! What counts is what the drawing shows: of an area that is partly covered by another one, only
 //! the rest is left, and everything of one colour is one object. So a white shape on a black one
-//! leaves a hole as soon as it is deleted. Lines with a width are areas too. Objects have no
-//! colour yet, so each one stands a little higher than the one before: that keeps them apart.
+//! leaves a hole as soon as it is deleted. Lines with a width are areas too. Each colour stands a
+//! little higher than the one before: that keeps them apart in one plain material as well, as in a
+//! print.
 //!
 //! `usvg` reads the file: it knows styles, units, basic shapes and references within the file. It
 //! never gets to see another file: links and pictures are refused, scripts are nothing to it.
@@ -18,9 +19,11 @@ use usvg::{ClipPath, Group, ImageHrefResolver, Node, Options, Paint, Tree, roxml
 
 use super::Format;
 use super::draft::{Draft, MAX_TRIANGLES};
+use super::finish::from_shown;
 use super::problem::{ImportError, Loss};
 use super::space::{Unit, UpAxis};
 use crate::edit::{Outlines, Spot, Stencil, check_range};
+use crate::material::{Color, MaterialLook};
 use crate::pen::Pen;
 use crate::transform::Transform;
 
@@ -33,6 +36,7 @@ pub(super) const FORMAT: Format = Format {
     options: &[],
     read: Some(read),
     write: None,
+    beside: None,
 };
 
 const PIXELS_PER_INCH: f64 = 96.0;
@@ -330,13 +334,13 @@ impl Drawing {
         draft.is_placed = false;
         let seen = layers.pop().map(|it| it.seen).unwrap_or_default();
         let count = seen.len();
-        if count > 1 {
-            draft.lose(Loss::Colours, count);
-            draft.is_one = true;
-        }
+        draft.is_one = count > 1;
+        let colours: Vec<_> = self.inks.iter().map(colour).collect();
+        // One ink that is black says nothing: that is how a drawing looks if nobody chose a colour.
+        let is_said = count > 1 || colours != [Some(Color([0; 3]))];
         let thickness = span.side() * THICKNESS * metres;
         let rise = RISE.min(HIGHEST / count as f64);
-        for (number, area) in seen.values().enumerate() {
+        for (number, (&ink, area)) in seen.iter().enumerate() {
             draft.tell(0, number, count);
             let height = thickness * (1.0 + rise * number as f64);
             let outlines = area
@@ -357,9 +361,20 @@ impl Drawing {
             let at = (middle * scale).extend(0.0).as_vec3().into();
             let place = Transform::at(at).checked();
             let place = place.map_err(|_| ImportError::size_out_of_range())?;
-            if let Some(mesh) = draft.add_mesh(mesh) {
-                draft.add_object("", mesh, place)?;
-            }
+            let Some(mesh) = draft.add_mesh(mesh) else {
+                continue;
+            };
+            let is_mixed = !matches!(self.inks.get(ink), Some(Paint::Color(_)));
+            draft.lose(Loss::Colours, is_mixed.into());
+            let colour = colours.get(ink).copied().flatten().filter(|_| is_said);
+            let material = colour.and_then(|color| {
+                let look = MaterialLook {
+                    color,
+                    ..MaterialLook::default()
+                };
+                draft.add_material("", look)
+            });
+            draft.add_object("", mesh, place, &[material])?;
         }
         match draft.objects.is_empty() {
             true => Err(ImportError::EmptyDrawing),
@@ -379,6 +394,23 @@ fn widened(path: &Path, stroke: &usvg::Stroke, placing: Placing) -> Option<Path>
     let dashed = stroke.dash.take();
     let dashed = dashed.and_then(|dash| path.dash(&dash, exact));
     dashed.as_ref().unwrap_or(path).stroke(&stroke, exact)
+}
+
+/// The one colour that comes closest: of a gradient the middle of its colours. A pattern has none.
+fn colour(ink: &Paint) -> Option<Color> {
+    let parts = |it: usvg::Color| [it.red, it.green, it.blue].map(|part| f64::from(part) / 255.0);
+    let stops = match ink {
+        Paint::Color(colour) => return Some(from_shown(parts(*colour))),
+        Paint::LinearGradient(gradient) => gradient.stops(),
+        Paint::RadialGradient(gradient) => gradient.stops(),
+        Paint::Pattern(_) => return None,
+    };
+    let sum = stops.iter().fold([0.0; 3], |sum, stop| {
+        let parts = parts(stop.color());
+        std::array::from_fn(|at| sum[at] + parts[at])
+    });
+    let count = stops.len() as f64;
+    (count > 0.0).then(|| from_shown(sum.map(|part| part / count)))
 }
 
 fn rule(rule: usvg::FillRule) -> FillRule {

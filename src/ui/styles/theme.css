@@ -188,6 +188,10 @@
   .snug-bar {
     @apply gap-3;
   }
+  /* Room for the longer names in one line, bold as well. */
+  .snug-bar .tool-tile {
+    @apply px-0;
+  }
   /* A low window: everything closer together, so that every tool is seen without scrolling. */
   @media (height < 850px) {
     .snug-bar {
@@ -274,6 +278,43 @@
   .dock-mark :last-child {
     stroke: var(--accent);
     stroke-width: 3;
+  }
+
+  /* Lines beside what is selected, with the places where it can be lined up. */
+  .align-lines {
+    @apply pointer-events-none absolute inset-0 size-full;
+    stroke-width: 2;
+  }
+  .align-lines .rim {
+    stroke: var(--panel);
+    stroke-width: 5;
+  }
+  .align-lines [data-axis='x'],
+  .align-handle[data-axis='x'] {
+    stroke: var(--viewport-axis-x);
+    border-color: var(--viewport-axis-x);
+  }
+  .align-lines [data-axis='y'],
+  .align-handle[data-axis='y'] {
+    stroke: var(--viewport-axis-y);
+    border-color: var(--viewport-axis-y);
+  }
+  .align-lines [data-axis='z'],
+  .align-handle[data-axis='z'] {
+    stroke: var(--viewport-axis-z);
+    border-color: var(--viewport-axis-z);
+  }
+  .align-handle {
+    @apply absolute flex size-8 items-center justify-center rounded-full border-2 bg-panel text-ink shadow-md hover:bg-accent hover:text-on-accent;
+    transform: translate(-50%, -50%);
+    /* They follow the model while the view turns. */
+    transition-property: none;
+  }
+  /* Above the object that stays where it is. */
+  .align-anchor {
+    @apply pointer-events-none absolute flex items-center gap-1 rounded-full border border-line bg-panel px-2 py-0.5 text-small font-medium whitespace-nowrap shadow-md;
+    transform: translate(-50%, calc(-100% - 0.5rem));
+    transition-property: none;
   }
 
   /* The cut that is being drawn with the knife. */
@@ -371,6 +412,63 @@
   /* The browser's own, which can be used with every kind of pointer and with the keyboard. */
   .slider {
     @apply h-6 w-full cursor-pointer accent-accent;
+  }
+  /* The paint on it is what somebody looks for, so its button is not more than room around it. */
+  .swatch {
+    @apply grid h-8 cursor-pointer place-items-center rounded-lg hover:bg-raised;
+  }
+  .swatch > img {
+    @apply size-7 rounded-full;
+  }
+  .color-dot {
+    @apply block size-6 shrink-0 rounded-full border border-line;
+  }
+  .swatch[aria-pressed='true'] > * {
+    box-shadow:
+      0 0 0 2px var(--panel),
+      0 0 0 4px var(--accent);
+  }
+  .color-dot-plain {
+    background: linear-gradient(
+      to top right,
+      var(--viewport-surface) 46%,
+      var(--viewport-mark) 46% 54%,
+      var(--viewport-surface) 54%
+    );
+  }
+  .material-row {
+    @apply flex h-8 min-w-0 grow cursor-pointer items-center gap-2 rounded-lg px-1 text-left hover:bg-raised;
+  }
+  .material-row[aria-pressed='true'] {
+    @apply bg-raised font-semibold;
+  }
+  /* Its paint is on the way to the model. */
+  [data-pulled]:is(.swatch, .material-row) {
+    @apply cursor-grabbing;
+  }
+  /* White from the left and black from below over the hue, which is its own colour. */
+  .color-mixer {
+    @apply relative h-32 cursor-crosshair touch-none rounded-lg border border-line;
+    background-image:
+      linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent);
+  }
+  .color-mixer-mark {
+    @apply pointer-events-none absolute size-4 -translate-x-1/2 translate-y-1/2 rounded-full border-2;
+    border-color: #fff;
+    box-shadow: 0 0 0 1px #000;
+  }
+  /* The strip shows what it chooses from; the browser would paint over it in one colour. */
+  .hue-slider {
+    @apply appearance-none rounded-full border border-line;
+    background-image: linear-gradient(to right, red, yellow, lime, cyan, blue, magenta, red);
+  }
+  .hue-slider::-webkit-slider-thumb {
+    @apply size-5 appearance-none rounded-full border-2;
+    background: transparent;
+    border-color: #fff;
+    box-shadow:
+      0 0 0 1px #000,
+      inset 0 0 0 1px #000;
   }
   .job-progress {
     @apply block h-2 w-full appearance-none overflow-hidden rounded-full bg-line;
@@ -578,6 +676,11 @@
   }
   .beside-toolbar > .popover {
     @apply pointer-events-auto static mt-0 max-h-full w-92 overflow-y-auto;
+  }
+  /* A shape is being pulled out of it: it may also stand below. Hidden otherwise the button would
+     lose the pointer. */
+  .beside-toolbar > .popover:has([data-pulled]) {
+    @apply pointer-events-none opacity-0;
   }
   .shape-tile {
     @apply flex w-full flex-col rounded-lg text-center hover:bg-raised aria-disabled:text-soft;

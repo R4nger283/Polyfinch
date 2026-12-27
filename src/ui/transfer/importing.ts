@@ -41,7 +41,9 @@ export async function takeDroppedFiles(
     await context.project.openFile(project);
     return;
   }
-  for (const file of files) {
+  // Dropped together with its model, which finds it by itself.
+  const models = files.filter(({ name }) => extensionOf(name) !== 'mtl');
+  for (const file of models.length > 0 ? models : files) {
     try {
       if (isPicture(file)) {
         await addDroppedPicture(context, file);
@@ -64,7 +66,8 @@ async function addFile(
   const format = formatOf(session.formats(), file.name);
   if (!format) throw unknownFormat();
   const name = file.name.replace(/\.[^.]+$/, '');
-  const options = { format: format.id, name, unit: format.unit, up: format.up };
+  const companions = await readCompanions(session, format.id, file, bytes);
+  const options = { format: format.id, name, unit: format.unit, up: format.up, companions };
   const parcel = await read(session, file.name, bytes, options);
   const wasEditing = session.editInfo() !== null;
   const { warnings } = session.addParcel(parcel);
@@ -77,6 +80,25 @@ async function addFile(
       imported: { file: file.name, bytes, options, format, warnings },
     });
   } else if (!wasEditing) notify({ kind: 'imported', name });
+}
+
+/** The model is worth having without its materials too; then the core says that they are missing. */
+async function readCompanions(
+  session: CoreSession,
+  format: string,
+  file: FileRef,
+  bytes: Uint8Array,
+): Promise<string[]> {
+  const texts: string[] = [];
+  for (const name of session.companionsOf(bytes, format)) {
+    try {
+      const found = await platform.readBeside(file, name);
+      if (found) texts.push(new TextDecoder().decode(found));
+    } catch (error) {
+      platform.log('warn', `The materials of a model could not be read: ${String(error)}`);
+    }
+  }
+  return texts;
 }
 
 const read = (session: CoreSession, name: string, bytes: Uint8Array, options: ImportOptions) =>

@@ -21,12 +21,14 @@ use crate::edit::{
 use crate::error::CoreError;
 use crate::frames::{self, Around, Axes};
 use crate::image::{self, Facing, ImageBytes, ImageDepth, ImageError, ImageLook, NewImage};
-use crate::io::{ImportError, MAX_OBJECTS};
+use crate::io::{ImportError, MAX_MATERIALS, MAX_OBJECTS, new_material};
+use crate::material::{MaterialId, MaterialLook, Paint};
 use crate::mesh::MeshData;
 use crate::modifiers::{self, Modifier};
 use crate::outline::{self, Outline};
 use crate::relations::{GROUP_NAME, Group};
 use crate::shapes::{SIZE_RANGE, Shape};
+use crate::surfaces::{self, Footing, Side};
 use crate::text::{self, Text, TextAlign, TextChange};
 use crate::transform::Transform;
 
@@ -49,6 +51,25 @@ pub struct ImportedObject {
     pub mesh: u32,
     /// Where it stands, how it is turned and how much it is stretched.
     pub transform: Transform,
+    /// For every slot of its mesh which of the materials it has, counted from 0; `null` for none.
+    /// Left out if the object has none at all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<Option<u32>>>"))]
+    pub materials: Vec<Option<u32>>,
+}
+
+/// One material of `object.import`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "catalog", derive(schemars::JsonSchema))]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct ImportedMaterial {
+    /// At most 100 characters. Without a name it goes away with the last object that has it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[cfg_attr(test, ts(optional, as = "Option<String>"))]
+    pub name: String,
+    /// What a surface with it looks like.
+    pub look: MaterialLook,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -68,6 +89,11 @@ pub enum Command {
         shape: Shape,
         /// Where the middle of its base stands, in metres. Z is up, the front faces -Y.
         position: [f32; 3],
+        /// How it stands there, if not upright as on the ground: for a place on a wall or on
+        /// another surface that is not level.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        on: Option<Footing>,
     },
     /// Adds words as a solid body and selects it. They lie on the ground and are read from above,
     /// from left to right along X; turn the object by 90 degrees around X to make them stand.
@@ -130,6 +156,11 @@ pub enum Command {
         meshes: Vec<MeshData>,
         /// 1 to 10 000.
         objects: Vec<ImportedObject>,
+        /// At most 1000. One that is in the scene already, with the same name and look, is used
+        /// again; those that no object has are left out.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(test, ts(optional, as = "Option<Vec<ImportedMaterial>>"))]
+        materials: Vec<ImportedMaterial>,
         /// The name of a group that they all go into; an empty text gives the default name. Only
         /// for two objects or more.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -343,15 +374,43 @@ pub enum Command {
         /// At least one.
         objects: Vec<ObjectId>,
     },
+    /// Puts objects on a surface, such as the side of another object, and turns them so that one of
+    /// their sides lies on it. Several of them, and what is attached to them, keep their places to
+    /// each other.
+    #[serde(rename = "object.placeOn")]
+    PlaceObjects {
+        /// At least one.
+        objects: Vec<ObjectId>,
+        /// Where the middle of that side comes to, in metres.
+        at: [f32; 3],
+        /// How they stand there.
+        on: Footing,
+        /// Which side lies on the surface. Left out, the one on which they stand now: the lowest
+        /// one, or one that touches something, as on a wall.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        side: Option<Side>,
+        /// How deep they go into the surface, in metres; negative for above it. 0 if it is left
+        /// out.
+        #[serde(default, skip_serializing_if = "surfaces::is_zero")]
+        #[cfg_attr(test, ts(optional, as = "Option<f32>"))]
+        depth: f32,
+    },
     /// Lines objects up with one side or the middle of the box around all of them.
     #[serde(rename = "object.align")]
     AlignObjects {
-        /// At least two.
+        /// At least two, or one and the anchor.
         objects: Vec<ObjectId>,
         /// The direction in which they move.
         axis: Axis,
         /// Which side ends up in one line.
         to: AlignTo,
+        /// The one that stays where it is: the others line up with the box around it alone. It
+        /// need not be in the list.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "catalog", schemars(with = "ObjectId"))]
+        #[cfg_attr(test, ts(optional))]
+        anchor: Option<ObjectId>,
     },
     /// Makes the gaps between neighbouring objects equal. The two outermost ones stay in place.
     #[serde(rename = "object.distribute")]
@@ -501,6 +560,44 @@ pub enum Command {
         /// In radians, 0 (every bend is sharp) to half a turn (none is). 0.52 (30 degrees) suits
         /// most shapes.
         angle: f32,
+    },
+    /// Adds a material: a colour, and how a surface of it shines. Nothing has it yet; give it to
+    /// objects with `object.setMaterial` or to faces with `mesh.setMaterial`. Only needed for one
+    /// that is to have a name or to be changed in many places at once: those two can also take a
+    /// colour directly.
+    #[serde(rename = "material.add")]
+    AddMaterial {
+        /// At most 100 characters. If another material is called so a number is added. One without
+        /// a name disappears together with the last object that has it.
+        text: String,
+        look: MaterialLook,
+    },
+    /// Gives a material another look. Everything that has it changes along.
+    #[serde(rename = "material.set")]
+    SetMaterial {
+        material: MaterialId,
+        /// All of it: what is left out is as in new grey paint, and not as it was before.
+        look: MaterialLook,
+    },
+    /// Names a material. If the name is taken a number is added: "Red" becomes "Red 2".
+    #[serde(rename = "material.rename")]
+    RenameMaterial {
+        material: MaterialId,
+        /// At most 100 characters; an empty text brings the default name back.
+        text: String,
+    },
+    /// Removes a material. What had it is plain again.
+    #[serde(rename = "material.remove")]
+    RemoveMaterial { material: MaterialId },
+    /// Paints whole objects, with one material for all their faces; only with `change` each face
+    /// keeps what is not mentioned. Linked copies keep their own.
+    #[serde(rename = "object.setMaterial")]
+    PaintObjects {
+        /// At least one.
+        objects: Vec<ObjectId>,
+        /// `"plain"`, `{ "material": 12 }`, `{ "look": { "color": "#d0342c" } }`, or
+        /// `{ "change": { "roughness": 0.1 } }` to keep the rest.
+        paint: Paint,
     },
     /// Repairs whole objects that are to be solid bodies, for example to be printed. Works on
     /// their own geometry, below effects; linked copies change along.
@@ -1054,6 +1151,18 @@ pub enum Command {
         /// `false` shows every face as flat.
         smooth: bool,
     },
+    /// Paints the selected faces, or all if none is selected. The others keep what they have.
+    /// Linked copies have the same faces, so they are painted too.
+    #[serde(rename = "mesh.setMaterial")]
+    PaintFaces {
+        /// `"plain"`, `{ "material": 12 }`, `{ "look": { "color": "#d0342c" } }`, or
+        /// `{ "change": { "roughness": 0.1 } }` to keep the rest.
+        paint: Paint,
+        /// These faces instead of the selected ones, whether they are selected or not.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        faces: Option<Vec<u32>>,
+    },
     /// Smooth surfaces end at the selected edges, as if the shape had a crease there, or go on
     /// across them, however much they bend. With faces selected, their outline becomes sharp, so
     /// that they look like one surface of their own. Flat faces show no difference.
@@ -1071,6 +1180,18 @@ pub enum Command {
         /// An empty list selects nothing.
         objects: Vec<ObjectId>,
     },
+}
+
+#[cfg(test)]
+impl Command {
+    /// A new shape that stands upright, as most tests need it.
+    pub(crate) fn add(shape: Shape, position: [f32; 3]) -> Self {
+        Self::AddObject {
+            shape,
+            position,
+            on: None,
+        }
+    }
 }
 
 impl Command {
@@ -1097,6 +1218,7 @@ impl Command {
             Self::SetTransform { .. } => "object.setTransform",
             Self::SetSize { .. } => "object.setSize",
             Self::DropToGround { .. } => "object.dropToGround",
+            Self::PlaceObjects { .. } => "object.placeOn",
             Self::AlignObjects { .. } => "object.align",
             Self::DistributeObjects { .. } => "object.distribute",
             Self::CreateGroup { .. } => "group.create",
@@ -1114,6 +1236,11 @@ impl Command {
             Self::MakeUnique { .. } => "object.makeUnique",
             Self::SetObjectsSmooth { .. } => "object.setSmooth",
             Self::SmoothByAngle { .. } => "object.smoothByAngle",
+            Self::AddMaterial { .. } => "material.add",
+            Self::SetMaterial { .. } => "material.set",
+            Self::RenameMaterial { .. } => "material.rename",
+            Self::RemoveMaterial { .. } => "material.remove",
+            Self::PaintObjects { .. } => "object.setMaterial",
             Self::RepairObjects { .. } => "object.repair",
             Self::AddModifier { .. } => "modifier.add",
             Self::SetModifier { .. } => "modifier.set",
@@ -1168,6 +1295,7 @@ impl Command {
             Self::FlipFaces {} => "mesh.flip",
             Self::FixFacing {} => "mesh.fixFacing",
             Self::SetFacesSmooth { .. } => "mesh.setSmooth",
+            Self::PaintFaces { .. } => "mesh.setMaterial",
             Self::MarkSharp { .. } => "mesh.markSharp",
             Self::SeparateFaces {} => "mesh.separate",
             Self::SetSelection { .. } => "selection.set",
@@ -1222,9 +1350,15 @@ impl Command {
     #[must_use]
     pub fn without_geometry(&self) -> Self {
         match self {
-            Self::ImportObjects { objects, group, .. } => Self::ImportObjects {
+            Self::ImportObjects {
+                objects,
+                materials,
+                group,
+                ..
+            } => Self::ImportObjects {
                 meshes: Vec::new(),
                 objects: objects.clone(),
+                materials: materials.clone(),
                 group: group.clone(),
             },
             Self::PasteObjects { offset, .. } => Self::PasteObjects {
@@ -1279,7 +1413,9 @@ impl Command {
             document.results.is_closed = !self.reads_results();
         }
         let before = document.all_meshes().clone();
+        let materials = document.materials_in_use();
         self.change(document)?;
+        document.drop_abandoned(&materials);
         #[cfg(debug_assertions)]
         {
             document.results.is_closed = false;
@@ -1302,6 +1438,7 @@ impl Command {
             | Self::SetOrigin { .. }
             | Self::ApplyTransform { .. }
             | Self::DropToGround { .. }
+            | Self::PlaceObjects { .. }
             | Self::AlignObjects { .. }
             | Self::DistributeObjects { .. }
             | Self::JoinObjects { .. }
@@ -1314,8 +1451,15 @@ impl Command {
 
     fn change(&self, document: &mut Document) -> Result<(), CoreError> {
         match self {
-            Self::AddObject { shape, position } => {
-                let transform = Transform::at(*position).checked()?;
+            Self::AddObject {
+                shape,
+                position,
+                on,
+            } => {
+                let transform = match on {
+                    Some(footing) => footing.at(*position)?,
+                    None => Transform::at(*position).checked()?,
+                };
                 let id = document.add_mesh_object(shape.name_key(), shape.mesh()?, transform);
                 document.select([id].into());
             }
@@ -1351,9 +1495,10 @@ impl Command {
             Self::ImportObjects {
                 meshes,
                 objects,
+                materials,
                 group,
             } => {
-                let ids = import(document, meshes, objects, group.as_deref())?;
+                let ids = import(document, meshes, objects, materials, group.as_deref())?;
                 document.select(ids);
             }
             Self::PasteObjects { clip, offset } => {
@@ -1493,9 +1638,27 @@ impl Command {
                 let ids = targets(document, objects)?;
                 arrange::drop_to_ground(document, &ids)?;
             }
-            Self::AlignObjects { objects, axis, to } => {
+            Self::PlaceObjects {
+                objects,
+                at,
+                on,
+                side,
+                depth,
+            } => {
                 let ids = targets(document, objects)?;
-                arrange::align(document, &ids, *axis, *to)?;
+                surfaces::place_on(document, &ids, *side, (*at, *depth), on)?;
+            }
+            Self::AlignObjects {
+                objects,
+                axis,
+                to,
+                anchor,
+            } => {
+                let ids = targets(document, objects)?;
+                if let Some(anchor) = anchor {
+                    document.object(*anchor)?;
+                }
+                arrange::align(document, &ids, *axis, *to, *anchor)?;
             }
             Self::DistributeObjects { objects, axis } => {
                 let ids = targets(document, objects)?;
@@ -1586,6 +1749,25 @@ impl Command {
             Self::SmoothByAngle { objects, angle } => {
                 let ids = document.without_cards(targets(document, objects)?)?;
                 reshape_each(document, &ids, |mesh| edit::smooth_by_angle(mesh, *angle))?;
+            }
+            Self::AddMaterial { text, look } => {
+                document.new_material(custom_name(text)?, *look)?;
+            }
+            Self::SetMaterial { material, look } => {
+                document.material_mut(*material)?.look = look.checked()?;
+            }
+            Self::RenameMaterial { material, text } => {
+                let mut name = ObjectName {
+                    custom: custom_name(text)?,
+                    ..document.material(*material)?.name.clone()
+                };
+                name.number = document.free_material_number(&name, Some(*material));
+                document.material_mut(*material)?.name = name;
+            }
+            Self::RemoveMaterial { material } => document.remove_material(*material)?,
+            Self::PaintObjects { objects, paint } => {
+                let ids = document.without_cards(targets(document, objects)?)?;
+                document.paint_objects(&ids, *paint)?;
             }
             Self::RepairObjects { objects, repair } => {
                 let ids = document.without_cards(targets(document, objects)?)?;
@@ -1771,6 +1953,7 @@ impl Command {
             Self::SetFacesSmooth { smooth } => {
                 document.edit_mesh(|work| edit::set_smooth(work, *smooth))?;
             }
+            Self::PaintFaces { paint, faces } => document.paint_faces(*paint, faces.as_deref())?,
             Self::MarkSharp { sharp } => {
                 document.edit_mesh(|work| edit::mark_sharp(work, *sharp))?;
             }
@@ -1832,6 +2015,7 @@ fn import(
     document: &mut Document,
     meshes: &[MeshData],
     objects: &[ImportedObject],
+    materials: &[ImportedMaterial],
     group: Option<&str>,
 ) -> Result<BTreeSet<ObjectId>, CoreError> {
     if objects.is_empty() {
@@ -1839,6 +2023,10 @@ fn import(
     }
     if objects.len() > MAX_OBJECTS {
         return Err(ImportError::TooManyObjects { max: MAX_OBJECTS }.into());
+    }
+    if materials.len() > MAX_MATERIALS {
+        let problem = format!("more than {MAX_MATERIALS} materials");
+        return Err(CoreError::InvalidCommand(problem));
     }
     // Before its parts, so that it is the one without a number if they have the same name.
     let group = match group {
@@ -1852,6 +2040,20 @@ fn import(
     let is_near = |value: &f32| value.abs() <= *SIZE_RANGE.end();
     // Meshes that nobody uses must not stay in the document.
     let mut ids = vec![None; meshes.len()];
+    // Neither must materials.
+    let mut known = vec![None; materials.len()];
+    let mut find = |document: &mut Document, number: u32| {
+        let number = number as usize;
+        let (Some(material), Some(known)) = (materials.get(number), known.get_mut(number)) else {
+            let problem = format!("there is no material {number}");
+            return Err(CoreError::InvalidCommand(problem));
+        };
+        if let Some(id) = *known {
+            return Ok(id);
+        }
+        let material = new_material(custom_name(&material.name)?, material.look.checked()?);
+        Ok(*known.insert(document.find_or_add_material(&material)))
+    };
     let mut added = Vec::with_capacity(objects.len());
     for object in objects {
         let number = object.mesh as usize;
@@ -1868,12 +2070,20 @@ fn import(
             // Copies the pointers to the arrays, not the arrays.
             None => *id.insert(document.add_mesh(Arc::new(mesh.clone()))),
         };
+        if !object.materials.is_empty() && object.materials.len() < mesh.slot_count() {
+            let problem = format!("mesh {number} has {} slots", mesh.slot_count());
+            return Err(CoreError::InvalidCommand(problem));
+        }
+        let slots = object.materials.iter();
+        let slots = slots.map(|number| number.map(|it| find(document, it)).transpose());
+        let slots = slots.collect::<Result<Vec<_>, _>>()?;
         added.push(Object {
             name: ObjectName::new(UNNAMED, custom_name(&object.name)?),
             transform: object.transform.checked()?,
             visible: true,
             mesh: id,
             modifiers: vec![],
+            palette: slots.into(),
             image: None,
             hole: false,
             group,
@@ -1922,6 +2132,7 @@ mod tests {
             Command::AddObject {
                 shape: CUBE,
                 position,
+                on: None,
             },
         );
         *document.selection().first().unwrap()
@@ -1995,6 +2206,10 @@ mod tests {
                 Command::RenameGroup { .. }
                     | Command::SetImageLook { .. }
                     | Command::SetText { .. }
+                    | Command::AddMaterial { .. }
+                    | Command::SetMaterial { .. }
+                    | Command::RenameMaterial { .. }
+                    | Command::RemoveMaterial { .. }
             ) {
                 continue;
             }
@@ -2116,6 +2331,59 @@ mod tests {
     }
 
     #[test]
+    fn imported_materials_are_those_of_the_scene_if_they_are_the_same() {
+        let change = |change: fn(&mut Vec<MeshData>, &mut ImportedObject, &mut Vec<_>)| {
+            let mut command = import_command(1);
+            if let Command::ImportObjects {
+                meshes,
+                objects,
+                materials,
+                ..
+            } = &mut command
+            {
+                change(meshes, &mut objects[0], materials);
+            }
+            command
+        };
+        let mut document = Document::default();
+        run(&mut document, import_command(2));
+        run(&mut document, import_command(1));
+        assert_eq!(document.materials().count(), 1);
+        // The same name for something else gets a number, and what nobody has is left out.
+        let other = change(|_, object, materials: &mut Vec<ImportedMaterial>| {
+            materials.push(materials[0].clone());
+            materials[1].look.metallic = 1.0;
+            materials.push(materials[1].clone());
+            materials[2].name = "Unused".into();
+            object.materials = vec![Some(1)];
+        });
+        run(&mut document, other);
+        let names = document.materials().map(|(_, material)| &material.name);
+        let names: Vec<_> = names.map(|it| (it.custom.as_deref(), it.number)).collect();
+        assert_eq!(names, [(Some("Tiles"), 1), (Some("Tiles"), 2)]);
+
+        let before = document.clone();
+        let mut refused = |command: Command| {
+            let answer = command.apply(&mut document);
+            assert!(answer.is_err(), "{answer:?}");
+            document = before.clone();
+        };
+        refused(change(|_, object, _| object.materials = vec![Some(1)]));
+        refused(change(|_, _, materials| materials[0].look.metallic = 2.0));
+        refused(change(|_, _, materials| {
+            materials[0].name = "ş".repeat(101);
+        }));
+        refused(change(|_, _, materials| {
+            *materials = vec![materials[0].clone(); MAX_MATERIALS + 1];
+        }));
+        // A slot without a place in the list.
+        refused(change(|meshes, _, _| {
+            let slots = (0..meshes[0].face_count() as u16).collect();
+            meshes[0] = meshes[0].clone().with_slots(slots).unwrap();
+        }));
+    }
+
+    #[test]
     fn meshes_that_nobody_uses_are_left_out() {
         let mut command = import_command(1);
         if let Command::ImportObjects {
@@ -2153,7 +2421,7 @@ mod tests {
         let import = import_command(2);
         assert!(import.carries_geometry());
         let light = import.without_geometry();
-        assert!(serde_json::to_string(&light).unwrap().len() < 400);
+        assert!(serde_json::to_string(&light).unwrap().len() < 600);
         assert_eq!(light.name(), "object.import");
         for command in all_commands([1, 2, 3, 4, 5].map(ObjectId), GroupId(6)) {
             if !command.carries_geometry() {
@@ -2250,6 +2518,7 @@ mod tests {
                     segments: 1,
                 },
                 position: [0.0; 3],
+                on: None,
             },
         );
         let plane = *document.selection().first().unwrap();

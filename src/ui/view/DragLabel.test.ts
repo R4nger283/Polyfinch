@@ -66,3 +66,10 @@ it('repeats a number exactly as it is being typed', () => {
   expect(shown({ ...move, typed: '30 c' })).toEqual(['X 30 c']);
   expect(shown({ ...move, typed: '30 cm' })).toEqual(['X 30 cm']);
 });
+
+it('shows how far something is turned on a face, once it is', () => {
+  const place = { ...at, kind: 'place', on: 'face', isCentered: false } as const;
+  expect(shown({ ...place, degrees: 0 })).toEqual([]);
+  expect(shown({ ...place, degrees: -15 })).toEqual([' -15°']);
+  expect(shown({ ...place, degrees: 0, typed: '0' })).toEqual([' 0°']);
+});

@@ -11,7 +11,7 @@ use glam::DVec3;
 use super::draft::{Draft, MAX_OBJECTS, MeshBuilder};
 use super::problem::{FilePart, ImportError};
 use super::space::{Space, Unit, UpAxis, placing, to_f32, to_f64};
-use super::{ExportOptions, Format, FormatOption, Piece, for_each_triangle};
+use super::{ExportOptions, Format, FormatOption, Model, for_each_triangle};
 use crate::error::CoreError;
 
 pub(super) const FORMAT: Format = Format {
@@ -22,6 +22,7 @@ pub(super) const FORMAT: Format = Format {
     options: &[FormatOption::Unit, FormatOption::Up],
     read: Some(read),
     write: Some(write),
+    beside: None,
 };
 
 const HEADER_SIZE: usize = 80;
@@ -29,7 +30,8 @@ const TRIANGLE_SIZE: usize = 50;
 /// Must not begin with "solid", which marks the text form.
 const HEADER: &[u8] = b"Binary STL made with Polyfinch";
 
-fn write(pieces: &[Piece], space: &Space, _: &ExportOptions) -> Result<Vec<u8>, CoreError> {
+fn write(model: &Model, space: &Space, _: &ExportOptions) -> Result<Vec<u8>, CoreError> {
+    let pieces = &model.pieces;
     let count: usize = pieces.iter().map(|piece| piece.mesh.triangle_count()).sum();
     let stored_count = u32::try_from(count).map_err(|_| CoreError::ExportTooLarge)?;
     let size = TRIANGLE_SIZE.checked_mul(count);
@@ -44,7 +46,7 @@ fn write(pieces: &[Piece], space: &Space, _: &ExportOptions) -> Result<Vec<u8>, 
         let points: Vec<_> = points
             .map(|&point| to_f32(space.point_to_file(place(point))))
             .collect();
-        for_each_triangle(piece.mesh, |triangle| {
+        for_each_triangle(piece.mesh, |_, triangle| {
             let corners = triangle.map(|point| points[point as usize]);
             for vector in [normal(corners), corners[0], corners[1], corners[2]] {
                 for value in vector {

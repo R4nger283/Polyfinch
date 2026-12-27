@@ -15,7 +15,7 @@ pub struct Subject {
     commands: &'static [&'static str],
 }
 
-pub const SUBJECTS: [Subject; 8] = [
+pub const SUBJECTS: [Subject; 9] = [
     Subject {
         name: "objects",
         about: "Whole objects: add ready-made shapes, words in thick letters and bodies out of a drawn outline (a star, a gable, a vase), give them exact sizes, places and turns, copy, name, hide and delete them. Enough for models out of simple shapes, such as furniture.",
@@ -23,9 +23,10 @@ pub const SUBJECTS: [Subject; 8] = [
     },
     Subject {
         name: "arranging",
-        about: "Several objects together: put them on the ground, line them up, space them evenly, group them, attach one to another.",
+        about: "Several objects together: put them on the ground or on a face of another object, line them up, space them evenly, group them, attach one to another.",
         commands: &[
             "object.dropToGround",
+            "object.placeOn",
             "object.align",
             "object.distribute",
             "object.attach",
@@ -48,6 +49,11 @@ pub const SUBJECTS: [Subject; 8] = [
             "object.smoothByAngle",
             "object.repair",
         ],
+    },
+    Subject {
+        name: "materials",
+        about: "Colours and materials: paint whole objects or the selected faces, in any colour, as metal, glass or a lamp; give materials names and change them everywhere at once.",
+        commands: &["material.", "object.setMaterial", "mesh.setMaterial"],
     },
     Subject {
         name: "effects",

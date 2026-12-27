@@ -10,17 +10,19 @@ import {
   type Material,
 } from 'three';
 
-import type { CoreSession, MeshId, Modifier, ObjectId, ObjectInfo } from '../session';
+import type { CoreSession, MaterialInfo, MeshId, Modifier, ObjectId, ObjectInfo } from '../session';
 import { createBatches, type SameShape } from './batches';
 import type { Bounds } from './camera';
 import {
   CAGE_LAYER,
   EDGE_LAYER,
+  GLASS_LAYER,
   RESHAPED_LAYER,
   RESULT_LAYER,
   SELECTED_LAYER,
   SURFACE_LAYER,
 } from './layers';
+import { drawFrom, type Paints } from './paints';
 import { createShapes, type GraphicsMemory } from './shapes';
 import { moved, rotated, type Vec3 } from './vectors';
 
@@ -44,7 +46,7 @@ export interface SceneMirror {
    * thin veil around it. If they or a hole give it another shape, that one is drawn, and the
    * object itself is the cage in which it lies.
    * Holes are striped. What is at work in others is seen only while it is selected.
-   * With `inBatches`, objects that look the same but for their place are drawn in one go.
+   * With `inBatches`, objects of the same shape are drawn in one go, also in different colours.
    */
   sync(session: CoreSession, changedMeshes: ReadonlySet<MeshId>, how?: MirrorOptions): Progress;
   /** Call before each picture. */
@@ -57,6 +59,8 @@ export interface SceneMirror {
   showsSelection(): boolean;
   /** Whether the lines of the edited object need its depth instead of that of what is drawn. */
   showsCage(): boolean;
+  /** Whether anything is seen of which one can see through a part. */
+  showsGlass(): boolean;
   /** When a whole shape last needed room on the graphics card, as of `performance.now()`. */
   lastSent(): number;
   clear(): void;
@@ -72,6 +76,8 @@ interface MirrorOptions {
   withEdges?: boolean;
   /** Not where it matters which object is drawn first. */
   inBatches?: boolean;
+  /** One sees through glass, so also in batches it is drawn one by one, from far to near. */
+  withGlass?: boolean;
   /** The object that is being edited. */
   edited?: ObjectId | null | undefined;
   /** Draws nothing but these. The buffers of the others stay for the next time. */
@@ -112,11 +118,14 @@ const cuts = ({ hole, role }: ObjectInfo) => hole && role === 'tool';
 /** Everything that is to be shown at once. */
 interface Scene {
   objects: readonly ObjectInfo[];
+  materials: readonly MaterialInfo[];
   /** The edited object as it is below its effects, if it has some. */
   source: ObjectInfo | null;
   /** Drawn in one go each, and drawn one by one. */
   same: AtLeastOne[];
   single: readonly ObjectInfo[];
+  /** Those of the single ones that one can see through, at least in part. */
+  glass: ReadonlySet<ObjectId>;
   /** The shapes that this needs. */
   shapes: ReadonlySet<MeshId>;
   how: {
@@ -127,17 +136,26 @@ interface Scene {
   };
 }
 
-function sceneOf(objects: readonly ObjectInfo[], options: MirrorOptions): Scene {
-  const { withEdges = false, inBatches = false, edited = null, only } = options;
+function sceneOf(session: CoreSession, options: MirrorOptions): Scene {
+  const [objects, materials] = [session.objects(), session.materials()];
+  const { withEdges = false, inBatches = false, withGlass = false, edited = null, only } = options;
   const own = objects.find(({ id, meshId, sourceId }) => id === edited && meshId !== sourceId);
   const source = own ? asEdited(own) : null;
   const drawn = objects.filter(({ id, image }) => !image && (!only || only.has(id)));
-  const same = inBatches ? sameShapes(drawn.filter(({ id }) => id !== edited)) : [];
+  const clear = new Set(materials.filter(({ look }) => look.transparency > 0).map(({ id }) => id));
+  const isGlass = (object: ObjectInfo) =>
+    object.materials.some((material) => material !== null && clear.has(material));
+  const glass = new Set(
+    withGlass && clear.size > 0 ? drawn.filter(isGlass).map(({ id }) => id) : [],
+  );
+  const alike = drawn.filter(({ id }) => id !== edited && !glass.has(id));
+  const same = inBatches ? sameShapes(alike) : [];
   const inOneGo = new Set(same.flat());
   const shapes = new Set(drawn.map(({ shapeId }) => shapeId));
   if (source && drawn.some(({ id }) => id === edited)) shapes.add(source.shapeId);
   const single = drawn.filter((object) => !inOneGo.has(object));
-  return { objects, source, same, single, shapes, how: { withEdges, inBatches, edited, only } };
+  const how = { withEdges, inBatches, edited, only };
+  return { objects, materials, source, same, single, glass, shapes, how };
 }
 
 /** Whether they show the same objects with the same shapes, wherever and however large. */
@@ -156,7 +174,11 @@ function isAlike(one: Scene, other: Scene): boolean {
   );
 }
 
-export function createSceneMirror(materials: MirrorMaterials, gl: GraphicsMemory): SceneMirror {
+export function createSceneMirror(
+  materials: MirrorMaterials,
+  paints: Pick<Paints, 'set' | 'placeOf'>,
+  gl: GraphicsMemory,
+): SceneMirror {
   const group = new Group();
   const batches = createBatches({ surface: materials.batchSurface, edges: materials.batchEdges });
   group.add(batches.group);
@@ -168,6 +190,7 @@ export function createSceneMirror(materials: MirrorMaterials, gl: GraphicsMemory
   let bounds: Bounds | null = null;
   let showsSelection = false;
   let showsCage = false;
+  let showsGlass = false;
 
   const surfaceOf = ({ shapeId }: ObjectInfo) =>
     shapes.get(shapeId)?.surface ?? new BufferGeometry();
@@ -187,11 +210,13 @@ export function createSceneMirror(materials: MirrorMaterials, gl: GraphicsMemory
     const known = meshes.get(object.id);
     if (known) return known;
     const mesh = new Mesh(geometry, materials.surface);
+    drawFrom(mesh);
     meshes.set(object.id, mesh);
     group.add(mesh);
     return mesh;
   };
 
+  /** It has the colours of its object. */
   const showPart = (mesh: Mesh, part: Part, geometry: BufferGeometry | null) => {
     const known = mesh.children.find(({ name }) => name === part) as Mesh | undefined;
     if (known && geometry) known.geometry = geometry;
@@ -201,6 +226,7 @@ export function createSceneMirror(materials: MirrorMaterials, gl: GraphicsMemory
       const shape = new Shape(geometry, materials[part]);
       shape.name = part;
       shape.layers.set(layer);
+      drawFrom(shape, mesh);
       mesh.add(shape);
     }
   };
@@ -219,9 +245,10 @@ export function createSceneMirror(materials: MirrorMaterials, gl: GraphicsMemory
   }
 
   function show(scene: Scene) {
-    const { objects, source, same, single, how } = scene;
+    const { objects, source, same, single, glass, how } = scene;
     const { withEdges, edited } = how;
     shown = scene;
+    paints.set(scene.materials, new Set(objects.map((object) => object.materials)));
     bounds = boundsOf(source ? [...objects, source] : objects);
     showsSelection = objects.some(({ selected, visible }) => selected && visible);
     const used = [...objects.filter(({ image }) => !image), ...(source ? [source] : [])];
@@ -239,11 +266,14 @@ export function createSceneMirror(materials: MirrorMaterials, gl: GraphicsMemory
       same.map(([first, ...others]): SameShape => {
         const { shapeId: shape, selected } = first;
         const edges = withEdges ? linesOf(first) : null;
-        const transforms = [first, ...others].map(({ transform }) => transform);
-        return { shape, selected, geometry: surfaceOf(first), edges, transforms };
+        const all = [first, ...others];
+        const transforms = all.map(({ transform }) => transform);
+        const colors = all.map((object) => paints.placeOf(object.materials));
+        return { shape, selected, geometry: surfaceOf(first), edges, transforms, paints: colors };
       }),
     );
     showsCage = false;
+    showsGlass = false;
     const hasHoles = objects.some(cuts);
     for (const object of single) {
       const below = object.id === source?.id ? source : null;
@@ -257,8 +287,13 @@ export function createSceneMirror(materials: MirrorMaterials, gl: GraphicsMemory
       mesh.quaternion.set(...object.transform.rotation);
       mesh.scale.set(...object.transform.scale);
       mesh.visible = object.seen;
+      mesh.userData.paint = paints.placeOf(object.materials);
       const isTool = object.role !== 'solid' && object.id !== edited;
       mesh.material = isTool ? materials.tool : materials.surface;
+      const isClear = glass.has(object.id) && !isTool;
+      showsGlass ||= isClear && object.seen;
+      if (isClear) mesh.layers.enable(GLASS_LAYER);
+      else mesh.layers.disable(GLASS_LAYER);
       if (object.selected) mesh.layers.enable(SELECTED_LAYER);
       else mesh.layers.disable(SELECTED_LAYER);
       mesh.layers.disable(hasCage ? SURFACE_LAYER : RESHAPED_LAYER);
@@ -275,7 +310,7 @@ export function createSceneMirror(materials: MirrorMaterials, gl: GraphicsMemory
     sync(session, changedMeshes, { mayTake = Infinity, ...options } = {}) {
       const until = performance.now() + mayTake;
       shapes.change(changedMeshes);
-      const now = sceneOf(session.objects(), options);
+      const now = sceneOf(session, options);
       const { withEdges } = now.how;
       const missing = () => shapes.missing(now.shapes, withEdges);
       const bring = (ids: Set<MeshId>) => shapes.bring(session, ids, withEdges, until);
@@ -286,7 +321,8 @@ export function createSceneMirror(materials: MirrorMaterials, gl: GraphicsMemory
           const { scene } = next;
           next = null;
           show(scene);
-          if (scene.objects === now.objects && missing().size === 0) return 'done';
+          const isNewest = scene.objects === now.objects && scene.materials === now.materials;
+          if (isNewest && missing().size === 0) return 'done';
           progress = 'closer';
         }
         shapes.giveUpUnless(now.shapes, withEdges);
@@ -308,6 +344,7 @@ export function createSceneMirror(materials: MirrorMaterials, gl: GraphicsMemory
     objects: () => shown?.objects ?? [],
     showsSelection: () => showsSelection,
     showsCage: () => showsCage,
+    showsGlass: () => showsGlass,
     lastSent: () => shapes.lastSent(),
     clear() {
       next = null;
@@ -319,7 +356,7 @@ export function createSceneMirror(materials: MirrorMaterials, gl: GraphicsMemory
 
 type AtLeastOne = [ObjectInfo, ...ObjectInfo[]];
 
-/** Those that are seen and differ only in their place, if there is more than one. */
+/** Those that are seen and have the same shape, if there is more than one. */
 function sameShapes(objects: readonly ObjectInfo[]): AtLeastOne[] {
   const sets = new Map<string, AtLeastOne>();
   for (const object of objects) {

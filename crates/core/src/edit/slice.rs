@@ -11,7 +11,7 @@ use super::space::{Space, area_normal, exact};
 use super::subdivide::MAX_FACES;
 use super::topology::Topology;
 use crate::error::CoreError;
-use crate::mesh::MeshData;
+use crate::mesh::{FaceLook, MeshData};
 use crate::triangulate::triangulate;
 
 /// A plane in the object's own space, but with heights above it as they are in the world.
@@ -69,8 +69,8 @@ pub(super) struct Slicing<'a> {
     pub faces: Option<&'a [bool]>,
 }
 
-/// A side of a face from point to point, and whether that face is smooth.
-pub(super) type Side = ([u32; 2], bool);
+/// A side of a face from point to point, and how that face looks.
+pub(super) type Side = ([u32; 2], FaceLook);
 
 pub(super) struct Sliced {
     pub mesh: MeshData,
@@ -115,12 +115,12 @@ impl Slicing<'_> {
         let mut changed = !cut_at.is_empty();
         let mut meant = vec![];
         let mut new_line = vec![];
-        // Of every edge in the plane: the sides of the faces there and whether those are smooth.
+        // Of every edge in the plane: the sides of the faces there and how those look.
         // `None` for a face that was not to be cut: what is open there is none of our business.
         let mut in_plane: HashMap<[u32; 2], Vec<Option<Side>>> = HashMap::new();
         for face in 0..mesh.face_count() as u32 {
             let is_meant = is_meant(face);
-            let smooth = mesh.is_smooth(face as usize);
+            let look = mesh.face_look(face as usize);
             let mut outline = vec![];
             for corner in topology.corners(face) {
                 outline.push(topology.point(corner));
@@ -145,9 +145,9 @@ impl Slicing<'_> {
                         new_line.push([a, b]);
                     }
                     let here = in_plane.entry([a.min(b), a.max(b)]).or_default();
-                    here.push(is_meant.then_some(([a, b], smooth)));
+                    here.push(is_meant.then_some(([a, b], look)));
                 }
-                draft.push(&piece, smooth);
+                draft.push(&piece, look);
                 meant.push(is_meant);
             }
         }
@@ -282,7 +282,7 @@ pub(super) fn close(draft: &mut Draft, mut open: Vec<Side>, outside: DVec3) {
                 .collect()
         })
         .collect();
-    let faces_like: HashMap<[u32; 2], bool> = open.iter().copied().collect();
+    let faces_like: HashMap<[u32; 2], FaceLook> = open.iter().copied().collect();
     for outer in 0..rings.len() {
         if around[outer].len() % 2 == 1 {
             continue;
@@ -295,20 +295,21 @@ pub(super) fn close(draft: &mut Draft, mut open: Vec<Side>, outside: DVec3) {
             .collect();
         // Neighbours run along the edge between them in opposite directions.
         let mut votes = 0_i64;
-        let mut smooth = true;
+        let mut looks = vec![];
         for [a, b] in holes
             .iter()
             .chain([&rings[outer]])
             .flat_map(|it| directed(it))
         {
-            if let Some(is_smooth) = faces_like.get(&[b, a]) {
+            if let Some(look) = faces_like.get(&[b, a]) {
                 votes += 1;
-                smooth &= is_smooth;
-            } else if let Some(is_smooth) = faces_like.get(&[a, b]) {
+                looks.push(*look);
+            } else if let Some(look) = faces_like.get(&[a, b]) {
                 votes -= 1;
-                smooth &= is_smooth;
+                looks.push(*look);
             }
         }
+        let look = FaceLook::instead_of(looks);
         let mut push = |mut face: Vec<u32>| {
             if votes < 0 {
                 face.reverse();
@@ -316,7 +317,7 @@ pub(super) fn close(draft: &mut Draft, mut open: Vec<Side>, outside: DVec3) {
             for point in &mut face {
                 *point = points[*point as usize];
             }
-            draft.push(&face, smooth);
+            draft.push(&face, look);
         };
         if holes.is_empty() {
             push(rings[outer].clone());

@@ -138,3 +138,24 @@ it('leaves room enough for a 3D printer, but never more than the thread allows',
   expect(gapFor(0.003, 0.0015)).toBe(0.00018);
   expect(gapFor(0.2, 0.1)).toBe(0.006);
 });
+
+it('makes the nut for the screw that is there, not for one that was only pulled past', () => {
+  add('Screw');
+  adjust('radius', 0.01);
+  const [first, larger] = [nutOf(0.01, 0.005), 0.02];
+  const pulled = (): Command => {
+    const shape: Shape = { kind: 'screw', radius: larger, length: 0.2, pitch: 0.005 };
+    return { name: 'object.add', params: { shape, position: [0, 0, 0] } };
+  };
+  for (let step = 0; step < 3; step += 1) session.preview(pulled());
+  session.cancel();
+  expect(add('Nut')).toEqual(first);
+  session.undo();
+
+  for (let step = 0; step < 3; step += 1) session.preview(pulled());
+  session.commit();
+  expect(add('Nut')).toEqual(nutOf(larger, 0.005));
+  session.undo();
+  session.undo();
+  expect(add('Nut')).toEqual(first);
+});

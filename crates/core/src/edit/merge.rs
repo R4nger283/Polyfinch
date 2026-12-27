@@ -150,7 +150,7 @@ pub(super) fn collapse_at(
         let is_turned = leader.as_ref().is_some_and(|leader| leader.is_turned);
         let old = leader.map_or_else(|| topology.points(face).to_vec(), |leader| leader.images());
         let corners: Vec<_> = old.iter().map(|&point| target[point as usize]).collect();
-        let smooth = topology.mesh.is_smooth(face as usize);
+        let look = topology.mesh.face_look(face as usize);
         rings(&corners).into_iter().map(move |mut corners| {
             if is_turned {
                 corners.reverse();
@@ -158,7 +158,7 @@ pub(super) fn collapse_at(
             Rest {
                 face,
                 corners,
-                smooth,
+                look,
             }
         })
     });
@@ -169,7 +169,7 @@ pub(super) fn collapse_at(
             draft.keep_face(face);
         }
         while let Some(rest) = rests.next_if(|rest| rest.face == face) {
-            draft.add_face(&rest.corners, rest.smooth);
+            draft.add_face(&rest.corners, rest.look);
         }
     }
     for &[a, b] in topology.mesh.loose_edges() {

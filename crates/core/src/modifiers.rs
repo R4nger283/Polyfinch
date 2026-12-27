@@ -16,6 +16,7 @@ use crate::arrange::Axis;
 use crate::document::{Document, MeshId, Object, ObjectId};
 use crate::edit::{self, AxisSide, Combining, Flaw, Other, combine_bodies};
 use crate::error::CoreError;
+use crate::material::Palette;
 use crate::mesh::{Bounds, MeshData};
 use crate::shapes::SIZE_RANGE;
 use crate::transform::Transform;
@@ -1050,9 +1051,10 @@ impl<M> Stack<M> {
         let mut all = |all: &'a [Neighbour<M>]| -> Option<Vec<Neighbour<N>>> {
             let new = all.iter().map(|it| {
                 Some(match it {
-                    Ok(Other { mesh, transform }) => Ok(Other {
-                        mesh: new(mesh)?,
-                        transform: *transform,
+                    Ok(other) => Ok(Other {
+                        mesh: new(&other.mesh)?,
+                        transform: other.transform,
+                        slots: other.slots.clone(),
                     }),
                     Err(problem) => Err(*problem),
                 })
@@ -1468,8 +1470,8 @@ pub(crate) fn make_permanent(
     ids: &BTreeSet<ObjectId>,
     index: u32,
 ) -> Result<(), CoreError> {
-    /// The same steps, and the objects that go this way.
-    type Plan = (Stack, Vec<ObjectId>);
+    /// The same steps, and the objects that go this way, with what they are painted with then.
+    type Plan = (Stack, Vec<(ObjectId, Palette)>);
     let mut plans: BTreeMap<MeshId, Vec<Plan>> = BTreeMap::new();
     let mut influences = document.influences();
     influences.holes.clear();
@@ -1482,39 +1484,41 @@ pub(crate) fn make_permanent(
             return Err(CoreError::NothingChanges);
         }
         let later = object.modifiers.split_off(index as usize + 1);
-        let shape_of = |it| before.mesh_of(it).ok().cloned();
-        let stack = document.stack_of(id, &influences, shape_of)?;
+        let (stack, palette) = document.stack_of(id, &influences, |it| before.shown(it))?;
         partners.extend(stack.steps.iter().filter_map(|step| step.partner()));
         let object = document.object_mut(id)?;
         object.modifiers.retain(|step| !step.enabled);
         object.modifiers.extend(later);
         let plans = plans.entry(object.mesh).or_default();
         match plans.iter_mut().find(|(other, _)| *other == stack) {
-            Some((_, objects)) => objects.push(id),
-            None => plans.push((stack, vec![id])),
+            Some((_, objects)) => objects.push((id, palette)),
+            None => plans.push((stack, vec![(id, palette)])),
         }
     }
     for (source, plans) in plans {
         for (stack, objects) in plans {
             let old = Arc::clone(document.mesh(source)?);
             let made = document.made_of(&old, &stack);
-            let new = Arc::clone(made.checked(objects[0], &stack)?);
+            let new = Arc::clone(made.checked(objects[0].0, &stack)?);
             if Arc::ptr_eq(&old, &new) {
                 continue;
             }
+            let is_one = |id: ObjectId| objects.iter().any(|(object, _)| *object == id);
             let has_others = document
                 .objects()
-                .any(|(id, object)| object.mesh == source && !objects.contains(&id));
-            if has_others {
-                let own = document.add_mesh(new);
-                for &id in &objects {
-                    document.object_mut(id)?.mesh = own;
+                .any(|(id, object)| object.mesh == source && !is_one(id));
+            let own = match has_others {
+                true => document.add_mesh(new),
+                false => {
+                    document.replace_mesh(source, new);
+                    source
                 }
-            } else {
-                document.replace_mesh(source, new);
-            }
-            for object in objects {
-                document.forget_elements(object);
+            };
+            for (id, palette) in objects {
+                let object = document.object_mut(id)?;
+                object.mesh = own;
+                object.palette = palette;
+                document.forget_elements(id);
             }
         }
     }

@@ -43,6 +43,11 @@ pub(crate) struct MeshArrays {
     #[serde(default)]
     #[cfg_attr(test, ts(optional, as = "Option<Vec<[u32; 2]>>"))]
     soft: Vec<[u32; 2]>,
+    /// For every face which place in the list of materials of its object it has, counted from 0.
+    /// Left out if all have the first.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<u16>>"))]
+    slots: Vec<u16>,
     /// What it was written from, so that the words can still be changed.
     #[serde(default)]
     #[cfg_attr(feature = "catalog", schemars(skip))]
@@ -59,7 +64,7 @@ impl Serialize for MeshData {
             }
         }
 
-        let mut arrays = serializer.serialize_struct("MeshData", 6)?;
+        let mut arrays = serializer.serialize_struct("MeshData", 8)?;
         arrays.serialize_field("points", self.points())?;
         arrays.serialize_field("faces", &FaceList(self))?;
         if !self.loose_edges().is_empty() {
@@ -74,6 +79,10 @@ impl Serialize for MeshData {
             if !edges.is_empty() {
                 arrays.serialize_field(name, &edges)?;
             }
+        }
+        if self.slot_count() > 1 {
+            let slots = (0..self.face_count()).map(|face| self.slot(face));
+            arrays.serialize_field("slots", &slots.collect::<Vec<_>>())?;
         }
         if let Some(text) = self.text() {
             arrays.serialize_field("text", &**text)?;
@@ -96,6 +105,10 @@ impl<'de> Deserialize<'de> for MeshData {
         Self::new(arrays.points, arrays.faces.starts, arrays.faces.corners)
             .and_then(|mesh| mesh.with_loose_edges(arrays.edges))
             .and_then(|mesh| mesh.with_smooth(smooth))
+            .and_then(|mesh| match arrays.slots.is_empty() {
+                true => Ok(mesh),
+                false => mesh.with_slots(arrays.slots),
+            })
             .and_then(|mesh| mesh.with_looks(arrays.sharp, arrays.soft))
             .map(|mesh| mesh.with_text(text.map(Into::into)))
             .map_err(D::Error::custom)

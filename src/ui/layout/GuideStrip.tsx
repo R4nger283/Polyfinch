@@ -182,6 +182,8 @@ function dragHints(tool: DragInfo['kind'], isEditing: boolean, isSoft: boolean) 
       return ['cancel'] as const;
     case 'slide':
       return ['cancel', 'fine', 'snap', 'percent'] as const;
+    case 'place':
+      return ['cancel', 'turn', 'snap', 'degrees'] as const;
     default:
       return ['cancel', 'fine', 'snap', number] as const;
   }
@@ -201,6 +203,8 @@ function noticeText(notice: Notice, t: TFunction): string {
     case 'shapeKept':
     case 'shapeDamaged':
       return t(`notice.${notice.kind}`, { name: notice.name });
+    case 'exportedWith':
+      return t('notice.exportedWith', { name: notice.name, materials: notice.materials });
     case 'wrongMode':
       return t(`notice.wrongMode.${notice.needed}`, { name: toolText(t, notice.tool, 'name') });
     case 'copied':

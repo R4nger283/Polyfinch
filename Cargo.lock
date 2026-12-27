@@ -2768,7 +2768,7 @@ dependencies = [
 
 [[package]]
 name = "polyfinch"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "gtk",
  "log",
@@ -2785,7 +2785,7 @@ dependencies = [
 
 [[package]]
 name = "polyfinch-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "crc32fast",
@@ -2800,7 +2800,7 @@ dependencies = [
 
 [[package]]
 name = "polyfinch-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "clipper2-rust",
@@ -2820,7 +2820,7 @@ dependencies = [
 
 [[package]]
 name = "polyfinch-core-wasm"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "console_error_panic_hook",
  "polyfinch-core",
@@ -2831,7 +2831,7 @@ dependencies = [
 
 [[package]]
 name = "polyfinch-files"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "log",
  "serde",

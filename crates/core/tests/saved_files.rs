@@ -123,6 +123,25 @@ fn session_2() -> Session {
     session
 }
 
+/// What came with version 3: materials. One with a name on two linked copies, one of which has a
+/// face of its own that glows; and one that nothing has.
+fn session_3() -> Session {
+    let mut session = Session::new(Document::with_starting_cube().unwrap());
+    for json in [
+        r##"{"name":"material.add","params":{"text":"Gold","look":{"color":"#ffc356","metallic":1,"roughness":0.25}}}"##,
+        r#"{"name":"object.duplicate","params":{"objects":[2],"offset":[0,3,0],"linked":true}}"#,
+        r#"{"name":"object.setMaterial","params":{"objects":[2,4],"paint":{"material":3}}}"#,
+        r#"{"name":"object.makeUnique","params":{"objects":[4]}}"#,
+        r#"{"name":"edit.start","params":{"object":4,"kind":"faces"}}"#,
+        r#"{"name":"edit.select","params":{"elements":{"faces":[1]}}}"#,
+        r##"{"name":"mesh.setMaterial","params":{"paint":{"look":{"color":"#202020","glow":2.5,"glowColor":"#00ffee"}}}}"##,
+        r##"{"name":"material.add","params":{"text":"Glass","look":{"color":"#eeffff","roughness":0,"transparency":0.75}}}"##,
+    ] {
+        session.execute(command(json)).unwrap();
+    }
+    session
+}
+
 /// Every kind of line that version 1 of the journal has.
 fn go_on_1(session: &mut Session) {
     // Takes back the outer group and the hidden plane that were there when the file was saved.
@@ -217,6 +236,29 @@ fn a_file_of_version_2_opens_with_its_effects() {
     assert_eq!(recovered.document(), session.document());
 }
 
+#[test]
+fn a_file_of_version_3_opens_with_its_materials() {
+    let file = read("v3.polyfinch");
+    let mut session = Session::default();
+    session.open(&file).unwrap();
+    let document = session.document();
+    assert_eq!(document, session_3().document());
+    let infos = document.material_infos();
+    let names = infos.iter().map(|info| info.name.custom.as_deref());
+    let names: Vec<_> = names.collect();
+    assert_eq!(names, [Some("Gold"), None, Some("Glass")]);
+    let users: Vec<_> = infos.iter().map(|info| info.objects).collect();
+    assert_eq!(users, [2, 1, 0]);
+
+    // The journal goes on from there.
+    let on = r#"{"name":"mesh.setMaterial","params":{"paint":"plain"}}"#;
+    session.execute(command(on)).unwrap();
+    let journal = session.take_journal();
+    let mut recovered = Session::default();
+    assert_eq!(recovered.recover(Some(&file), &journal).unwrap().lost, 0);
+    assert_eq!(recovered.document(), session.document());
+}
+
 /// Program version 0.1.0 wrote this one: joining two objects had tied 2 and 4 to each other. It
 /// could not open the file again, and moving 8, which hangs on 4, never came to an end.
 #[test]
@@ -255,6 +297,17 @@ fn a_journal_of_version_2_is_replayed() {
 }
 
 #[test]
+fn a_journal_of_version_3_is_replayed() {
+    let journal = String::from_utf8(read("v3.journal.jsonl")).unwrap();
+    for file in [None, Some(read("v3.polyfinch"))] {
+        let mut session = Session::default();
+        let recovery = session.recover(file.as_deref(), &journal).unwrap();
+        assert_eq!(recovery.lost, 0);
+        assert_eq!(session.document(), session_3().document());
+    }
+}
+
+#[test]
 fn a_journal_of_version_1_is_replayed() {
     let journal = String::from_utf8(read("v1.journal.jsonl")).unwrap();
     for kind in ["new", "saved", "execute", "adjust", "undo", "redo", "patch"] {
@@ -283,7 +336,7 @@ fn write_the_samples_of_a_new_version() {
             Err(error) => println!("{name} stays as it is: {error}"),
         }
     };
-    let mut session = session_2();
+    let mut session = session_3();
     let file = session.save(Some(THUMBNAIL)).unwrap();
     write(format!("v{FORMAT_VERSION}.polyfinch"), &file);
     let journal = session.take_journal();

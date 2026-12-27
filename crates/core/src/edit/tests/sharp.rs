@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::material::{MaterialLook, Paint};
 use crate::mesh::{EdgeLook, Look};
 
 fn mark(sharp: bool) -> Command {
@@ -449,7 +450,7 @@ fn both_sides_of_a_mirror_get_the_same_looks() {
 
 /// A cube with nine faces on every side, all smooth, on which each of the 108 edges is marked, in
 /// turn as sharp and as round; and a wire away from it.
-fn marked_block() -> Session {
+pub(super) fn marked_block() -> Session {
     let mut session = edit_cube();
     run(&mut session, Command::SelectBy { by: SelectBy::All });
     run(&mut session, Command::SubdivideElements { cuts: 2 });
@@ -467,7 +468,7 @@ fn marked_block() -> Session {
     edit(block, Transform::default())
 }
 
-fn middle(mesh: &MeshData, points: &[u32]) -> [f32; 3] {
+pub(super) fn middle(mesh: &MeshData, points: &[u32]) -> [f32; 3] {
     let place = |point: &u32| mesh.points()[*point as usize];
     let sum = |axis: usize| points.iter().map(|point| place(point)[axis]).sum::<f32>();
     [0, 1, 2].map(|axis| sum(axis) / points.len() as f32)
@@ -478,9 +479,9 @@ fn is_near(a: [f32; 3], b: [f32; 3]) -> bool {
 }
 
 /// What to select, by its middle, and what to do with it.
-type Use = (ElementKind, fn([f32; 3]) -> bool, fn(&MeshData) -> Command);
+pub(super) type Use = (ElementKind, fn([f32; 3]) -> bool, fn(&MeshData) -> Command);
 
-fn carry_out(session: &mut Session, (kind, is_meant, command): Use) {
+pub(super) fn carry_out(session: &mut Session, (kind, is_meant, command): Use) {
     let mesh = mesh(session).clone();
     let is_there = |points: &[u32]| is_meant(middle(&mesh, points));
     let elements = match kind {
@@ -507,7 +508,7 @@ fn carry_out(session: &mut Session, (kind, is_meant, command): Use) {
 /// to be when it is done with a [`marked_block`]: edges that stay keep their mark, the parts of a
 /// cut edge and the copy of an edge have that of the old one, and new edges have none. A tool that
 /// goes another way for faces than for edges needs a line for each.
-fn uses() -> Vec<(Option<Use>, Use, usize)> {
+pub(super) fn uses() -> Vec<(Option<Use>, Use, usize)> {
     const CAP: [f32; 3] = [0.0, 0.0, 1.0];
     const BESIDE: [f32; 3] = [1.0 / 3.0, 0.0, 1.0];
     const BETWEEN: [f32; 3] = [1.0 / 6.0, 0.0, 1.0];
@@ -713,6 +714,14 @@ fn uses() -> Vec<(Option<Use>, Use, usize)> {
         (
             None,
             (FACES, cap, |_| Command::SetFacesSmooth { smooth: false }),
+            108,
+        ),
+        (
+            None,
+            (FACES, cap, |_| Command::PaintFaces {
+                paint: Paint::Look(MaterialLook::default()),
+                faces: None,
+            }),
             108,
         ),
         (

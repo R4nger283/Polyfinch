@@ -146,6 +146,8 @@ test('deletes a shape only after a question', async ({ app }) => {
   await shapes(app).filter({ hasText: 'Dişli' }).hover();
   await byId(app, 'myShapes.remove').first().click();
   await byId(app, 'myShapes.remove.yes').click();
+  // The question stays until the file is gone.
+  await expect(byId(app, 'myShapes.remove.yes')).toHaveCount(0);
   await expect(shapes(app)).toHaveText(['Vida']);
 
   await restart(app);

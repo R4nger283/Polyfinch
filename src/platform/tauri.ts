@@ -176,6 +176,13 @@ export function createTauriPlatform(): Platform {
           await call('save_file', { id: file.id, upload: await send(bytes) });
         }),
       ),
+    readBeside: async ({ id }, name) => {
+      const parcel = await call<Parcel | null>('read_beside', { id, name });
+      return parcel && receive(parcel);
+    },
+    nameBeside: ({ id }, name) => call<string>('name_beside', { id, name }),
+    saveBeside: ({ id }, name, bytes) =>
+      untilWritten(send(bytes).then((upload) => call('save_beside', { id, name, upload }))),
     onFileDrop: (listener) => {
       dropListeners.add(listener);
       return () => void dropListeners.delete(listener);

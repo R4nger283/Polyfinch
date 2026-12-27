@@ -11,9 +11,10 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::document::{Document, Object, ObjectId};
-use crate::edit::Other;
+use crate::edit::{Combining, Other};
 use crate::error::CoreError;
 use crate::image::ImageError;
+use crate::material::{Mixing, Palette};
 use crate::mesh::{Bounds, MeshData};
 use crate::modifiers::{Around, Modifier, ModifierProblem, Stack};
 
@@ -157,41 +158,67 @@ impl Document {
 
     /// Like the next one, with everything as it is shown now.
     pub(crate) fn stack(&self, id: ObjectId) -> Result<Stack, CoreError> {
-        self.stack_of(id, &self.influences(), |id| self.mesh_of(id).ok().cloned())
+        let (stack, _) = self.stack_of(id, &self.influences(), |id| self.shown(id))?;
+        Ok(stack)
+    }
+
+    /// The geometry of an object and what its faces are painted with, as it is shown now.
+    pub(crate) fn shown(&self, id: ObjectId) -> Option<(Arc<MeshData>, &Palette)> {
+        Some((
+            Arc::clone(self.mesh_of(id).ok()?),
+            self.palette_of(id).ok()?,
+        ))
     }
 
     /// The active effects of an object, with everything else that they and its holes need.
-    /// `shape_of` says what the other objects look like.
-    pub(crate) fn stack_of(
-        &self,
+    /// `shown` says what the other objects look like. The second answer is what the faces of the
+    /// result are painted with: the materials of the object, and then what others bring along.
+    pub(crate) fn stack_of<'a>(
+        &'a self,
         id: ObjectId,
         influences: &Influences,
-        shape_of: impl Fn(ObjectId) -> Option<Arc<MeshData>>,
-    ) -> Result<Stack, CoreError> {
+        shown: impl Fn(ObjectId) -> Option<(Arc<MeshData>, &'a Palette)>,
+    ) -> Result<(Stack, Palette), CoreError> {
         let object = self.object(id)?;
+        let mut mixing = Mixing::of(&object.palette, self.mesh(object.mesh)?);
         let active = object.modifiers.iter().filter(|step| step.enabled);
         let steps: Vec<_> = active.map(|step| step.modifier).collect();
-        let other = |other: ObjectId| {
+        let mut other = |other: ObjectId, cuts: bool| {
             if influences.is_circle(id, other) {
                 return Err(ModifierProblem::Circle);
             }
             let transform = self.object(other).map(|object| object.transform);
-            match (shape_of(other), transform) {
-                (Some(mesh), Ok(transform)) => Ok(Other { mesh, transform }),
-                _ => Err(ModifierProblem::NoPartner),
-            }
+            let (Some((mesh, palette)), Ok(transform)) = (shown(other), transform) else {
+                return Err(ModifierProblem::NoPartner);
+            };
+            // A wall that somebody cuts looks like the object, and not like the tool.
+            let slots = match cuts {
+                true => vec![],
+                false => mixing.add(palette, &mesh).map_err(CoreError::from)?,
+            };
+            Ok(Other {
+                mesh,
+                transform,
+                slots,
+            })
         };
         let combining = steps.iter().filter_map(|step| match step {
-            Modifier::Combine { with, .. } => Some(*with),
+            Modifier::Combine { with, how } => Some((*with, *how == Combining::Cut)),
             _ => None,
         });
-        let partners = combining.map(|with| with.ok_or(ModifierProblem::NoPartner).and_then(other));
+        let partners = combining.map(|(with, cuts)| {
+            let with = with.ok_or(ModifierProblem::NoPartner);
+            with.and_then(|with| other(with, cuts))
+        });
+        let partners = partners.collect();
+        let holes = influences.holes_in(id).iter();
         let around = Around {
             transform: object.transform,
-            partners: partners.collect(),
-            holes: influences.holes_in(id).iter().copied().map(other).collect(),
+            partners,
+            holes: holes.map(|&hole| other(hole, true)).collect(),
         };
-        Ok(Stack::new(steps, object.transform.scale).with(around))
+        let stack = Stack::new(steps, object.transform.scale).with(around);
+        Ok((stack, mixing.into_palette()))
     }
 
     /// Those that are only there for others.

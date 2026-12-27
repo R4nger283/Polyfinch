@@ -105,7 +105,7 @@ pub fn read_file(
     Ok(transfers.offer(window.label(), bytes))
 }
 
-/// One piece of what `read_file` or `read_autosave` has read.
+/// One piece of what `read_file`, `read_beside` or `read_autosave` has read.
 #[tauri::command(async)]
 pub fn receive_bytes(
     window: WebviewWindow,
@@ -118,7 +118,7 @@ pub fn receive_bytes(
         .map(Response::new)
 }
 
-/// Takes over one piece of the bytes for `save_file` or `write_autosave`.
+/// Takes over one piece of the bytes for `save_file`, `save_beside` or `write_autosave`.
 #[tauri::command(async)]
 pub fn send_bytes(
     window: WebviewWindow,
@@ -144,6 +144,38 @@ pub fn save_file(
     // Taken first: also when saving is refused, nobody will ask for these bytes again.
     let bytes = transfers.take(window.label(), upload)?;
     files.save(&id, &bytes)
+}
+
+/// The materials that a model names, out of its own folder; nothing if they are not there.
+#[tauri::command(async)]
+pub fn read_beside(
+    window: WebviewWindow,
+    files: State<'_, Files>,
+    transfers: State<'_, Transfers>,
+    id: String,
+    name: String,
+) -> Result<Option<Parcel>, FileError> {
+    let bytes = files.read_beside(&id, &name)?;
+    Ok(bytes.map(|bytes| transfers.offer(window.label(), bytes)))
+}
+
+/// What the materials next to a model can be called without replacing the file of somebody else.
+#[tauri::command(async)]
+pub fn name_beside(files: State<'_, Files>, id: String, name: String) -> Result<String, FileError> {
+    files.name_beside(&id, &name)
+}
+
+#[tauri::command(async)]
+pub fn save_beside(
+    window: WebviewWindow,
+    files: State<'_, Files>,
+    transfers: State<'_, Transfers>,
+    id: String,
+    name: String,
+    upload: u32,
+) -> Result<(), FileError> {
+    let bytes = transfers.take(window.label(), upload)?;
+    files.save_beside(&id, &name, &bytes)
 }
 
 #[derive(Serialize)]

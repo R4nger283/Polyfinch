@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
-import type { Page } from '@playwright/test';
+import type { Download, Page } from '@playwright/test';
 import { byId, execute, getObjects, undo } from './app';
 import { expect, test } from './test';
 
@@ -223,7 +223,6 @@ test('a drawing becomes one thick part for each colour', async ({ app }) => {
     'Modelin 1 m genişliğinde, 50 cm derinliğinde ve 12,5 cm yüksekliğinde.',
   );
   await expect(byId(app, 'import.warnings').getByRole('listitem')).toHaveText([
-    /renkler alınmadı: 2/,
     /yazılar alınmadı: 1/,
   ]);
   await byId(app, 'import.keep').click();
@@ -235,6 +234,12 @@ test('a drawing becomes one thick part for each colour', async ({ app }) => {
     [1, 0.5, 0.1],
     [0.8, 0.3, 0.125],
   ]);
+  const materials = await app.evaluate(() => window.__polyfinch!.session.materials());
+  const colors = [plate, golden].map((part) => {
+    const own = materials.filter(({ id }) => part?.materials.includes(id));
+    return own.map(({ look }) => look.color);
+  });
+  expect(colors).toEqual([['#112233'], ['#ffd700']]);
   // They belong together: one click takes both.
   expect(plate?.group).not.toBeNull();
   expect(golden?.group).toBe(plate?.group);
@@ -256,6 +261,34 @@ test('a drawing of one colour comes without questions', async ({ app }) => {
   await drop(app, 'ad.svg', Buffer.from(words));
   await expect(app.getByRole('status')).toContainText('yola (path) çevirip');
   expect(await getObjects(app)).toHaveLength(2);
+});
+
+test('an OBJ keeps its colours in a second file, and finds them there again', async ({ app }) => {
+  const objects = (await getObjects(app)).map(({ id }) => id);
+  const paint = { change: { color: '#d0342c' } };
+  await execute(app, { name: 'object.setMaterial', params: { objects, paint } });
+  const files: Download[] = [];
+  app.on('download', (file) => files.push(file));
+  await choose(app, 'exportFile');
+  await byId(app, 'export.target.program').check({ force: true });
+  await byId(app, 'export.format.obj').check({ force: true });
+  await byId(app, 'export.write').click();
+  await expect(app.getByRole('status')).toHaveText(
+    'Dışa aktarıldı: Adsız.obj. Renkleri Adsız.mtl dosyasında; ikisi aynı klasörde kalsın.',
+  );
+  await expect.poll(() => files.map((file) => file.suggestedFilename())).toHaveLength(2);
+  const texts = await Promise.all(files.map(async (file) => readFile(await file.path(), 'utf8')));
+  const [materials = '', model = ''] = texts;
+  expect(materials).toContain('newmtl');
+  expect(model).toContain('mtllib Adsız.mtl');
+
+  // Under a name for which there are no materials it comes without its colour, and says so.
+  await drop(app, 'renksiz.obj', Buffer.from(model.replace('Adsız.mtl', 'yok.mtl')));
+  await expect(byId(app, 'import.warnings')).toContainText('malzemeler alınmadı');
+  await byId(app, 'import.undo').click();
+  await drop(app, 'renkli.obj', Buffer.from(model));
+  await expect(byId(app, 'dialog.import')).toBeVisible();
+  await expect(byId(app, 'import.warnings')).toHaveCount(0);
 });
 
 test('only the selected objects are written when the user wants that', async ({ app }) => {

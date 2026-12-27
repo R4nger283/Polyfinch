@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use super::topology::Topology;
 use crate::error::CoreError;
-use crate::mesh::{EdgeLook, Look, MeshData, MeshError, look_in, sides};
+use crate::mesh::{EdgeLook, FaceLook, Look, MeshData, MeshError, look_in, sides};
 
 /// Starts with all points of the old mesh and none of its faces and edges. Points that nothing
 /// uses any more disappear at the end, except those that stood alone before.
@@ -17,7 +17,7 @@ pub(crate) struct Draft<'a> {
     points: Vec<[f32; 3]>,
     starts: Vec<u32>,
     corners: Vec<u32>,
-    smooth: Vec<bool>,
+    face_looks: Vec<FaceLook>,
     edges: Vec<[u32; 2]>,
     /// Alone in the old mesh and wanted in the new one.
     alone: HashSet<u32>,
@@ -53,7 +53,7 @@ impl<'a> Draft<'a> {
             points: mesh.points().to_vec(),
             starts: vec![0],
             corners: Vec::with_capacity(mesh.corner_count()),
-            smooth: Vec::with_capacity(mesh.face_count()),
+            face_looks: Vec::with_capacity(mesh.face_count()),
             edges: vec![],
             alone: (0..mesh.point_count() as u32).filter(is_alone).collect(),
             looks: mesh.edge_looks().to_vec(),
@@ -162,7 +162,7 @@ impl<'a> Draft<'a> {
     }
 
     pub fn face_count(&self) -> u32 {
-        self.smooth.len() as u32
+        self.face_looks.len() as u32
     }
 
     pub fn add_edge(&mut self, a: u32, b: u32) {
@@ -184,33 +184,33 @@ impl<'a> Draft<'a> {
     pub fn keep_face(&mut self, face: u32) {
         self.push(
             self.old.points(face),
-            self.old.mesh.is_smooth(face as usize),
+            self.old.mesh.face_look(face as usize),
         );
     }
 
     /// For corners that are known to be different points.
-    pub fn push(&mut self, corners: &[u32], smooth: bool) {
+    pub fn push(&mut self, corners: &[u32], look: FaceLook) {
         self.corners.extend_from_slice(corners);
         self.starts.push(self.corners.len() as u32);
-        self.smooth.push(smooth);
+        self.face_looks.push(look);
     }
 
     /// For corners that may have come together. An outline that visits a point twice is taken
     /// apart there; what has fewer than three corners left is no face any more and stays as an
     /// edge. Answers how many faces it became.
-    pub fn add_face(&mut self, corners: &[u32], smooth: bool) -> u32 {
+    pub fn add_face(&mut self, corners: &[u32], look: FaceLook) -> u32 {
         let before = self.face_count();
         for ring in rings(corners) {
-            self.add_ring(&ring, smooth);
+            self.add_ring(&ring, look);
         }
         self.face_count() - before
     }
 
-    fn add_ring(&mut self, ring: &[u32], smooth: bool) {
+    fn add_ring(&mut self, ring: &[u32], look: FaceLook) {
         match *ring {
             [] | [_] => {}
             [a, b] => self.add_edge(a, b),
-            _ => self.push(ring, smooth),
+            _ => self.push(ring, look),
         }
     }
 
@@ -244,7 +244,7 @@ impl<'a> Draft<'a> {
             self.corners.iter().map(number).collect(),
         )?;
         let mesh = mesh.with_loose_edges(edges.collect())?;
-        let mesh = mesh.with_smooth(self.smooth)?;
+        let mesh = mesh.with_face_looks(self.face_looks)?;
         for (edge, _) in &mut looks {
             *edge = edge.map(|point| number(&point));
         }
@@ -302,7 +302,10 @@ mod tests {
             (vec![6, 6, 6], vec![], vec![]),
         ] {
             let mut draft = Draft::new(&topology);
-            assert_eq!(draft.add_face(&outline, true) as usize, faces.len());
+            assert_eq!(
+                draft.add_face(&outline, FaceLook::CURVED) as usize,
+                faces.len()
+            );
             let mesh = draft.finish().unwrap().mesh;
             let found: Vec<_> = mesh.faces().map(<[u32]>::to_vec).collect();
             assert_eq!(found, faces, "{outline:?}");
@@ -338,10 +341,10 @@ mod tests {
         let cut = cut.map(|(edge, x)| draft.add_point_on(edge, [x, 0.0, 0.0]));
         let copies = [2, 3].map(|point| draft.add_copy(point, [point as f32, 1.0, 0.0]));
         let new = draft.add_point([9.0; 3]);
-        draft.push(&[0, cut[0], cut[1], 1, 2, 3], true);
-        draft.push(&[2, 3, copies[1], copies[0]], true);
+        draft.push(&[0, cut[0], cut[1], 1, 2, 3], FaceLook::CURVED);
+        draft.push(&[2, 3, copies[1], copies[0]], FaceLook::CURVED);
         // Nothing here was an edge before.
-        draft.push(&[cut[0], new, copies[0]], true);
+        draft.push(&[cut[0], new, copies[0]], FaceLook::CURVED);
         draft.forget_look([3, 0]);
         let finished = draft.finish().unwrap();
         assert_eq!(finished.point(new), Some(8));
@@ -366,7 +369,7 @@ mod tests {
         let topology = Topology::of(&mesh);
         let mut draft = Draft::new(&topology);
         draft.merge_looks(&[0, 1, 2, 0, 1]);
-        draft.push(&[0, 1, 2], true);
+        draft.push(&[0, 1, 2], FaceLook::CURVED);
         let mesh = draft.finish().unwrap().mesh;
         assert_eq!(mesh.edge_looks(), [([0, 1], Sharp), ([1, 2], Soft)]);
     }

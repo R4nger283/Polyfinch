@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Command, CoreError, ElementKind, SceneId } from '../../session';
+import type { Command, CoreError, ElementKind, ObjectId, SceneId } from '../../session';
 import type { FileErrorCode, RecoveryEntry, UpdateSearch } from '../../platform';
 import type { DragInfo, Shading, SketchBody, Viewport, ViewTool } from '../../viewport';
 import type { FatalProblem } from '../errors/classify';
@@ -31,6 +31,8 @@ export type Notice =
   | { kind: 'coreError'; error: CoreError }
   | { kind: 'platformError'; code: FileErrorCode }
   | { kind: 'saved' | 'imported' | 'pictureAdded' | 'exported'; name: string }
+  /** `materials` is a second file, without which the first one has no colours. */
+  | { kind: 'exportedWith'; name: string; materials: string }
   /** One of the shapes that the user keeps for all projects. */
   | { kind: 'shapeKept' | 'shapeDamaged'; name: string }
   /** Something came into the scene, which only whole objects can do. */
@@ -93,6 +95,8 @@ export interface UiState {
   viewport: Viewport | null;
   /** What a drag in the 3D view does; null is the plain select tool. */
   activeTool: ViewTool | null;
+  /** With which object others are lined up; null for the box around all of them. */
+  alignAnchor: ObjectId | null;
   /** What the pencil makes of a line: what was drawn last. */
   sketchBody: SketchBody;
   /** With what the editing mode begins: what was used last. */
@@ -106,6 +110,8 @@ export interface UiState {
   renaming: SceneId | null;
   /** The field for attaching was asked for; otherwise beginners do not see it. */
   isAttaching: boolean;
+  /** Any colour can be mixed in the properties, not only a ready one be chosen. */
+  isMixing: boolean;
   /** The id of the tool whose menu is open. */
   toolMenu: string | null;
   /** The panel that says whether the model can be printed in 3D is open. */
@@ -133,6 +139,8 @@ export interface UiState {
   openPopover: (popover: PopoverId | null) => void;
   setRecoverable: (entries: readonly RecoveryEntry[]) => void;
   activateTool: (tool: ViewTool | null) => void;
+  /** Chosen again it does not count any more. */
+  chooseAnchor: (object: ObjectId) => void;
   chooseSketchBody: (body: SketchBody) => void;
   rememberKind: (kind: ElementKind) => void;
   changeView: (change: Partial<Pick<UiState, 'shading' | 'flatView'>>) => void;
@@ -141,6 +149,7 @@ export interface UiState {
   /** Opens the name for typing; null when that is over. */
   rename: (id: SceneId | null) => void;
   startAttaching: () => void;
+  setMixing: (isMixing: boolean) => void;
   record: (isRecording: boolean) => void;
   openToolMenu: (tool: string | null) => void;
   checkPrint: (isCheckingPrint: boolean) => void;
@@ -170,6 +179,7 @@ export const useUi = create<UiState>()((set) => ({
   jobs: [],
   viewport: null,
   activeTool: 'move',
+  alignAnchor: null,
   sketchBody: 'thick',
   elementKind: 'faces',
   shading: 'solid',
@@ -177,6 +187,7 @@ export const useUi = create<UiState>()((set) => ({
   roundMenu: null,
   renaming: null,
   isAttaching: false,
+  isMixing: false,
   toolMenu: null,
   isCheckingPrint: false,
   isForPrinting: false,
@@ -212,7 +223,10 @@ export const useUi = create<UiState>()((set) => ({
     set({ recoverable });
   },
   activateTool: (activeTool) => {
-    set({ activeTool });
+    set({ activeTool, alignAnchor: null });
+  },
+  chooseAnchor: (object) => {
+    set(({ alignAnchor }) => ({ alignAnchor: alignAnchor === object ? null : object }));
   },
   chooseSketchBody: (sketchBody) => {
     set({ sketchBody });
@@ -238,6 +252,9 @@ export const useUi = create<UiState>()((set) => ({
   },
   startAttaching: () => {
     set({ isAttaching: true });
+  },
+  setMixing: (isMixing) => {
+    set({ isMixing });
   },
   record: (isRecording) => {
     set({ isRecording });

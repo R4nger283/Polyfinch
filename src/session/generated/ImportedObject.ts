@@ -18,4 +18,9 @@ mesh: number,
 /**
  * Where it stands, how it is turned and how much it is stretched.
  */
-transform: Transform, };
+transform: Transform, 
+/**
+ * For every slot of its mesh which of the materials it has, counted from 0; `null` for none.
+ * Left out if the object has none at all.
+ */
+materials?: Array<number | null>, };

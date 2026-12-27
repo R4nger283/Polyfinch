@@ -1,6 +1,9 @@
 import {
   Color,
+  CustomBlending,
   DoubleSide,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
   ShaderMaterial,
   type Camera,
   type Scene,
@@ -12,6 +15,7 @@ import {
   CAGE_LAYER,
   EDGE_LAYER,
   FRONT_LAYER,
+  GLASS_LAYER,
   GRID_LAYER,
   PICTURE_LAYER,
   RESHAPED_LAYER,
@@ -19,9 +23,11 @@ import {
   SURFACE_LAYER,
 } from './layers';
 import type { MirrorMaterials } from './mirror';
+import { createPaints, PAINT_SHADER, PLAIN, TRAIT_SHADER, type Paints } from './paints';
 import type { PictureCards } from './pictures';
+import { createRoomLight, SHINE_SHADER, type RoomLight } from './shine';
 import type { ViewportTheme } from './theme';
-import type { Shading } from './types';
+import { isSeenThrough, type Shading } from './types';
 
 /**
  * Solid view: one draw call shows both sides, the inside in its own colour (reversed-face warning).
@@ -29,9 +35,23 @@ import type { Shading } from './types';
  * The light is fixed to the world and gives all six axis directions a different brightness, so
  * neighbouring faces of a box never look the same. It is applied to the sRGB numbers on purpose:
  * equal steps there also look equal.
+ *
+ * With `SHINY` the same surface lies in the light of the studio (material view). What one sees through
+ * is left out there, and drawn afterwards by the same shader with `SEEN_THROUGH`.
  */
 const VERTEX_SHADER = /* glsl */ `
+  uniform vec3 surfaceColor;
+  /** Where the colours of this object begin; each of a batch has its own. */
+  uniform float firstPaint;
   varying vec3 worldNormal;
+  varying vec3 surface;
+  ${PAINT_SHADER}
+  #ifdef SHINY
+    ${TRAIT_SHADER}
+    varying vec3 traits;
+    varying vec3 glow;
+    varying vec3 toEye;
+  #endif
 
   void main() {
     // Objects of the same shape are drawn in one go, each with a place of its own. The matrix of
@@ -49,12 +69,25 @@ const VERTEX_SHADER = /* glsl */ `
       dot(turnAndStretch[2], turnAndStretch[2])
     );
     worldNormal = normalize(turnAndStretch * (normal / stretchSquared));
+    #ifdef USE_INSTANCING_COLOR
+      float first = instanceColor.x;
+    #else
+      float first = firstPaint;
+    #endif
+    surface = ownColor(first, surfaceColor);
     #ifdef USE_INSTANCING
       vec3 fromEye = (modelViewMatrix * (place * vec4(position, 1.0))).xyz;
       vec3 seenNormal = mat3(viewMatrix) * worldNormal;
     #else
       vec3 fromEye = (modelViewMatrix * vec4(position, 1.0)).xyz;
       vec3 seenNormal = normalMatrix * normal;
+    #endif
+    #ifdef SHINY
+      surface = toLinear(surface);
+      traits = ownTraits(first);
+      glow = ownGlow(first);
+      // In the flat view everything is seen from the same direction.
+      toEye = (isOrthographic ? vec3(0.0, 0.0, 1.0) : -fromEye) * mat3(viewMatrix);
     #endif
     // A face turned away touches the outline of a closed shape at the same depth as the face in
     // front of it, and specks of the warning colour would shine through. Moving it a little along
@@ -79,22 +112,40 @@ export const ONLY_PLACE_SHADER = /* glsl */ `
 `;
 
 const FRAGMENT_SHADER = /* glsl */ `
-  uniform vec3 surfaceColor;
   uniform vec3 backfaceColor;
   uniform float opacity;
   uniform bool onlyReversed;
   /** Width of a stripe in pixels of the screen; 0 for none. */
   uniform float stripes;
   varying vec3 worldNormal;
+  varying vec3 surface;
+  #ifdef SHINY
+    varying vec3 traits;
+    varying vec3 glow;
+    varying vec3 toEye;
+    ${SHINE_SHADER}
+  #endif
 
   void main() {
     if (onlyReversed && gl_FrontFacing) discard;
+    #ifdef SHINY
+      #ifdef SEEN_THROUGH
+        if (!gl_FrontFacing || traits.z == 0.0) discard;
+      #else
+        if (traits.z > 0.0) discard;
+      #endif
+      if (gl_FrontFacing) {
+        Look look = Look(surface, traits.x, traits.y, glow, traits.z);
+        gl_FragColor = shine(look, normalize(worldNormal), normalize(toEye));
+        return;
+      }
+    #endif
     vec3 facing = normalize(worldNormal) * (gl_FrontFacing ? 1.0 : -1.0);
     // Top 1.00, front 0.86, right 0.76, left 0.64, back 0.54, bottom 0.40.
     float brightness = 0.7 + dot(facing, vec3(0.06, -0.16, 0.3));
     // Seen through, the inside of everything is visible and no warning.
     bool isWarning = !gl_FrontFacing && opacity == 1.0;
-    gl_FragColor = vec4((isWarning ? backfaceColor : surfaceColor) * brightness, opacity);
+    gl_FragColor = vec4((isWarning ? backfaceColor : surface) * brightness, opacity);
     if (stripes > 0.0) {
       bool isDark = mod(gl_FragCoord.x + gl_FragCoord.y, 2.0 * stripes) < stripes;
       // What lies inside is seen through it, and its far side more faintly than the near one.
@@ -113,41 +164,66 @@ const TOOL_OPACITY = 0.8;
 /** In CSS pixels. */
 const STRIPE_WIDTH = 5;
 
+const farFirst = (one: { z: number }, other: { z: number }) => other.z - one.z;
+
 /** Draws the scene in one of the view modes. */
 export interface SceneShading {
   /** For the objects. The lines around their faces are drawn in all modes but the solid one. */
   materials: MirrorMaterials;
+  /** The colours that they draw with. */
+  paints: Paints;
   draw(
     renderer: WebGLRenderer,
     scene: Scene,
     eye: Camera,
     shading: Shading,
     pictures: Pick<PictureCards, 'shows'>,
-    /** Whether the depth that stays behind is that of the cage around a reshaped object. */
-    hasCage: boolean,
+    shown: {
+      /** Whether the depth that stays behind is that of the cage around a reshaped object. */
+      hasCage: boolean;
+      /** Whether some of the objects are on the layer for glass. */
+      hasGlass: boolean;
+    },
   ): void;
   setTheme(theme: ViewportTheme): void;
   dispose(): void;
 }
 
 export function createSceneShading(theme: ViewportTheme): SceneShading {
+  const paints = createPaints();
   const colors = {
+    paints: paints.table,
     surfaceColor: { value: theme.surface },
     backfaceColor: { value: theme.backface },
   };
-  const createSurface = ({ opacity = 1, onlyReversed = false, stripes = { value: 0 } } = {}) =>
-    new ShaderMaterial({
+  /** The light of the material view; made when somebody looks at it for the first time. */
+  let light: RoomLight | null = null;
+  const room = {
+    room: { value: null as RoomLight['uniforms']['room']['value'] | null },
+    roomGlow: { value: [] as RoomLight['uniforms']['roomGlow']['value'] },
+  };
+  const createSurface = ({ opacity = 1, onlyReversed = false, stripes = { value: 0 } } = {}) => {
+    const material = new ShaderMaterial({
       uniforms: {
-        ...colors,
+        ...room,
+        ...{ ...colors, firstPaint: { value: PLAIN } },
         ...{ opacity: { value: opacity }, onlyReversed: { value: onlyReversed }, stripes },
       },
       vertexShader: VERTEX_SHADER,
       fragmentShader: FRAGMENT_SHADER,
       side: DoubleSide,
     });
+    // Without this, a shape without slots would read what another shader has left there.
+    Object.assign(material.defaultAttributeValues, { slot: [0] });
+    return material;
+  };
   const surface = createSurface();
   // Not the same material: Three.js would go back and forth between its two programs.
   const batchSurface = createSurface();
+  const clear = createSurface();
+  clear.defines = { SHINY: true, SEEN_THROUGH: true };
+  Object.assign(clear, { transparent: true, depthWrite: false, blending: CustomBlending });
+  Object.assign(clear, { blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor });
   const depthOnly = createSurface();
   depthOnly.colorWrite = false;
   // Not `BackSide`: Three.js then swaps front and back, and `gl_FrontFacing` with them.
@@ -191,12 +267,30 @@ export function createSceneShading(theme: ViewportTheme): SceneShading {
   }
   setTheme(theme);
 
+  /** The materials stay the same; Three.js keeps the programs for both. */
+  let isShiny = false;
+  function setShiny(on: boolean) {
+    if (on && !light) {
+      light = createRoomLight();
+      room.room.value = light.uniforms.room.value;
+      room.roomGlow.value = light.uniforms.roomGlow.value;
+    }
+    if (on === isShiny) return;
+    isShiny = on;
+    for (const material of [surface, batchSurface]) {
+      material.defines = on ? { SHINY: true } : {};
+      material.needsUpdate = true;
+    }
+  }
+
   return {
+    paints,
     materials: {
       ...{ surface, edges, batchSurface, batchEdges },
       ...{ result, resultEdges, cage: depthOnly, tool },
     },
-    draw(renderer, scene, eye, shading, pictures, hasCage) {
+    draw(renderer, scene, eye, shading, pictures, { hasCage, hasGlass }) {
+      setShiny(shading === 'material');
       stripes.value = STRIPE_WIDTH * renderer.getPixelRatio();
       if (pictures.shows('behind')) {
         eye.layers.set(BEHIND_LAYER);
@@ -214,9 +308,19 @@ export function createSceneShading(theme: ViewportTheme): SceneShading {
       // Pictures look the same in every mode: lines and glass are seen in front of them.
       eye.layers.set(GRID_LAYER);
       eye.layers.enable(PICTURE_LAYER);
-      if (shading === 'solid') {
+      if (!isSeenThrough(shading)) {
         for (const layer of [SURFACE_LAYER, RESULT_LAYER, RESHAPED_LAYER]) eye.layers.enable(layer);
         renderer.render(scene, eye);
+        if (isShiny && hasGlass) {
+          renderer.autoClear = false;
+          eye.layers.set(GLASS_LAYER);
+          scene.overrideMaterial = clear;
+          // To Three.js they are solid, and it would begin with what is near.
+          renderer.setOpaqueSort(farFirst);
+          renderer.render(scene, eye);
+          renderer.setOpaqueSort(null);
+          scene.overrideMaterial = null;
+        }
         finish();
         if (hasCage) {
           renderer.clearDepth();
@@ -251,7 +355,9 @@ export function createSceneShading(theme: ViewportTheme): SceneShading {
     },
     setTheme,
     dispose() {
-      const surfaces = [surface, batchSurface, depthOnly, reversed, glass, result, tool];
+      paints.dispose();
+      light?.dispose();
+      const surfaces = [surface, batchSurface, clear, depthOnly, reversed, glass, result, tool];
       const all = [...surfaces, edges, batchEdges, resultEdges];
       all.forEach((material) => {
         material.dispose();

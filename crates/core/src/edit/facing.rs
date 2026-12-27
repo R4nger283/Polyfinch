@@ -79,6 +79,19 @@ pub(crate) fn set_smooth(work: &Work, smooth: bool) -> Result<Outcome, CoreError
     Ok(unchanged(work, mesh))
 }
 
+impl Document {
+    /// Which faces of the edited object a tool means that changes all if none is selected.
+    pub(crate) fn meant_faces(&self) -> Result<Vec<bool>, CoreError> {
+        let edit = self.editing()?;
+        let topology = Topology::of(self.mesh(self.object(edit.object)?.mesh)?);
+        let faces = self.work(edit, &topology)?.marks.faces;
+        Ok(match faces.contains(&true) {
+            true => faces,
+            false => vec![true; faces.len()],
+        })
+    }
+}
+
 fn unchanged(work: &Work, mesh: MeshData) -> Outcome {
     Outcome {
         mesh,
@@ -97,7 +110,7 @@ pub(super) fn with_turned(work: &Work, turned: &[bool]) -> Result<Outcome, CoreE
             if let Some(others) = corners.get_mut(1..) {
                 others.reverse();
             }
-            draft.push(&corners, topology.mesh.is_smooth(face as usize));
+            draft.push(&corners, topology.mesh.face_look(face as usize));
         } else {
             draft.keep_face(face);
         }

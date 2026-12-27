@@ -15,7 +15,7 @@ use super::subdivide::MAX_FACES;
 use super::topology::Topology;
 use super::{Elements, Outcome, Work};
 use crate::error::CoreError;
-use crate::mesh::MeshData;
+use crate::mesh::{FaceLook, MeshData};
 use crate::triangulate::triangulate as cut_ears;
 
 /// How a face becomes triangles.
@@ -66,7 +66,7 @@ pub(crate) fn split_to_triangles(
                 TriangleWay::Center => around_middle(work, face, f64::from(height), &mut draft),
             };
             if let Some(parts) = parts {
-                split.push((parts, mesh.is_smooth(face as usize)));
+                split.push((parts, mesh.face_look(face as usize)));
                 continue;
             }
             selected.push(draft.face_count());
@@ -78,12 +78,12 @@ pub(crate) fn split_to_triangles(
     }
     // Also where two of them lie on each other, as on both sides of a fin: without one of them
     // there would be a hole.
-    for (part, smooth) in split
+    for (part, look) in split
         .iter()
-        .flat_map(|(parts, smooth)| parts.iter().map(move |part| (part, *smooth)))
+        .flat_map(|(parts, look)| parts.iter().map(move |part| (part, *look)))
     {
         selected.push(draft.face_count());
-        draft.push(part, smooth);
+        draft.push(part, look);
     }
     Ok(Outcome::with_faces(
         draft.finish()?.mesh,
@@ -417,8 +417,8 @@ pub(crate) fn join_triangles(work: &Work, bend: f32, slant: f32) -> Result<Outco
     }
     for pair in joined {
         selected.push(draft.face_count());
-        let is_smooth = |&face: &u32| mesh.is_smooth(face as usize);
-        draft.push(&pair.corners, pair.faces.iter().all(is_smooth));
+        let looks = pair.faces.iter().map(|&face| mesh.face_look(face as usize));
+        draft.push(&pair.corners, FaceLook::instead_of(looks));
     }
     Ok(Outcome::with_faces(
         draft.finish()?.mesh,
@@ -432,7 +432,9 @@ fn pair_at(work: &Work, edge: u32, most_bend: f64, most_slant: f64) -> Option<Pa
     let sides = topology.joined_sides(edge)?;
     let faces = sides.map(|side| topology.face(side));
     let is_meant = |&face: &u32| work.marks.has_face(face) && topology.corners(face).len() == 3;
-    if !faces.iter().all(is_meant) {
+    // Two materials meet in an edge that is meant to be there.
+    let [one, other] = faces.map(|face| topology.mesh.slot(face as usize));
+    if !faces.iter().all(is_meant) || one != other {
         return None;
     }
     let [c, d] = sides.map(|side| topology.point(topology.previous(side)));

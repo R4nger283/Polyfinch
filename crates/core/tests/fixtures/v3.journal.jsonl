@@ -1,0 +1,11 @@
+
+{"n":0,"do":"new","journal":3,"app":"0.3.0","document":{"lastId":2,"selection":[],"objects":[{"id":2,"name":{"key":"shape.cube","custom":null,"number":1},"transform":{"position":[0.0,0.0,0.0],"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0]},"visible":true,"data":1,"group":null,"follows":null}],"removedObjects":[],"groups":[],"removedGroups":[],"data":[{"id":1,"kind":"mesh","content":{"corners":24,"faces":6,"points":8},"buffer":"AAAAvwAAAL8AAAAAAAAAPwAAAL8AAAAAAAAAPwAAAD8AAAAAAAAAvwAAAD8AAAAAAAAAvwAAAL8AAIA/AAAAPwAAAL8AAIA/AAAAPwAAAD8AAIA/AAAAvwAAAD8AAIA/AAAAAAQAAAAIAAAADAAAABAAAAAUAAAAGAAAAAAAAAADAAAAAgAAAAEAAAAEAAAABQAAAAYAAAAHAAAAAAAAAAEAAAAFAAAABAAAAAEAAAACAAAABgAAAAUAAAACAAAAAwAAAAcAAAAGAAAAAwAAAAAAAAAEAAAABwAAAA=="}],"removedData":[]}}
+{"n":1,"do":"execute","command":{"name":"material.add","params":{"text":"Gold","look":{"color":"#ffc356","metallic":1.0,"roughness":0.25,"glow":0.0,"transparency":0.0}}}}
+{"n":2,"do":"execute","command":{"name":"object.duplicate","params":{"objects":[2],"offset":[0.0,3.0,0.0],"linked":true}}}
+{"n":3,"do":"execute","command":{"name":"object.setMaterial","params":{"objects":[2,4],"paint":{"material":3}}}}
+{"n":4,"do":"execute","command":{"name":"object.makeUnique","params":{"objects":[4]}}}
+{"n":5,"do":"execute","command":{"name":"edit.start","params":{"object":4,"kind":"faces"}}}
+{"n":6,"do":"execute","command":{"name":"edit.select","params":{"elements":{"faces":[1]},"how":"replace"}}}
+{"n":7,"do":"execute","command":{"name":"mesh.setMaterial","params":{"paint":{"look":{"color":"#202020","metallic":0.0,"roughness":0.5,"glow":2.5,"glowColor":"#00ffee","transparency":0.0}}}}}
+{"n":8,"do":"execute","command":{"name":"material.add","params":{"text":"Glass","look":{"color":"#eeffff","metallic":0.0,"roughness":0.0,"glow":0.0,"transparency":0.75}}}}
+{"n":9,"do":"saved","file":"parts-948b5923d8054244"}

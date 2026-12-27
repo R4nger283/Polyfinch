@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use super::{ImportWarning, Imported};
-use crate::command::{Command, ImportedObject};
+use crate::command::{Command, ImportedMaterial, ImportedObject};
 use crate::error::CoreError;
 use crate::file::{FileError, Parcel, Source, parcel};
 
@@ -13,6 +13,7 @@ use crate::file::{FileError, Parcel, Source, parcel};
 #[serde(deny_unknown_fields)]
 struct Letter {
     objects: Vec<ImportedObject>,
+    materials: Vec<ImportedMaterial>,
     group: Option<String>,
     is_placed: bool,
     warnings: Vec<ImportWarning>,
@@ -23,6 +24,7 @@ impl Imported {
         let Command::ImportObjects {
             meshes,
             objects,
+            materials,
             group,
         } = &self.command
         else {
@@ -30,6 +32,7 @@ impl Imported {
         };
         let letter = Letter {
             objects: objects.clone(),
+            materials: materials.clone(),
             group: group.clone(),
             is_placed: self.is_placed,
             warnings: self.warnings.clone(),
@@ -43,6 +46,7 @@ impl Imported {
             command: Command::ImportObjects {
                 meshes: meshes.into_iter().map(Arc::unwrap_or_clone).collect(),
                 objects: letter.objects,
+                materials: letter.materials,
                 group: letter.group,
             },
             is_placed: letter.is_placed,

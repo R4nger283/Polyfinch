@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-name-beside"
+description = "Enables the name_beside command without any pre-configured scope."
+commands.allow = ["name_beside"]
+
+[[permission]]
+identifier = "deny-name-beside"
+description = "Denies the name_beside command without any pre-configured scope."
+commands.deny = ["name_beside"]

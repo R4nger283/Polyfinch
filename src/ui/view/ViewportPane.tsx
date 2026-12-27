@@ -24,6 +24,7 @@ import { SketchIcon, SnapIcon, SoftIcon } from '../icons';
 import { fitReach, tools, type ToolContext, type ToolDefinition } from '../tools/registry';
 import { ToolButton } from '../tools/ToolButton';
 import { useActiveTool, useEditState, useEditing } from '../tools/useEditing';
+import { AlignHandles } from './AlignHandles';
 import { CutLine } from './CutLine';
 import { DragLabel } from './DragLabel';
 import { followPointer } from './followPointer';
@@ -89,6 +90,9 @@ export function ViewportPane({ session, viewport, context, onViewport }: Viewpor
             useUi.getState().activateTool('move');
           },
           onLoss: setLoss,
+          onAnchor(object) {
+            useUi.getState().chooseAnchor(object);
+          },
         });
       } catch (error) {
         reportFatal(error);
@@ -119,6 +123,10 @@ export function ViewportPane({ session, viewport, context, onViewport }: Viewpor
   useEffect(() => {
     viewport?.setTool(activeTool);
   }, [viewport, activeTool]);
+  const alignAnchor = useUi((state) => state.alignAnchor);
+  useEffect(() => {
+    viewport?.setAnchor(alignAnchor);
+  }, [viewport, alignAnchor]);
   useEffect(() => {
     viewport?.setSnapping(snapping, snapTo);
   }, [viewport, snapping, snapTo]);
@@ -174,6 +182,7 @@ export function ViewportPane({ session, viewport, context, onViewport }: Viewpor
       {viewport && <CutLine viewport={viewport} />}
       {viewport && <SketchBack viewport={viewport} />}
       {viewport && <SelectionArea viewport={viewport} />}
+      {viewport && <AlignHandles session={session} viewport={viewport} />}
       <ViewChips session={session} context={context} />
       {showStatistics && <SceneStatistics session={session} />}
       {viewport && <SelectionBox viewport={viewport} />}
@@ -231,6 +240,8 @@ function ViewChips({ session, context }: { session: CoreSession; context: ToolCo
                   iconSize={18}
                   side="bottom"
                   className="overlay-button"
+                  // While something is edited there are three more switches beside them.
+                  namedWithRoom={mode === 'edit' && tool.group === 'view'}
                   text={
                     tool.group === 'hidden'
                       ? t('object.hiddenCount', { count: hidden })

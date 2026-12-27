@@ -15,7 +15,7 @@ use manifold_rust::robust::exact::rational::R2;
 use super::draft::Draft;
 use super::topology::{Sets, Topology};
 use crate::error::CoreError;
-use crate::mesh::MeshData;
+use crate::mesh::{FaceLook, MeshData};
 
 /// A place on the grid, not more than 2²⁴ away from the middle.
 pub(crate) type Spot = [i64; 2];
@@ -132,7 +132,7 @@ impl Stencil {
                 ring.clear();
                 let mut here = first;
                 while let Some((there, spot)) = next.remove(&here) {
-                    draft.push(&[here[0], there[0], there[1], here[1]], true);
+                    draft.push(&[here[0], there[0], there[1], here[1]], FaceLook::CURVED);
                     ring.push((here, spot));
                     here = there;
                 }
@@ -141,14 +141,14 @@ impl Stencil {
             if ring_count == 1 && ring.len() <= MAX_CORNERS && spots.len() == ring.len() {
                 let low: Vec<_> = ring.iter().rev().map(|(ends, _)| ends[0]).collect();
                 let high: Vec<_> = ring.iter().map(|(ends, _)| ends[1]).collect();
-                draft.push(&low, false);
-                draft.push(&high, false);
+                draft.push(&low, FaceLook::FLAT);
+                draft.push(&high, FaceLook::FLAT);
                 continue;
             }
             for triangle in part {
                 let [a, b, c] = corners_of(triangle).map(|it| ends_at(&mut draft, it));
-                draft.push(&[c[0], b[0], a[0]], false);
-                draft.push(&[a[1], b[1], c[1]], false);
+                draft.push(&[c[0], b[0], a[0]], FaceLook::FLAT);
+                draft.push(&[a[1], b[1], c[1]], FaceLook::FLAT);
             }
         }
         Ok(draft.finish()?.mesh)

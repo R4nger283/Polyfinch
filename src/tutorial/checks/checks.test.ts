@@ -19,7 +19,7 @@ function box(id: number, size: Vec3, position: Vec3, extra: Partial<ObjectInfo> 
       id,
       ...{ meshId: id, shapeId: id, sourceId: id },
       ...{ sourceMin: [-x / 2, -y / 2, 0], sourceMax: [x / 2, y / 2, z] },
-      modifiers: [],
+      ...{ modifiers: [], materials: [] },
       ...{ hole: false, role: 'solid', uncut: null },
       name: { key: 'shape.cube', custom: null, number: 1 },
     },
@@ -192,7 +192,7 @@ describe('checks of editing', () => {
     ...{ object: 7, kind: 'faces', mirror: false, selected: 1, selectedPoints: 4 },
     ...{ selectedFaces: 1, points: 8, edges: 12, faces: 6, openEdges: 0, sharpEdges: 0 },
     ...{ middle: [0, 0, 1.5], boundsMin: [-0.4, -0.4, 1.5], boundsMax: [0.4, 0.4, 1.5] },
-    direction: [0, 0, 1],
+    ...{ direction: [0, 0, 1], materials: [null] },
   };
 
   it('edit.mode is about one object', () => {

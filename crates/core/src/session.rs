@@ -972,6 +972,7 @@ mod tests {
         Command::AddObject {
             shape: Shape::Cube { size },
             position: [0.0; 3],
+            on: None,
         }
     }
 
@@ -1281,6 +1282,7 @@ mod tests {
                 .execute(Command::AddObject {
                     shape,
                     position: [0.0; 3],
+                    on: None,
                 })
                 .unwrap();
             let objects = session.document().selection().iter().copied().collect();
@@ -1496,7 +1498,9 @@ mod tests {
                 name: "grid".into(),
                 mesh: 0,
                 transform: Default::default(),
+                materials: vec![],
             }],
+            materials: vec![],
             group: None,
         };
         assert!(command.geometry_bytes() > LONGEST_LINE);
@@ -1676,9 +1680,7 @@ mod tests {
             segments: 1,
         };
         let position = [0.0; 3];
-        session
-            .execute(Command::AddObject { shape, position })
-            .unwrap();
+        session.execute(Command::add(shape, position)).unwrap();
         let object = *session.document().selection().first().unwrap();
         // The plane is flat along Z, so the third number is not even looked at.
         let size = [2.0, 3.0, f32::INFINITY];
@@ -1934,10 +1936,10 @@ mod tests {
 
         let journal_error = |error| Err(CoreError::Journal(error));
         let newer = JournalError::TooNew {
-            version: 3,
-            supported: 2,
+            version: 4,
+            supported: 3,
         };
-        let first = r#"{"n":0,"do":"begin","journal":3}"#;
+        let first = r#"{"n":0,"do":"begin","journal":4}"#;
         assert_eq!(
             damaged(&|lines| lines[0] = first.into()),
             journal_error(newer)

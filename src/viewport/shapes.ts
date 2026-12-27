@@ -220,6 +220,7 @@ function createShape(gl: GraphicsMemory, room: RenderRoom, withLines: boolean): 
   };
 
   const { vertices, indices, lineEnds } = room;
+  const slots = room.slots > 0 ? create(room.slots) : null;
   const positions = create(3 * vertices);
   const normals = create(3 * vertices);
   const triangles = createIndices(indices);
@@ -229,6 +230,7 @@ function createShape(gl: GraphicsMemory, room: RenderRoom, withLines: boolean): 
   const surface = new BufferGeometry();
   surface.setAttribute('position', position);
   surface.setAttribute('normal', attribute(normals, gl.FLOAT, 3, vertices));
+  if (slots) surface.setAttribute('slot', attribute(slots, gl.FLOAT, 1, vertices));
   surface.setIndex(attribute(triangles, gl.UNSIGNED_INT, 1, indices));
   const lines = pairs && new BufferGeometry();
   lines?.setAttribute('position', position);
@@ -245,6 +247,7 @@ function createShape(gl: GraphicsMemory, room: RenderRoom, withLines: boolean): 
         const [atLineEnd = 0, newLineEnds = 0] = part.runs.subarray(run + 4);
         put(positions, 3 * atVertex, part.positions, 3 * vertex, 3 * newVertices);
         put(normals, 3 * atVertex, part.normals, 3 * vertex, 3 * newVertices);
+        if (part.slots.length > 0) put(slots, atVertex, part.slots, vertex, newVertices);
         put(triangles, atIndex, part.indices, index, newIndices);
         put(pairs, atLineEnd, part.lines, lineEnd, newLineEnds);
         vertex += newVertices;
@@ -256,7 +259,7 @@ function createShape(gl: GraphicsMemory, room: RenderRoom, withLines: boolean): 
       surface.dispose();
       lines?.dispose();
       // Three.js knows only those with which it has drawn.
-      for (const buffer of [positions, normals, triangles, pairs]) gl.deleteBuffer(buffer);
+      for (const buffer of [positions, normals, slots, triangles, pairs]) gl.deleteBuffer(buffer);
     },
   };
 }

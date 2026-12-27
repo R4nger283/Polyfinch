@@ -160,6 +160,18 @@ describe('browser files', () => {
     await expect(platform.readFile(unknown)).rejects.toMatchObject({ code: 'file.notFound' });
   });
 
+  it('knows the materials of a model only when the user gave them too', async () => {
+    const { downloads, picks, openPage } = fakeBrowser();
+    const platform = openPage();
+    picks.push(file('chair.obj', 1), file('chair.mtl', 2));
+    const model = (await platform.openFile({ title: '', filters }))!.file;
+    expect(await platform.readBeside(model, 'chair.mtl')).toBeNull();
+    await platform.openFile({ title: '', filters });
+    expect(await platform.readBeside(model, 'chair.mtl')).toEqual(Uint8Array.of(2));
+    await platform.saveBeside(model, 'table.mtl', Uint8Array.of(3));
+    expect(downloads).toEqual([['table.mtl', [3]]]);
+  });
+
   it('does not hand over more than the page wants', async () => {
     const { picks, openPage } = fakeBrowser();
     const platform = openPage();

@@ -30,6 +30,7 @@
     "editingEnded": "Eklendi: {{name}}. Düzenleme bitti; sürdürmek için nesneni seçip Düzenle'ye bas.",
     "pictureAdded": "Resim eklendi: {{name}}. Gerçek genişliğini Özellikler'de yazabilirsin.",
     "exported": "Dışa aktarıldı: {{name}}",
+    "exportedWith": "Dışa aktarıldı: {{name}}. Renkleri {{materials}} dosyasında; ikisi aynı klasörde kalsın.",
     "shapeKept": "\"{{name}}\" artık Şekillerim'de. İstersen başka bir ad yaz.",
     "shapeDamaged": "\"{{name}}\" açılamadı: dosyası bozulmuş. Onu sil, şekli yeniden ekle.",
     "linksCut": "Bağlı kopyaların bağı koptu: artık birini düzenlemek ötekini değiştirmez. İstemediysen geri al.",
@@ -304,6 +305,11 @@
       "description": "Nesneler saydamlaşır; arkada ve içeride kalanı görürsün.",
       "blender": "X-Ray"
     },
+    "material": {
+      "name": "Malzeme",
+      "description": "Modelin gerçekte nasıl görüneceği: metal parlar, camın arkası görünür.",
+      "blender": "Material Preview"
+    },
     "viewSettings": {
       "name": "Görünüm Ayarları",
       "description": "Modelden başka neyin görüneceğini seçersin: ızgara, eksenler, yüz yönleri ve sahnenin sayıları.",
@@ -313,9 +319,14 @@
       "name": "Yere Oturt",
       "description": "Havada ya da zeminin altında kalan nesneyi tam zemine indirir."
     },
+    "place": {
+      "name": "Yüze Oturt",
+      "description": "Nesneyi tut ve başka bir nesnenin yüzüne sürükle: döner, o yüze tam oturur. Duvara raf, kutuya kapak gibi.",
+      "blender": "Snap to Face, Align Rotation to Target"
+    },
     "align": {
       "name": "Hizala",
-      "description": "Seçtiğin nesneleri aynı hizaya getirir ya da aralarını eşitler.",
+      "description": "Seçtiğin nesneleri aynı hizaya getirir ya da aralarını eşitler. Birine tıklarsan o yerinde kalır, ötekiler ona göre dizilir.",
       "blender": "Align Objects"
     },
     "addCube": {
@@ -902,6 +913,16 @@
       "name": "Başka Nesneyle Birleştir",
       "description": "Öteki nesneyi bundan keser, buna ekler ya da ortak yerlerini bırakır. Öteki nesneyi taşıyınca sonuç da değişir.",
       "blender": "Boolean"
+    },
+    "mixColor": {
+      "name": "Başka Renk",
+      "description": "İstediğin rengi karıştır: karede canlılığını ve parlaklığını, altındaki şeritte tonunu seç.",
+      "blender": "Base Color"
+    },
+    "takeColor": {
+      "name": "Rengi Al",
+      "description": "Modelde bir yere tıkla: seçili olan, oranın rengini alır.",
+      "blender": "Eyedropper"
     }
   },
   "command": {
@@ -919,6 +940,7 @@
       "setTransform": "Konum ve açı değiştirme",
       "setSize": "Ölçü değiştirme",
       "dropToGround": "Yere oturtma",
+      "placeOn": "Yüze oturtma",
       "rename": "Ad değiştirme",
       "setVisible": "Gizleme / gösterme",
       "align": "Hizalama",
@@ -935,6 +957,7 @@
       "setOrigin": "Merkez noktasını değiştirme",
       "applyTransform": "Dönüşümü sabitleme",
       "makeUnique": "Şekli ayırma",
+      "setMaterial": "Renk verme",
       "setSmooth": "Yüzey görünümü",
       "smoothByAngle": "Açıya göre pürüzsüz yapma"
     },
@@ -960,6 +983,12 @@
       "create": "Gruplama",
       "dissolve": "Grubu dağıtma",
       "rename": "Grup adını değiştirme"
+    },
+    "material": {
+      "add": "Malzeme ekleme",
+      "set": "Malzemeyi değiştirme",
+      "rename": "Malzemenin adını değiştirme",
+      "remove": "Malzemeyi silme"
     },
     "edit": {
       "start": "Düzenlemeye başlama",
@@ -1011,6 +1040,7 @@
       "flip": "Yüzü ters çevirme",
       "fixFacing": "Yüz yönünü düzeltme",
       "setSmooth": "Yüzey görünümü",
+      "setMaterial": "Renk verme",
       "markSharp": "Kenar keskinliği",
       "separate": "Ayırma"
     },
@@ -1368,6 +1398,8 @@
     "join": "Değenleri birleştir",
     "riseOfEach": "Her birinde yükseliş",
     "level": "Pürüzsüzlük",
+    "base": "Oturduğu yan",
+    "sunk": "İçine girme",
     "thickness": "Kalınlık",
     "wallThickness": "Duvar kalınlığı",
     "inside": "İçi",
@@ -1466,7 +1498,10 @@
       "weld": "bir noktayı tut, ötekinin üstünde bırak",
       "rip": "bir kenarı ya da noktayı tut ve çek",
       "bisect": "modelin bir yanından öbür yanına çizgi çiz",
-      "sketch": "köşelere tıkla ya da basılı tutup çiz"
+      "sketch": "köşelere tıkla ya da basılı tutup çiz",
+      "place": "nesneyi tut, başka bir nesnenin yüzünde bırak",
+      "align": "bir düğmeye tıkla; yerinde kalacak nesneye tıkla",
+      "takeColor": "rengini almak istediğin yere tıkla"
     },
     "sketch": {
       "half": "kesikli çizginin bir yanına yarısını çiz",
@@ -1502,7 +1537,9 @@
       "number": "Sayı yaz: tam ölçü",
       "length": "Ölçü yaz, örneğin 30 cm",
       "cuts": "Sayı yaz: kaç kesim",
-      "percent": "Sayı yaz: yüzde"
+      "percent": "Sayı yaz: yüzde",
+      "turn": "[Tekerlek] ya da [←] [→] döndür",
+      "degrees": "Sayı yaz: derece"
     },
     "mouse": {
       "orbit": "[Orta tuş] ya da [Alt] + [Sol tuş] ile sürükle",
@@ -1520,7 +1557,8 @@
       "move": "bir parçayı ya da bir oku sürükle",
       "bisect": "seçili yüzleri keser; hepsi için boşa tıkla"
     },
-    "onlySelectedFaces": "yalnız seçili yüzler"
+    "onlySelectedFaces": "yalnız seçili yüzler",
+    "inTheMiddle": "tam ortada"
   },
   "error": {
     "gpu": {
@@ -1577,7 +1615,8 @@
     "document": {
       "objectNotFound": "Bu nesne artık sahnede yok (numarası {{id}}). Sahne Listesi'nden başka bir nesne seç.",
       "corrupt": "Sahnedeki bir modelin bilgisi eksik (numarası {{id}}). Programı yeniden başlat.",
-      "groupNotFound": "Bu grup artık yok (numarası {{id}}). Sahne Listesi'nden başka bir grup seç."
+      "groupNotFound": "Bu grup artık yok (numarası {{id}}). Sahne Listesi'nden başka bir grup seç.",
+      "materialNotFound": "Bu malzeme artık yok (numarası {{id}}). Başka bir malzeme seç."
     },
     "object": {
       "outOfRange": "Nesne çok uzağa gidecek, çok büyüyecek ya da çok küçülecekti; bu yüzden değişmedi. Daha yakın bir değer dene.",
@@ -1727,6 +1766,70 @@
   "dialog": {
     "close": "Kapat"
   },
+  "color": {
+    "title": "Renk",
+    "readyOnes": "Hazır renkler",
+    "plain": "Renksiz",
+    "plainHelp": "Boyayı siler: model yine kil rengindedir.",
+    "inModel": "Bu modeldeki başka renkler",
+    "mix": "Canlılık ve parlaklık",
+    "mixed": "Canlılık {{strength}}, parlaklık {{brightness}}",
+    "hue": "Renk tonu",
+    "code": "Renk kodu",
+    "ready": {
+      "white": "Beyaz",
+      "grey": "Gri",
+      "black": "Siyah",
+      "brown": "Kahverengi",
+      "skin": "Ten rengi",
+      "red": "Kırmızı",
+      "orange": "Turuncu",
+      "yellow": "Sarı",
+      "lime": "Fıstık yeşili",
+      "green": "Yeşil",
+      "turquoise": "Turkuaz",
+      "blue": "Mavi",
+      "navy": "Lacivert",
+      "purple": "Mor",
+      "pink": "Pembe"
+    }
+  },
+  "material": {
+    "color": "Renk",
+    "plastic": "Plastik",
+    "glossy": "Parlak",
+    "matte": "Mat",
+    "glowing": "Işık Saçan",
+    "gold": "Altın",
+    "steel": "Çelik",
+    "copper": "Bakır",
+    "chrome": "Krom",
+    "glass": "Cam",
+    "colouredGlass": "Renkli Cam",
+    "frostedGlass": "Buzlu Cam",
+    "porcelain": "Porselen",
+    "wood": "Ahşap",
+    "stone": "Taş",
+    "clay": "Kil",
+    "rubber": "Lastik"
+  },
+  "materials": {
+    "title": "Malzeme",
+    "readyOnes": "Hazır malzemeler",
+    "pullHelp": "Tıkla ya da modelin üstüne sürükle.",
+    "inColor": "{{material}}, {{color}}",
+    "metallic": "Metallik",
+    "roughness": "Pürüz",
+    "transparency": "Saydamlık",
+    "glow": "Işıma",
+    "name": "Malzemenin adı",
+    "everywhere": "Bu malzemeyi kullanan {{objects}} nesnede birden değiştir",
+    "inModel": "Bu modeldeki malzemeler",
+    "usedBy_one": "{{count}} nesnede kullanılıyor.",
+    "usedBy_other": "{{count}} nesnede kullanılıyor.",
+    "remove": "{{name}} malzemesini sil",
+    "removeHelp": "Onu kullanan nesneler renksiz kalır."
+  },
   "myShapes": {
     "title": "Şekillerim",
     "hint": "Tıkladığın şekil sahneye gelir. Burası her projede aynıdır.",
@@ -1839,6 +1942,7 @@
   },
   "align": {
     "title": "Hizala",
+    "anchor": "Yerinde kalıyor",
     "distribute": "Aralarını eşitle",
     "distributeDescription": "En dıştaki ikisi yerinde kalır. En az üç nesne gerekir.",
     "x": {
@@ -1892,13 +1996,13 @@
       "looseParts": "Yüzü olmayan çizgi ve noktalar alınmadı: {{count}}.",
       "curves": "Eğri yüzeyler alınmadı: {{count}}. Modeli yapan programda onları mesh (yüzlü model) yapıp yeniden dışa aktar.",
       "emptyObjects": "İçinde görünecek bir şey olmayan nesneler alınmadı: {{count}}.",
-      "materials": "Renkler ve malzemeler alınmadı: {{count}}. Model düz renkte görünür.",
+      "materials": "Renkler ve malzemeler alınmadı: {{count}}. O yerler düz renkte görünür.",
       "textures": "Resim kaplamaları alınmadı: {{count}}.",
       "skins": "İskeletler alınmadı: {{count}}. Model duruşu değişmiş görünebilir.",
       "animations": "Hareketler (animasyon) alınmadı: {{count}}.",
       "shapeKeys": "Şekil değişimleri (yüz ifadesi gibi) alınmadı: {{count}}. Model ilk haliyle geldi.",
       "unknownExtensions": "Dosyada Polyfinch'in tanımadığı ek özellikler var: {{count}}. Bir şey eksikse modeli STL ya da OBJ olarak kaydedip dene.",
-      "colours": "Çizimdeki renkler alınmadı: {{count}}. Her renk ayrı bir parça oldu; karışmasınlar diye biri ötekinden biraz yüksek.",
+      "colours": "Çizimdeki renk geçişleri ve desenler düz renk oldu: {{count}}.",
       "texts": "Çizimdeki yazılar alınmadı: {{count}}. Onları çizim programında yola (path) çevirip yeniden dene ya da burada Yazı aracını kullan.",
       "pictures": "Çizimin içindeki resimler alınmadı: {{count}}.",
       "drawingEffects": "Çizimdeki maske, gölge ve bulanıklık gibi etkiler alınmadı: {{count}}. Bazı yerler farklı görünebilir."
@@ -2135,6 +2239,14 @@
     "at": {
       "center": "Hepsi ortada",
       "eachPiece": "Parça parça"
+    },
+    "base": {
+      "bottom": "Alt",
+      "top": "Üst",
+      "front": "Ön",
+      "back": "Arka",
+      "left": "Sol",
+      "right": "Sağ"
     },
     "part": {
       "front": "Bir yan",

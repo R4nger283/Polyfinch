@@ -13,6 +13,7 @@ interface SliderProps {
   text: string;
   range: Range;
   tutorialId: string;
+  className?: string;
   /** Many times while it is dragged or an arrow key is held down. */
   onSlide: (value: number) => void;
   /** Let go; only after `onSlide`. */
@@ -23,7 +24,7 @@ interface SliderProps {
 
 /** One movement is one step: from the first change until the mouse button or the key goes up. */
 export function Slider(props: SliderProps) {
-  const { label, value, text, tutorialId, onSlide } = props;
+  const { label, value, text, tutorialId, className = '', onSlide } = props;
   const input = useRef<HTMLInputElement>(null);
   /** Stays the same during a movement, or the handle would run away from the pointer. */
   const [held, setHeld] = useState<Range | null>(null);
@@ -87,7 +88,7 @@ export function Slider(props: SliderProps) {
         state.current.isGivenUp = true;
         end(props.onCancel);
       }}
-      className="slider"
+      className={`slider ${className}`}
     />
   );
 }

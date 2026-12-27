@@ -30,6 +30,7 @@ const purposes: Partial<Record<Command['name'], readonly Measured[]>> = {
   'object.move': ['place'],
   'object.setPosition': ['place'],
   'object.dropToGround': ['place'],
+  'object.placeOn': ['place', 'turn'],
   'object.align': ['place'],
   'object.distribute': ['place'],
   'object.resize': ['size'],

@@ -47,6 +47,7 @@ fn cubes(count: usize) -> (Session, Vec<ObjectId>) {
     let cube = Command::AddObject {
         shape: Shape::Cube { size: 1.0 },
         position: [0.0; 3],
+        on: None,
     };
     run(&mut session, cube);
     let first = session.document().object_ids().next().unwrap();

@@ -301,14 +301,14 @@ impl Joint {
                 });
             }
         }
-        let (mut starts, mut corners, mut smooth) = (vec![0], vec![], vec![]);
+        let (mut starts, mut corners, mut face_looks) = (vec![0], vec![], vec![]);
         for copy in copies {
             for (index, face) in faces.iter().enumerate() {
                 if is_kept(copy, index) {
                     let points = face.iter().map(|&it| number[self.point(copy, it) as usize]);
                     corners.extend(points);
                     starts.push(corners.len() as u32);
-                    smooth.push(old.is_smooth(index));
+                    face_looks.push(old.face_look(index));
                 }
             }
         }
@@ -316,7 +316,7 @@ impl Joint {
         let new = |edge: [u32; 2]| edge.map(|end| number[end as usize]);
         let mesh = MeshData::new(points, starts, corners)?
             .with_loose_edges(edges.into_iter().map(new).collect())?
-            .with_smooth(smooth)?
+            .with_face_looks(face_looks)?
             .with_edge_looks(
                 looks
                     .into_iter()

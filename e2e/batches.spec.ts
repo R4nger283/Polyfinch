@@ -45,10 +45,8 @@ async function colorAt(app: Page, place: readonly number[]): Promise<Color> {
   return color;
 }
 
-test('a hundred equal cubes are drawn together, and each is still an object of its own', async ({
-  app,
-}) => {
-  const alone = await drawings(app);
+/** A hundred cubes in ten rows, seen from above; none of them is selected. */
+async function addCubes(app: Page) {
   await app.evaluate(() => {
     const { session } = (window as unknown as AppWindow).__polyfinch;
     for (let number = 1; number < 100; number += 1) {
@@ -64,6 +62,13 @@ test('a hundred equal cubes are drawn together, and each is still an object of i
   });
   await setCamera(app, { target: [9, 9, 0], distance: 32, yaw: 0, pitch: 1.2, flat: false });
   await settle(app);
+}
+
+test('a hundred equal cubes are drawn together, and each is still an object of its own', async ({
+  app,
+}) => {
+  const alone = await drawings(app);
+  await addCubes(app);
   expect(await drawings(app)).toBeLessThanOrEqual(alone + 1);
 
   const objects = await getObjects(app);
@@ -91,4 +96,35 @@ test('a hundred equal cubes are drawn together, and each is still an object of i
   expect(colorDistance(await colorAt(app, topOf(other, 4)), cube)).toBeLessThan(5);
   await click(topOf(other, 4));
   expect(await selected()).toEqual([other.id]);
+});
+
+test('a hundred cubes of a hundred colours are still drawn together', async ({ app }) => {
+  await addCubes(app);
+  const plain = await drawings(app);
+  const objects = await getObjects(app);
+  const colorOf = (number: number) => `#${(0x203040 + number * 0x020100).toString(16)}`;
+  await app.evaluate(
+    (paints) => {
+      const { session } = (window as unknown as AppWindow).__polyfinch;
+      for (const { id, color } of paints) {
+        const look = { color, metallic: 0, roughness: 0.5, glow: 0, transparency: 0 };
+        session.execute({
+          name: 'object.setMaterial',
+          params: { objects: [id], paint: { look } },
+        });
+      }
+    },
+    objects.map(({ id }, number) => ({ id, color: colorOf(number) })),
+  );
+  await settle(app);
+  expect(await drawings(app)).toBe(plain);
+
+  const place = ({ transform: { position } }: (typeof objects)[number]) =>
+    [position[0], position[1], 1] as const;
+  const [first, last] = [objects[0], objects[99]];
+  if (!first || !last) throw new Error('expected a hundred objects');
+  const [dark, bright] = [await colorAt(app, place(first)), await colorAt(app, place(last))];
+  // Only red and green grow from one to the next.
+  expect(bright[0]).toBeGreaterThan(dark[0] + 100);
+  expect(Math.abs(bright[2] - dark[2])).toBeLessThan(10);
 });

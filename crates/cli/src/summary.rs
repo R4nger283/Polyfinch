@@ -3,10 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use polyfinch_core::{
-    Bounds, CoreError, Document, EditPart, ElementKind, ModifierProblem, Object, ObjectId,
-    PartName, Role, StackedModifier,
+    Bounds, CoreError, Document, EditPart, ElementKind, MaterialId, MaterialInfo, MaterialLook,
+    ModifierProblem, Object, ObjectId, PartName, Role, StackedModifier,
 };
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::texts::Texts;
 
@@ -56,6 +57,9 @@ pub struct ObjectView {
     /// What a text says. Gone as soon as its parts have been changed.
     #[serde(skip_serializing_if = "Option::is_none")]
     words: Option<String>,
+    /// Names of its materials. Without any it is plain grey.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    materials: Vec<String>,
     /// In the order in which they are applied; the size and the box are those of the result.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     effects: Vec<EffectView>,
@@ -95,6 +99,15 @@ pub struct GroupView {
     members: Vec<String>,
 }
 
+#[derive(Serialize)]
+pub struct MaterialView {
+    name: String,
+    id: MaterialId,
+    look: Value,
+    /// How many objects have it.
+    objects: u32,
+}
+
 /// The object whose parts are being changed.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -124,6 +137,9 @@ struct PartView {
     size: Option<Vector>,
     #[serde(skip_serializing_if = "Option::is_none")]
     facing: Option<Vector>,
+    /// Of a face that is painted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    material: Option<String>,
     #[serde(skip_serializing_if = "is_false")]
     selected: bool,
 }
@@ -136,6 +152,7 @@ impl From<EditPart> for PartView {
             middle: part.middle.map(tidy),
             size: (size != [0.0; 3]).then_some(size),
             facing: part.facing.map(|way| way.map(tidy)),
+            material: None,
             selected: part.selected,
         }
     }
@@ -173,6 +190,9 @@ pub struct Changes {
     /// New ones, and those with another name or place among the groups.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     groups: Vec<GroupView>,
+    /// New ones, and those that look different or have another name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    materials: Vec<MaterialView>,
     /// Added or changed objects that are not listed here because there are too many.
     #[serde(skip_serializing_if = "is_zero")]
     not_listed: usize,
@@ -205,6 +225,30 @@ impl<'a> Reader<'a> {
     fn words(&self, object: &Object) -> Option<String> {
         let text = self.document.mesh(object.mesh).ok()?.text()?;
         Some(text.words.clone())
+    }
+
+    fn material(&self, id: MaterialId) -> String {
+        let material = self.document.material(id);
+        material.map_or_else(|_| id.0.to_string(), |it| self.texts.shown(&it.name))
+    }
+
+    /// Those with these ids, or all.
+    pub fn materials(&self, wanted: Option<&BTreeSet<MaterialId>>) -> Vec<MaterialView> {
+        let infos = self.document.material_infos().into_iter();
+        let infos = infos.filter(|info| wanted.is_none_or(|ids| ids.contains(&info.id)));
+        let view = |info: MaterialInfo| MaterialView {
+            name: self.texts.shown(&info.name),
+            id: info.id,
+            look: tidy_look(info.look),
+            objects: info.objects,
+        };
+        infos.map(view).collect()
+    }
+
+    /// Of what is shown, each once.
+    fn materials_of(&self, id: ObjectId) -> Result<Vec<String>, CoreError> {
+        let ids: BTreeSet<_> = self.document.palette_of(id)?.materials().collect();
+        Ok(ids.into_iter().map(|id| self.material(id)).collect())
     }
 
     fn effects(&self, object: &Object) -> Vec<EffectView> {
@@ -247,6 +291,7 @@ impl<'a> Reader<'a> {
                 max: bounds.map(|bounds| bounds.max.map(tidy)),
                 group: group.map(|group| self.texts.shown(&group.name)),
                 attached_to: object.follows.map(|id| self.name(id)),
+                materials: self.materials_of(id)?,
                 effects: self.effects(object),
                 role: roles.get(&id).copied().filter(|role| *role != Role::Solid),
                 problems: self.document.problems(id)?,
@@ -269,6 +314,20 @@ impl<'a> Reader<'a> {
         } as usize;
         let most = if with_parts { MOST_PARTS } else { 0 };
         let parts = self.document.edit_parts(most)?;
+        let object = self.document.object(info.object)?;
+        let mesh = self.document.mesh(object.mesh)?;
+        let painted = |part: EditPart| {
+            let material = match part.name {
+                PartName::Number(face) if info.kind == ElementKind::Faces => {
+                    object.palette.material(mesh.slot(face as usize))
+                }
+                _ => None,
+            };
+            PartView {
+                material: material.map(|id| self.material(id)),
+                ..PartView::from(part)
+            }
+        };
         Ok(Some(EditingView {
             object: self.name(info.object),
             kind: info.kind,
@@ -276,7 +335,7 @@ impl<'a> Reader<'a> {
             middle: info.middle.map(|middle| middle.map(tidy)),
             open_edges: info.open_edges,
             parts_not_listed: if with_parts { count - parts.len() } else { 0 },
-            parts: parts.into_iter().map(PartView::from).collect(),
+            parts: parts.into_iter().map(painted).collect(),
         }))
     }
 
@@ -356,6 +415,7 @@ impl<'a> Reader<'a> {
         let new_groups: BTreeSet<_> = difference.groups.into_iter().collect();
         let groups = self.document.group_infos().into_iter().zip(self.groups());
         let groups = groups.filter(|(info, _)| new_groups.contains(&info.id));
+        let new_materials: BTreeSet<_> = difference.materials.into_iter().collect();
         let (added, more_added) = self.views(&added)?;
         let (changed, more_changed) = self.views(&changed)?;
         Ok(Changes {
@@ -363,9 +423,25 @@ impl<'a> Reader<'a> {
             changed,
             removed,
             groups: groups.map(|(_, view)| view).collect(),
+            materials: self.materials(Some(&new_materials)),
             not_listed: more_added + more_changed,
         })
     }
+}
+
+/// Without what is as usual, and with short numbers.
+fn tidy_look(look: MaterialLook) -> Value {
+    let usual = serde_json::to_value(MaterialLook::default()).unwrap_or_default();
+    let mut look = serde_json::to_value(look).unwrap_or_default();
+    if let Value::Object(fields) = &mut look {
+        fields.retain(|name, value| name == "color" || usual[name] != *value);
+        for value in fields.values_mut() {
+            if let Some(number) = value.as_f64() {
+                *value = tidy(number as f32).into();
+            }
+        }
+    }
+    look
 }
 
 /// What the ground does not carry, not even through other objects.
