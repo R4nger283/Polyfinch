@@ -206,7 +206,7 @@ function noticeText(notice: Notice, t: TFunction): string {
     case 'copied':
       return t('notice.copied', { count: notice.count });
     case 'updateReady':
-      return t('update.ready', { version: notice.version });
+      return t(notice.byHand ? 'notice.updateByHand' : 'update.ready', { version: notice.version });
     case 'cleaned':
       return t(`notice.cleaned.${notice.tool}`, { count: notice.count });
     case 'foundNothing':

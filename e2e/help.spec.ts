@@ -75,7 +75,7 @@ test('the help menu has both windows', async ({ app }) => {
   }
 });
 
-test('Ctrl + F2 shows the report first, and saves exactly that', async ({ app }) => {
+test('Ctrl + F2 shows the report first, and saves exactly that', async ({ app, browserName }) => {
   await byId(app, 'tool.addSphere').click();
   await byId(app, 'edit.undo').click();
   // The platform writes this to the console as well, so not as an error.
@@ -89,7 +89,8 @@ test('Ctrl + F2 shows the report first, and saves exactly that', async ({ app })
   const report = byId(app, 'report.text');
   await expect(report).toContainText('object.add\nundo object.add');
   await expect(report).toContainText('language: tr');
-  await expect(report).toContainText(/Ekran kartı: .*SwiftShader/);
+  const card = browserName === 'chromium' ? /Ekran kartı: .*SwiftShader/ : /Ekran kartı: \S/;
+  await expect(report).toContainText(card);
   await expect(report).toContainText('Looked at <path>: fine');
   await expect(report).not.toContainText('Ayşe');
 

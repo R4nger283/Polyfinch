@@ -50,6 +50,7 @@
       "deleteLoose_one": "{{count}} loose part deleted.",
       "deleteLoose_other": "{{count}} loose parts deleted."
     },
+    "updateByHand": "Version {{version}} is ready. You can install it from the About window in the Help menu.",
     "foundNothing": {
       "findOpenEdges": "There are no holes. Any pink lines come from a turned or extra face, or from a loose edge.",
       "findCrowdedEdges": "No edge has more than two faces.",
@@ -1526,6 +1527,7 @@
       "title": "The 3D view could not open on this computer",
       "body": "Polyfinch uses the graphics card to draw your model. Your graphics card or its driver does not offer the feature it needs (WebGL 2) right now.",
       "step1": "Open Windows Update and install waiting updates and the graphics card driver.",
+      "step1Elsewhere": "Install waiting system updates and the driver of the graphics card.",
       "step2": "Restart the computer and open Polyfinch again.",
       "step3": "If you are connected remotely (Remote Desktop), open the app at the computer itself."
     },
@@ -1777,6 +1779,7 @@
   },
   "update": {
     "ready": "Version {{version}} is ready. It will be installed when you close the program.",
+    "readyByHand": "Version {{version}} is ready. Installing it asks for the password of your computer.",
     "upToDate": "You have the newest version.",
     "searching": "Looking for a newer version…",
     "offline": "The server could not be reached. Check your internet connection and try again.",

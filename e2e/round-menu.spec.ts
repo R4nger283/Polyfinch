@@ -268,7 +268,9 @@ test.describe('in advanced mode', () => {
     app,
   }) => {
     await execute(app, { name: 'selection.set', params: { objects: [] } });
-    const { x, y } = await pagePoint(app, ON_CUBE);
+    const place = await pagePoint(app, ON_CUBE);
+    // WebKit knows only whole pixels.
+    const [x, y] = [Math.round(place.x), Math.round(place.y)];
     await app.mouse.move(x, y);
     await app.keyboard.press('Shift+F10');
     await expect(entry(app, 'addCube')).toBeVisible();

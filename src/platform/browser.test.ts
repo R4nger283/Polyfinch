@@ -122,9 +122,9 @@ describe('browser files', () => {
   it('opens what was picked and reads it again without asking', async () => {
     const { picks, openPage } = fakeBrowser();
     const platform = openPage();
-    expect(await platform.openFile(filters)).toBeNull();
+    expect(await platform.openFile({ title: '', filters })).toBeNull();
     picks.push(file('chair.polyfinch', 1, 2));
-    const opened = await platform.openFile(filters);
+    const opened = await platform.openFile({ title: '', filters });
     expect(opened?.file.name).toBe('chair.polyfinch');
     expect(opened?.bytes).toEqual(Uint8Array.of(1, 2));
     if (opened) await platform.recentFiles.add(opened.file);
@@ -137,7 +137,7 @@ describe('browser files', () => {
   it('saves as a download under a usable name, and reads back what was saved', async () => {
     const { downloads, openPage } = fakeBrowser();
     const platform = openPage();
-    const place = await platform.chooseSavePlace({ filters, suggestedName: 'a/b: ş' });
+    const place = await platform.chooseSavePlace({ title: '', filters, suggestedName: 'a/b: ş' });
     expect(place?.name).toBe('a_b_ ş.polyfinch');
     await platform.saveFile(place!, Uint8Array.of(1));
     await platform.saveFile(place!, Uint8Array.of(2));
@@ -152,7 +152,7 @@ describe('browser files', () => {
     const { picks, openPage } = fakeBrowser();
     const platform = openPage();
     picks.push(file('model.stl', 1));
-    const opened = await platform.openFile([]);
+    const opened = await platform.openFile({ title: '', filters: [] });
     await expect(platform.saveFile(opened!.file, Uint8Array.of(2))).rejects.toMatchObject({
       code: 'file.notAllowed',
     });
@@ -164,11 +164,13 @@ describe('browser files', () => {
     const { picks, openPage } = fakeBrowser();
     const platform = openPage();
     picks.push(file('photo.png', 1, 2, 3), file('photo.png', 1, 2, 3));
-    const opened = await platform.openFile(filters, 3);
+    const opened = await platform.openFile({ title: '', filters, limit: 3 });
     expect(opened?.bytes).toHaveLength(3);
     const tooLarge = { code: 'file.tooLarge' };
     await expect(platform.readFile(opened!.file, 2)).rejects.toMatchObject(tooLarge);
-    await expect(platform.openFile(filters, 2)).rejects.toMatchObject(tooLarge);
+    await expect(platform.openFile({ title: '', filters, limit: 2 })).rejects.toMatchObject(
+      tooLarge,
+    );
   });
 
   it('keeps recent files once each, newest first', async () => {

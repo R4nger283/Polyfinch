@@ -148,6 +148,8 @@ mod tests {
             assert_eq!(file_name(typed), expected, "{typed:?}");
         }
         assert_eq!(file_name(&"ş".repeat(300)).chars().count(), LONGEST_NAME);
+        // With " 9999.polyfinch" it still has to fit into 255 bytes.
+        assert!(file_name(&"🪑".repeat(80)).len() <= 200);
     }
 
     #[test]
@@ -159,8 +161,11 @@ mod tests {
         let cup = rename(&dir.0, &cup, "Bardak").unwrap();
         assert_eq!(names(&dir), ["Bardak", "Masa"]);
         assert_eq!(rename(&dir.0, &cup, "Bardak").unwrap(), cup);
+        // Linux knows two files where Windows sees one.
+        let is_taken = dir.0.join("masa.polyfinch").exists();
         let cup = rename(&dir.0, &cup, "masa").unwrap();
-        assert_eq!(names(&dir), ["Masa", "masa 2"]);
+        let expected = if is_taken { "masa 2" } else { "masa" };
+        assert_eq!(names(&dir), ["Masa", expected]);
         assert_eq!(fs::read(cup).unwrap(), b"1");
         assert_eq!(fs::read(dir.0.join("Masa.polyfinch")).unwrap(), b"2");
     }

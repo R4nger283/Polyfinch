@@ -25,6 +25,9 @@ interface ChromiumNavigator {
   };
 }
 
+/** For the few sentences that name something of Windows. */
+export const isWindows = (): boolean => navigator.userAgent.includes('Windows');
+
 /** Never fails: what cannot be found out is left empty. */
 export async function describeSystem(
   source: Navigator & ChromiumNavigator = navigator,

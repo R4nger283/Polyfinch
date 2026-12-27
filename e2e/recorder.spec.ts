@@ -108,7 +108,12 @@ test.describe('for authors', () => {
     await expect(panel(app)).toContainText('Bu sahne yeni bir belge değil');
   });
 
-  test('writes a lesson down while it is played, and copies it', async ({ app, context }) => {
+  test('writes a lesson down while it is played, and copies it', async ({
+    app,
+    context,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'chromium', 'only Chromium lets a test read the clipboard');
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await app.keyboard.press('F8');
     await byId(app, 'tool.lessons').click();

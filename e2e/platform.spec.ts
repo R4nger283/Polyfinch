@@ -18,7 +18,7 @@ async function reload(app: Page) {
 test('a chosen file is opened, saved as a download and remembered', async ({ app }) => {
   const chooser = app.waitForEvent('filechooser');
   const opened = (await getPlatform(app)).evaluate(async (platform, filters) => {
-    const opened = await platform.openFile(filters);
+    const opened = await platform.openFile({ title: '', filters });
     if (opened) await platform.recentFiles.add(opened.file);
     return opened && { name: opened.file.name, bytes: [...opened.bytes] };
   }, filters);

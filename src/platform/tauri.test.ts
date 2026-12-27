@@ -83,9 +83,9 @@ describe('files', () => {
       receive_bytes: () =>
         Uint8Array.of(...(sent('receive_bytes').length > 1 ? [4, 5] : [1, 2, 3])).buffer,
     };
-    const opened = await createTauriPlatform().openFile(filters);
+    const opened = await createTauriPlatform().openFile({ title: 'Aç', filters });
     expect(opened).toEqual({ file: chair, bytes: Uint8Array.of(1, 2, 3, 4, 5) });
-    expect(sent('choose_file_to_open')[0]?.args).toEqual({ filters });
+    expect(sent('choose_file_to_open')[0]?.args).toEqual({ title: 'Aç', filters });
     expect(sent('read_file')[0]?.args).toEqual({ id: '4' });
     expect(sent('receive_bytes').map((call) => call.args)).toEqual([
       { number: 8, offset: 0 },
@@ -100,7 +100,9 @@ describe('files', () => {
     };
     const platform = createTauriPlatform();
     const tooLarge = { code: 'file.tooLarge' };
-    await expect(platform.openFile(filters, 20)).rejects.toMatchObject(tooLarge);
+    await expect(platform.openFile({ title: '', filters, limit: 20 })).rejects.toMatchObject(
+      tooLarge,
+    );
     await expect(platform.readFile(chair, 30)).rejects.toMatchObject(tooLarge);
     expect(sent('read_file').map(({ args }) => args)).toEqual([
       { id: '4', limit: 20 },
@@ -111,8 +113,8 @@ describe('files', () => {
 
   it('gives null and reads nothing when the user cancels', async () => {
     const platform = createTauriPlatform();
-    expect(await platform.openFile(filters)).toBeNull();
-    expect(await platform.chooseSavePlace({ filters, suggestedName: 'a' })).toBeNull();
+    expect(await platform.openFile({ title: '', filters })).toBeNull();
+    expect(await platform.chooseSavePlace({ title: '', filters, suggestedName: 'a' })).toBeNull();
     expect(sent('read_file')).toEqual([]);
   });
 
@@ -201,6 +203,36 @@ describe('files', () => {
     stop();
     shell.send({ kind: 'dragEntered' });
     expect(seen).toEqual([true, false, [chair]]);
+  });
+});
+
+describe('a pinch that only the shell notices', () => {
+  it('reaches what lies under the pointer like the wheel event of a browser', () => {
+    vi.stubGlobal(
+      'WheelEvent',
+      class extends Event {
+        constructor(
+          name: string,
+          readonly about: WheelEventInit,
+        ) {
+          super(name, about);
+        }
+      },
+    );
+    const canvas = new EventTarget();
+    const seen: unknown[] = [];
+    canvas.addEventListener('wheel', (event) => {
+      event.preventDefault();
+      seen.push((event as Event & { about: WheelEventInit }).about, event.defaultPrevented);
+    });
+    vi.stubGlobal('document', { elementFromPoint: (x: number) => (x > 100 ? canvas : null) });
+    createTauriPlatform();
+    shell.send({ kind: 'pinched', x: 50, y: 30, delta: -4 });
+    shell.send({ kind: 'pinched', x: 200, y: 30, delta: -4 });
+    expect(seen).toEqual([
+      expect.objectContaining({ clientX: 200, clientY: 30, deltaY: -4, ctrlKey: true }),
+      true,
+    ]);
   });
 });
 

@@ -95,6 +95,8 @@ fn code_of(path: &Path, error: &io::Error) -> Code {
         ErrorKind::HostUnreachable
         | ErrorKind::NetworkUnreachable
         | ErrorKind::NetworkDown
+        | ErrorKind::NotConnected
+        | ErrorKind::StaleNetworkFileHandle
         | ErrorKind::TimedOut => Code::Unreachable,
         _ => Code::Failed,
     }
@@ -117,15 +119,29 @@ fn system_code(code: i32) -> Option<Code> {
     }
 }
 
-#[cfg(not(windows))]
+/// A stick that was pulled out answers "input/output error" or "no such device".
+#[cfg(target_os = "linux")]
+fn system_code(code: i32) -> Option<Code> {
+    // EIO, ENXIO, ENODEV, EHOSTDOWN, EREMOTEIO, ENOMEDIUM.
+    matches!(code, 5 | 6 | 19 | 112 | 121 | 123).then_some(Code::Unreachable)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn system_code(_: i32) -> Option<Code> {
     None
 }
 
-/// No common file system takes a name of more than 255 units.
+/// No common file system takes a name of more than 255 units: letters of UTF-16 in Windows,
+/// bytes elsewhere.
 fn has_long_name(path: &Path) -> bool {
-    path.iter()
-        .any(|name| name.to_string_lossy().encode_utf16().count() > 255)
+    path.iter().any(|name| {
+        let length = if cfg!(windows) {
+            name.to_string_lossy().encode_utf16().count()
+        } else {
+            name.len()
+        };
+        length > 255
+    })
 }
 
 #[cfg(test)]
@@ -147,6 +163,32 @@ mod tests {
         let error = io::Error::from(ErrorKind::NotFound);
         assert_eq!(FileError::reading(path, &error).code, Code::NotFound);
         assert_eq!(FileError::writing(path, &error).code, Code::FolderMissing);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_answers_are_understood() {
+        for (raw, expected) in [
+            (2, Code::NotFound),
+            (5, Code::Unreachable),
+            (13, Code::NoPermission),
+            (19, Code::Unreachable),
+            (21, Code::NotAFile),
+            (28, Code::DiskFull),
+            (30, Code::NoPermission),
+            (107, Code::Unreachable),
+            (116, Code::Unreachable),
+            (122, Code::DiskFull),
+        ] {
+            let error = io::Error::from_raw_os_error(raw);
+            assert_eq!(code_of(Path::new("a"), &error), expected, "code {raw}");
+        }
+        let error = io::Error::from_raw_os_error(36);
+        // 150 letters are 300 bytes.
+        assert_eq!(
+            code_of(Path::new(&"ş".repeat(150)), &error),
+            Code::PathTooLong
+        );
     }
 
     #[cfg(windows)]

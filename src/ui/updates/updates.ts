@@ -49,9 +49,9 @@ function announce(): void {
   const { update } = useUi.getState();
   if (update?.kind !== 'ready' || update.version === announced) return;
   announced = update.version;
-  const { version } = update;
+  const { version, byHand } = update;
   whenCalm((ui) => {
-    ui.notify({ kind: 'updateReady', version });
+    ui.notify({ kind: 'updateReady', version, ...(byHand && { byHand }) });
   });
 }
 

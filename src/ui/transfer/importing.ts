@@ -21,7 +21,10 @@ export async function importChosenFile(context: ToolContext): Promise<void> {
       label: i18next.t('import.fileKind'),
       extensions: formats.flatMap(({ extensions }) => extensions),
     };
-    const opened = await platform.openFile([all]);
+    const opened = await platform.openFile({
+      title: i18next.t('tool.importFile.name'),
+      filters: [all],
+    });
     if (opened) await addFile(context, opened);
   } catch (error) {
     showProblem(error);

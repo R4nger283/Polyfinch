@@ -38,10 +38,15 @@ async function expectAllInSight(app: Page, first: string): Promise<string[]> {
     const focus = await lookAtFocus(app);
     if (!focus?.isNew) return names;
     names.push(focus.name);
-    expect(focus, `after ${String(names.length)} x Tab`).toMatchObject({
-      isInSight: true,
-      moved: 0,
-    });
+    // WebKit scrolls a frame or two later.
+    await expect
+      .poll(async () => focus.isInSight || (await lookAtFocus(app))?.isInSight, {
+        message: `${focus.name}, after ${String(names.length)} x Tab`,
+        intervals: [20, 50, 100],
+        timeout: 1000,
+      })
+      .toBe(true);
+    expect(focus.moved).toBe(0);
     await app.keyboard.press('Tab');
   }
 }

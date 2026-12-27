@@ -1,12 +1,17 @@
 import { Bug, RotateCcw, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { isWindows } from '../../platform';
 import { ReportDialog } from '../help/ReportDialog';
 import type { TextKey } from '../i18n';
 import type { FatalKind, FatalProblem } from './classify';
 
 const steps: Record<FatalKind, readonly TextKey[]> = {
-  gpu: ['error.gpu.step1', 'error.gpu.step2', 'error.gpu.step3'],
+  gpu: [
+    isWindows() ? 'error.gpu.step1' : 'error.gpu.step1Elsewhere',
+    'error.gpu.step2',
+    'error.gpu.step3',
+  ],
   start: ['error.start.step1', 'error.start.step2', 'error.start.step3'],
   crash: ['error.crash.step1', 'error.crash.step2'],
   unexpected: ['error.unexpected.step1', 'error.unexpected.step2'],

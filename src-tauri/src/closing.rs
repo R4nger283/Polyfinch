@@ -37,6 +37,13 @@ pub enum WindowMessage {
     FileOpened {
         file: FileRef,
     },
+    /// See `pinch.rs`.
+    #[cfg(target_os = "linux")]
+    Pinched {
+        x: f64,
+        y: f64,
+        delta: f64,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

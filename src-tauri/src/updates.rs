@@ -4,11 +4,15 @@
 //! The setup file waits in memory until then, so a window that is open is never touched. The
 //! plugin has checked its signature by the time it gets here: only files that were signed with
 //! the key of the project are ever started.
+//!
+//! In Linux an AppImage is one file, which is replaced without a word. A `.deb` belongs to the
+//! system: replacing it asks for a password, so that only happens when the user says so.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use tauri::utils::config::BundleType;
 use tauri::utils::platform::bundle_type;
 use tauri::{AppHandle, Manager, async_runtime};
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
@@ -20,11 +24,17 @@ const TIME_TO_ANSWER: Duration = Duration::from_secs(30);
 const TIME_TO_DOWNLOAD: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum Search {
     /// Downloaded; it will be installed as planned.
     Ready {
         version: String,
+        /// Only `Plan::Restart` installs it, because it asks for a password.
+        by_hand: bool,
     },
     UpToDate,
     /// The server could not be reached.
@@ -69,7 +79,10 @@ pub async fn search(app: &AppHandle) -> Search {
         return Search::NotInstalled;
     }
     match find(app).await {
-        Ok(Some(version)) => Search::Ready { version },
+        Ok(Some(version)) => Search::Ready {
+            version,
+            by_hand: asks_for_password(bundle_type()),
+        },
         Ok(None) => Search::UpToDate,
         Err(error) => {
             log::warn!("No newer version could be fetched: {error}");
@@ -114,15 +127,73 @@ pub fn install_if_ready(app: &AppHandle) {
     let Some(Ready { update, setup }) = lock(&updates.ready).take() else {
         return;
     };
-    if plan == Plan::Never {
+    if !is_wanted(plan, bundle_type()) {
         return;
     }
     log::info!("Installing version {}", update.version);
     let update = update.restart_after_install(plan == Plan::Restart);
-    if let Err(error) = update.install(setup) {
+    let installed = match install_deb(app, &setup) {
+        Some(installed) => installed,
+        None => update.install(setup).map_err(|error| error.to_string()),
+    };
+    if let Err(error) = installed {
         // The old version stays whole, and the next start tries again.
         log::error!("The new version could not be installed: {error}");
     }
+    // The setup of Windows opens the program by itself. Elsewhere nobody does, and whoever asked
+    // for a restart gets the program back also when no password was given.
+    if plan == Plan::Restart && !cfg!(windows) {
+        app.cleanup_before_exit();
+        tauri::process::restart(&app.env());
+    }
+}
+
+/// Installs a `.deb` with the password window of the system, which asks once. The plugin goes on
+/// asking whoever refuses, in windows of its own. `None`: this is not a `.deb`, or the system
+/// has no such window, so the plugin has to find a way.
+#[cfg(target_os = "linux")]
+fn install_deb(app: &AppHandle, setup: &[u8]) -> Option<Result<(), String>> {
+    use std::io::ErrorKind;
+    use std::{fs, process::Command};
+
+    if bundle_type() != Some(BundleType::Deb) {
+        return None;
+    }
+    // In a folder that everybody can write to, the file could be swapped before it is installed.
+    let folder = app.path().app_cache_dir().ok()?;
+    let package = folder.join("update.deb");
+    if let Err(error) = fs::create_dir_all(&folder).and_then(|()| fs::write(&package, setup)) {
+        return Some(Err(error.to_string()));
+    }
+    let status = Command::new("pkexec")
+        .args(["dpkg", "-i"])
+        .arg(&package)
+        .status();
+    let _ = fs::remove_file(&package);
+    match status {
+        Ok(status) if status.success() => Some(Ok(())),
+        Ok(status) => Some(Err(format!("pkexec: {status}"))),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => Some(Err(error.to_string())),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn install_deb(_: &AppHandle, _: &[u8]) -> Option<Result<(), String>> {
+    None
+}
+
+/// A question for the password while the program closes would come out of nowhere.
+fn is_wanted(plan: Plan, bundle: Option<BundleType>) -> bool {
+    match plan {
+        Plan::Never => false,
+        Plan::Restart => true,
+        Plan::WhenClosed => !asks_for_password(bundle),
+    }
+}
+
+fn asks_for_password(bundle: Option<BundleType>) -> bool {
+    matches!(bundle, Some(BundleType::Deb | BundleType::Rpm))
 }
 
 /// Not while developing, not for a program that was only built, and never during a test, which
@@ -151,10 +222,10 @@ mod tests {
     #[test]
     fn answers_and_plans_have_the_names_of_the_interface_contract() {
         let json = |search| serde_json::to_string(&search).unwrap();
-        let version = "0.2.0".to_owned();
+        let (version, by_hand) = ("0.2.0".to_owned(), true);
         assert_eq!(
-            json(Search::Ready { version }),
-            r#"{"kind":"ready","version":"0.2.0"}"#
+            json(Search::Ready { version, by_hand }),
+            r#"{"kind":"ready","version":"0.2.0","byHand":true}"#
         );
         for (search, name) in [
             (Search::UpToDate, "upToDate"),
@@ -171,6 +242,20 @@ mod tests {
         ] {
             let plan: Plan = serde_json::from_value(name.into()).unwrap();
             assert_eq!(plan, expected);
+        }
+    }
+
+    #[test]
+    fn what_asks_for_a_password_waits_for_the_button() {
+        for (plan, bundle, expected) in [
+            (Plan::WhenClosed, BundleType::Nsis, true),
+            (Plan::WhenClosed, BundleType::AppImage, true),
+            (Plan::WhenClosed, BundleType::Deb, false),
+            (Plan::Restart, BundleType::Deb, true),
+            (Plan::Never, BundleType::Nsis, false),
+            (Plan::Never, BundleType::Deb, false),
+        ] {
+            assert_eq!(is_wanted(plan, Some(bundle)), expected);
         }
     }
 

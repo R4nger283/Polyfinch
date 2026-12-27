@@ -60,6 +60,8 @@ export function TextField(props: TextFieldProps) {
       autoFocus={autoFocus}
       onFocus={(event) => {
         event.currentTarget.select();
+        // WebKit (Linux, macOS) no longer does it by itself once the text is selected.
+        event.currentTarget.scrollIntoView({ block: 'nearest' });
       }}
       onChange={(event) => {
         setTyped(event.currentTarget.value);

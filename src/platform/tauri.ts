@@ -19,7 +19,8 @@ import type {
 type WindowMessage =
   | { kind: 'closeRequested' | 'dragEntered' | 'dragLeft' }
   | { kind: 'filesDropped'; files: FileRef[] }
-  | { kind: 'fileOpened'; file: FileRef };
+  | { kind: 'fileOpened'; file: FileRef }
+  | { kind: 'pinched'; x: number; y: number; delta: number };
 
 /**
  * Bytes travel in pieces of this size, in both directions: handing one over blocks the window for
@@ -31,6 +32,19 @@ const PIECE_BYTES = 2 * 1024 * 1024;
 interface Parcel {
   number: number;
   size: number;
+}
+
+/** Linux only: elsewhere the web view sends this event by itself. */
+function dispatchPinch({ x, y, delta }: { x: number; y: number; delta: number }) {
+  const event = new WheelEvent('wheel', {
+    clientX: x,
+    clientY: y,
+    deltaY: delta,
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  document.elementFromPoint(x, y)?.dispatchEvent(event);
 }
 
 /** The real desktop app; the commands live in src-tauri/src/commands.rs. */
@@ -87,6 +101,9 @@ export function createTauriPlatform(): Platform {
       case 'fileOpened':
         if (openListeners.size === 0) unopened = message.file;
         for (const listener of openListeners) listener(message.file);
+        break;
+      case 'pinched':
+        dispatchPinch(message);
     }
   });
   void call('watch_window', { channel: messages });
@@ -141,13 +158,18 @@ export function createTauriPlatform(): Platform {
     },
     readLog: () => call<string[]>('read_log'),
 
-    openFile: async (filters, limit) => {
-      const file = await call<FileRef | null>('choose_file_to_open', { filters });
+    openFile: async ({ title, filters, limit }) => {
+      const file = await call<FileRef | null>('choose_file_to_open', { title, filters });
       return file && readFile(file, limit);
     },
     readFile,
-    chooseSavePlace: ({ filters, suggestedName, near }) =>
-      call<FileRef | null>('choose_save_place', { filters, suggestedName, near: near?.id ?? null }),
+    chooseSavePlace: ({ title, filters, suggestedName, near }) =>
+      call<FileRef | null>('choose_save_place', {
+        title,
+        filters,
+        suggestedName,
+        near: near?.id ?? null,
+      }),
     saveFile: (file, bytes) =>
       untilWritten(
         inFileOrder(file.id, async () => {

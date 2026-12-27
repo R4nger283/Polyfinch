@@ -74,7 +74,12 @@ async function openPage(answer: UnsavedAnswer = 'cancel'): Promise<Page> {
   const project = createProject({
     session,
     platform,
-    texts: () => ({ untitled: 'Adsız', filters: [{ label: '', extensions: ['polyfinch'] }] }),
+    texts: () => ({
+      untitled: 'Adsız',
+      open: 'Aç',
+      saveAs: 'Farklı Kaydet',
+      filters: [{ label: '', extensions: ['polyfinch'] }],
+    }),
     picture: () => Promise.reject(new Error('no picture')),
     askUnsaved: () => Promise.resolve(answer),
     working: (_kind, _name, work) => work({}),

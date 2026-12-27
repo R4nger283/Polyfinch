@@ -18,6 +18,8 @@ export function openProject(session: CoreSession): Project {
     platform,
     texts: () => ({
       untitled: i18next.t('project.untitled'),
+      open: i18next.t('tool.openFile.name'),
+      saveAs: i18next.t('tool.saveAs.name'),
       filters: [
         { label: i18next.t('project.fileKind'), extensions: ['polyfinch'] },
         { label: i18next.t('project.backupKind'), extensions: ['bak'] },

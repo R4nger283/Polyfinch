@@ -37,7 +37,7 @@ export type Notice =
   | { kind: 'editingEnded'; name: string }
   | { kind: 'copied'; count: number }
   /** Of the program: downloaded, and installed when the window closes. */
-  | { kind: 'updateReady'; version: string }
+  | { kind: 'updateReady'; version: string; byHand?: boolean }
   /** How much a tool that repairs the model has found. */
   | { kind: 'cleaned'; tool: Cleanup; count: number }
   /** The same search with more room, if that can help. */

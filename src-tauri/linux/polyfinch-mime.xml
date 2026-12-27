@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Without it a .polyfinch file is a ZIP archive for the desktop, and opens in the wrong program. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-polyfinch">
+    <comment>Polyfinch 3D model</comment>
+    <comment xml:lang="tr">Polyfinch 3B modeli</comment>
+    <glob pattern="*.polyfinch"/>
+    <icon name="polyfinch"/>
+  </mime-type>
+</mime-info>

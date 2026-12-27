@@ -52,6 +52,8 @@ export function presetSettings(page: Page, settings: Partial<AppSettings> = {}):
 
 /** Collects everything the page complains about, from the moment of the call. */
 export function watchProblems(page: Page): string[] {
+  // Chromium and WebKit.
+  const cancelled = ['net::ERR_ABORTED', 'Load request cancelled'];
   const problems: string[] = [];
   page.on('console', (message) => {
     if (message.type() !== 'error') return;
@@ -62,7 +64,8 @@ export function watchProblems(page: Page): string[] {
   page.on('requestfailed', (request) => {
     const reason = request.failure()?.errorText ?? '';
     // A reload cancels what was still loading; that is not a problem of the app.
-    if (reason !== 'net::ERR_ABORTED') problems.push(`istek: ${request.url()} ${reason}`);
+    if (cancelled.includes(reason)) return;
+    problems.push(`istek: ${request.url()} ${reason}`);
   });
   return problems;
 }

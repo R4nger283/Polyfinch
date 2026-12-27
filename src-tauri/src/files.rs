@@ -132,8 +132,9 @@ fn read_up_to(path: &Path, limit: u64) -> Result<Vec<u8>, FileError> {
     Ok(bytes)
 }
 
-/// Turns any text, such as the name of a model, into a name that Windows accepts.
+/// Turns any text, such as the name of a model, into a name that every system accepts.
 pub fn clean_name(text: &str) -> String {
+    let mut bytes = 0;
     let name: String = text
         .chars()
         .map(|char| match char {
@@ -141,8 +142,12 @@ pub fn clean_name(text: &str) -> String {
             char if char.is_control() => '_',
             char => char,
         })
-        // The longest name is 255, and an ending has to fit behind it.
-        .take(200)
+        // The longest name is 255, and an ending has to fit behind it. Linux counts bytes, of
+        // which a letter such as "ş" has two.
+        .take_while(|char| {
+            bytes += char.len_utf8();
+            bytes <= 200
+        })
         .collect();
     name.trim_matches([' ', '.']).to_owned()
 }
@@ -268,6 +273,7 @@ mod tests {
         assert_eq!(clean_name(r"C:\Windows\a?.txt"), "C__Windows_a_.txt");
         assert_eq!(clean_name(" ..\n. "), "_");
         assert_eq!(clean_name("..."), "");
-        assert_eq!(clean_name(&"ş".repeat(300)).chars().count(), 200);
+        assert_eq!(clean_name(&"s".repeat(300)).len(), 200);
+        assert_eq!(clean_name(&"ş".repeat(300)).len(), 200);
     }
 }

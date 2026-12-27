@@ -125,7 +125,7 @@ export function createBrowserPlatform(
     },
     readLog: () => Promise.resolve([...logLines]),
 
-    openFile: async (filters, limit) => {
+    openFile: async ({ filters, limit }) => {
       const picked = await environment.pickFile(filters);
       return picked && readFile(await takeIn(picked), limit);
     },

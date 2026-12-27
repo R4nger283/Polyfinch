@@ -109,7 +109,12 @@ test('the box is drawn in the same frame as the pointer, and ends where it stops
       if (Math.abs((box?.right ?? 0) - clientX) > 1) counted.late += 1;
     });
   });
-  await app.mouse.move(x + 210, y + 110, { steps: 40 });
+  // One for each frame, as a real pointer does: WebKit would take them all in two frames, and one
+  // of those may be left out.
+  for (let step = 1; step <= 40; step += 1) {
+    await app.mouse.move(x + 10 + step * 5, y + 10 + step * 2);
+    await app.evaluate(() => new Promise(requestAnimationFrame));
+  }
   const { moves, late } = await app.evaluate(() => {
     const counted = window as unknown as { moves: number; late: number };
     return { moves: counted.moves, late: counted.late };

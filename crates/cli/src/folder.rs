@@ -19,7 +19,7 @@ const DEVICES: [&str; 6] = ["CON", "PRN", "AUX", "NUL", "COM", "LPT"];
 
 pub struct Folder {
     path: PathBuf,
-    /// Written or opened by this program. Only these are replaced without asking.
+    /// Written or opened by this program, see `same_file`. Only these are replaced without asking.
     own: BTreeSet<String>,
 }
 
@@ -74,13 +74,13 @@ impl Folder {
 
     /// From now on this file may be written without asking, like a document that is open.
     pub fn adopt(&mut self, name: &str) {
-        self.own.insert(name.to_lowercase());
+        self.own.insert(same_file(name));
     }
 
     /// A `.polyfinch` file that is replaced stays beside the new one as `.bak`.
     pub fn write(&mut self, name: &str, bytes: &[u8], may_replace: bool) -> Result<(), Problem> {
         let path = self.place(name)?;
-        let is_own = self.own.contains(&name.to_lowercase());
+        let is_own = self.own.contains(&same_file(name));
         if !may_replace && !is_own && path.exists() {
             let text = format!(
                 "{name} exists already and was not made here. Choose another name; use \
@@ -113,6 +113,15 @@ impl Folder {
             }
             _ => Ok(path),
         }
+    }
+}
+
+/// "A.glb" and "a.glb" are one file in Windows and usually in macOS, but two in Linux.
+fn same_file(name: &str) -> String {
+    if cfg!(any(windows, target_os = "macos")) {
+        name.to_lowercase()
+    } else {
+        name.to_owned()
     }
 }
 
@@ -195,10 +204,18 @@ mod tests {
         let dir = TempDir::created("cli-replace");
         fs::write(dir.0.join("Old.glb"), "old").unwrap();
         let mut folder = Folder::new(&dir.0).unwrap();
-        assert_eq!(
-            folder.write("old.glb", b"new", false).unwrap_err().code,
-            "file.exists"
-        );
+        let mut refused = vec!["Old.glb"];
+        if dir.0.join("old.glb").exists() {
+            refused.push("old.glb");
+        } else {
+            // Another file here, and making it gives no right to the first one.
+            folder.write("old.glb", b"mine", false).unwrap();
+            fs::remove_file(dir.0.join("old.glb")).unwrap();
+        }
+        for name in refused {
+            let error = folder.write(name, b"new", false).unwrap_err();
+            assert_eq!(error.code, "file.exists");
+        }
         assert_eq!(folder.read("Old.glb").unwrap(), b"old");
         folder.write("new.glb", b"1", false).unwrap();
         folder.write("new.glb", b"2", false).unwrap();

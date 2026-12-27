@@ -1,6 +1,6 @@
 //! A project that was opened from outside, for instance with a double click in the Explorer.
-//! Windows starts the program with its path. When the program is running already, the new process
-//! hands its arguments over and ends, so that there is only one window.
+//! Windows and Linux start the program with its path. When the program is running already, the new
+//! process hands its arguments over and ends, so that there is only one window.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -53,15 +53,19 @@ mod tests {
 
     #[test]
     fn finds_the_project_among_the_arguments() {
+        let (directory, elsewhere) = if cfg!(windows) {
+            (r"C:\Modeller", r"D:\ğş\a.polyfinch")
+        } else {
+            ("/home/a/Modeller", "/media/ğş/a.polyfinch")
+        };
         let find = |arguments: &[&str]| {
             let arguments = arguments.iter().map(OsString::from);
-            project_in(arguments, Path::new(r"C:\Modeller"))
+            project_in(arguments, Path::new(directory))
         };
-        let path = |path: &str| Some(PathBuf::from(path));
-        assert_eq!(find(&[r"D:\ğş\a.polyfinch"]), path(r"D:\ğş\a.polyfinch"));
+        assert_eq!(find(&[elsewhere]), Some(PathBuf::from(elsewhere)));
         assert_eq!(
             find(&["--flag", "Masa.POLYFINCH", "b.polyfinch"]),
-            path(r"C:\Modeller\Masa.POLYFINCH")
+            Some(Path::new(directory).join("Masa.POLYFINCH"))
         );
         assert_eq!(find(&["a.obj", "a.polyfinch.bak"]), None);
         assert_eq!(find(&[]), None);

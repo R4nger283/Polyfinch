@@ -25,6 +25,7 @@ export function ReportDialog({ problem, onClose }: ReportDialogProps) {
     setResult(null);
     try {
       const file = await platform.chooseSavePlace({
+        title: t('tool.report.name'),
         filters: [{ label: t('report.fileKind'), extensions: ['txt'] }],
         suggestedName: t('report.fileName', { date: localDay(new Date()) }),
       });

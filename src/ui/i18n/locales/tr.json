@@ -50,6 +50,7 @@
       "deleteLoose_one": "{{count}} başıboş parça silindi.",
       "deleteLoose_other": "{{count}} başıboş parça silindi."
     },
+    "updateByHand": "{{version}} sürümü hazır. Yardım menüsündeki Hakkında penceresinden kurabilirsin.",
     "foundNothing": {
       "findOpenEdges": "Delik yok. Pembe çizgi varsa nedeni ters ya da fazla bir yüz ya da başıboş bir kenardır.",
       "findCrowdedEdges": "Hiçbir kenarda ikiden çok yüz buluşmuyor.",
@@ -1526,6 +1527,7 @@
       "title": "3D görünüm bu bilgisayarda açılamadı",
       "body": "Polyfinch modeli çizmek için ekran kartını kullanır. Ekran kartın ya da sürücüsü gereken özelliği (WebGL 2) şu an sunmuyor.",
       "step1": "Windows Update'i aç, bekleyen güncellemeleri ve ekran kartı sürücüsünü kur.",
+      "step1Elsewhere": "Bekleyen sistem güncellemelerini ve ekran kartının sürücüsünü kur.",
       "step2": "Bilgisayarı yeniden başlat ve Polyfinch'i tekrar aç.",
       "step3": "Uzaktan bağlanıyorsan (Uzak Masaüstü) programı bilgisayarın başında aç."
     },
@@ -1777,6 +1779,7 @@
   },
   "update": {
     "ready": "{{version}} sürümü hazır. Programı kapatınca kurulacak.",
+    "readyByHand": "{{version}} sürümü hazır. Kurarken bilgisayarının parolası sorulur.",
     "upToDate": "En yeni sürümü kullanıyorsun.",
     "searching": "Yeni sürüm aranıyor…",
     "offline": "Sunucuya ulaşılamadı. İnternet bağlantını denetleyip yeniden dene.",

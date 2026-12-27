@@ -1,0 +1,29 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["appimage", "deb"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/256x256.png", "icons/512x512.png"],
+    "category": "GraphicsAndDesign",
+    "homepage": "https://r4nger283.github.io/Polyfinch/",
+    "shortDescription": "3D modelling for beginners",
+    "longDescription": "For people who have never done any 3D modelling. Short lessons show where to press, and you make a table, a cup and a toy plane along the way.",
+    "fileAssociations": [
+      {
+        "ext": ["polyfinch"],
+        "name": "Polyfinch.Document",
+        "description": "Polyfinch 3D model",
+        "role": "Editor",
+        "mimeType": "application/x-polyfinch"
+      }
+    ],
+    "linux": {
+      "deb": {
+        "section": "graphics",
+        "files": {
+          "/usr/share/mime/packages/polyfinch.xml": "linux/polyfinch-mime.xml",
+          "/usr/share/doc/polyfinch/copyright": "linux/copyright"
+        }
+      }
+    }
+  }
+}

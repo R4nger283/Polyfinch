@@ -17,7 +17,10 @@ export async function addChosenPicture(context: ToolContext): Promise<void> {
   try {
     const extensions = ['png', 'jpg', 'jpeg', 'jfif'];
     const kind = { label: i18next.t('picture.fileKind'), extensions };
-    const opened = await readPicture(context.session, (limit) => platform.openFile([kind], limit));
+    const title = i18next.t('tool.addPicture.name');
+    const opened = await readPicture(context.session, (limit) =>
+      platform.openFile({ title, filters: [kind], limit }),
+    );
     if (opened) addPicture(context, opened.file.name, opened.bytes);
   } catch (error) {
     showProblem(error);

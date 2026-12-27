@@ -62,6 +62,13 @@ describe('by itself', () => {
     expect(ui.getState().notice).toBeNull();
   });
 
+  it('says it in another way when the system will ask for a password', async () => {
+    finds({ ...newer, byHand: true });
+    const { ui } = await start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(ui.getState().notice).toMatchObject({ kind: 'updateReady', byHand: true });
+  });
+
   it('says nothing without a newer version', async () => {
     finds({ kind: 'offline' });
     const { ui } = await start();

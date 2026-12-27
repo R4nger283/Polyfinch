@@ -7,6 +7,8 @@ mod dialogs;
 mod files;
 mod launch;
 mod logging;
+#[cfg(target_os = "linux")]
+mod pinch;
 mod recent;
 mod recovery;
 mod settings;
@@ -56,7 +58,8 @@ pub fn run() -> tauri::Result<()> {
         let mut hasher = DefaultHasher::new();
         dir.hash(&mut hasher);
         let identifier = &mut context.config_mut().identifier;
-        *identifier = format!("{identifier}.{:x}", hasher.finish());
+        // The letter is for Linux, where no part of such a name may begin with a digit.
+        *identifier = format!("{identifier}.t{:x}", hasher.finish());
     }
     // `tauri dev` must open its own window although the installed program is running.
     if test_data.is_some() || !cfg!(debug_assertions) {
@@ -82,6 +85,10 @@ pub fn run() -> tauri::Result<()> {
             app.handle().plugin(logging::plugin(data.join("logs")))?;
             app.manage(Recovery::new(data.join("recovery")));
             log::info!("Polyfinch {} started", app.package_info().version);
+            #[cfg(target_os = "linux")]
+            for window in app.webview_windows().values() {
+                pinch::tell_page(window)?;
+            }
             Ok(())
         })
         .on_page_load(|webview, page| {

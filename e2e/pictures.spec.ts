@@ -279,7 +279,12 @@ test('pictures are dropped anywhere on the window', async ({ app }) => {
   expect(await getObjects(app)).toHaveLength(2);
 });
 
-test('a copied picture is pasted, unless objects were copied since', async ({ app, context }) => {
+test('a copied picture is pasted, unless objects were copied since', async ({
+  app,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'only Chromium lets a test read the clipboard');
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const file = await pictureFile(app);
   const copyElsewhere = () =>

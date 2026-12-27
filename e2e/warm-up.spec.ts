@@ -35,7 +35,12 @@ async function translated(browser: CDPSession, app: Page, work: () => Promise<vo
   return events.filter(({ name }) => name === 'wasm.CompileLazy').length;
 }
 
-test('the first click does not have to wait for the core', async ({ app, browser }) => {
+test('the first click does not have to wait for the core', async ({
+  app,
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'only Chromium tells what it compiles');
   // The thread that has prepared it is gone again, and the document knows nothing about it.
   await expect.poll(() => app.workers().length).toBe(0);
   expect(await history(app)).toEqual({ done: [], undone: [], modified: false, objects: 1 });

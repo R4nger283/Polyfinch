@@ -27,7 +27,7 @@ export interface ProjectOptions {
     'openFile' | 'readFile' | 'chooseSavePlace' | 'saveFile' | 'recentFiles' | 'recovery' | 'log'
   >;
   /** In the language of the moment. */
-  texts(): { untitled: string; filters: FileFilter[] };
+  texts(): { untitled: string; open: string; saveAs: string; filters: FileFilter[] };
   /** A small picture for the file; null when there is none. */
   picture(): Promise<Uint8Array | null>;
   askUnsaved(name: string): Promise<UnsavedAnswer>;
@@ -158,10 +158,11 @@ export function createProject(options: ProjectOptions): Project {
   }
 
   async function save(place: FileRef | null): Promise<boolean> {
-    const { filters } = options.texts();
+    const { saveAs: title, filters } = options.texts();
     const near = current.file ? { near: current.file } : {};
+    const suggestedName = current.name;
     const file =
-      place ?? (await platform.chooseSavePlace({ filters, suggestedName: current.name, ...near }));
+      place ?? (await platform.chooseSavePlace({ title, filters, suggestedName, ...near }));
     if (!file) return false;
     const document = { name: documentName(file.name), file };
     // A picture must never be the reason why somebody cannot save.
@@ -207,7 +208,8 @@ export function createProject(options: ProjectOptions): Project {
       run(async () => {
         // Asked first: choosing a file and then losing it to a "cancel" would be annoying.
         if (!(await mayLeave())) return;
-        const opened = await platform.openFile(options.texts().filters);
+        const { open: title, filters } = options.texts();
+        const opened = await platform.openFile({ title, filters });
         if (opened) await load(opened);
       }, undefined),
     openFile: (file) =>

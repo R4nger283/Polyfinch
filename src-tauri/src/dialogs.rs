@@ -20,16 +20,18 @@ pub struct Filter {
 
 pub async fn open(
     window: &WebviewWindow,
+    title: &str,
     filters: &[Filter],
 ) -> Result<Option<PathBuf>, FileError> {
     let _guard = OnlyDialog::new()?;
-    let file = dialog(window, filters).pick_file().await;
+    let file = dialog(window, title, filters).pick_file().await;
     Ok(file.map(|file| file.path().to_owned()))
 }
 
 /// `None` when the user cancelled. Otherwise the user has agreed to replace a file that exists.
 pub async fn save(
     window: &WebviewWindow,
+    title: &str,
     filters: &[Filter],
     suggested_name: &str,
     mut folder: Option<PathBuf>,
@@ -37,7 +39,7 @@ pub async fn save(
     let _guard = OnlyDialog::new()?;
     let mut name = with_extension(Path::new(&clean_name(suggested_name)), filters);
     loop {
-        let mut dialog = dialog(window, filters).set_file_name(name.to_string_lossy());
+        let mut dialog = dialog(window, title, filters).set_file_name(name.to_string_lossy());
         if let Some(folder) = &folder {
             dialog = dialog.set_directory(folder);
         }
@@ -56,8 +58,9 @@ pub async fn save(
     }
 }
 
-fn dialog(window: &WebviewWindow, filters: &[Filter]) -> AsyncFileDialog {
-    let mut dialog = AsyncFileDialog::new().set_parent(window);
+/// `title`: only Windows has one of its own, and that is in the language of the system.
+fn dialog(window: &WebviewWindow, title: &str, filters: &[Filter]) -> AsyncFileDialog {
+    let mut dialog = AsyncFileDialog::new().set_parent(window).set_title(title);
     for filter in filters {
         dialog = dialog.add_filter(&filter.label, &filter.extensions);
     }

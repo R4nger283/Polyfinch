@@ -45,7 +45,12 @@ async function draw(app: Page, from: Point, to: Point) {
   await settle(app);
 }
 async function drawAcross(app: Page, from = LEFT, to = RIGHT): Promise<[Point, Point]> {
-  const ends: [Point, Point] = [await pagePoint(app, from), await pagePoint(app, to)];
+  // On whole pixels, where WebKit would put them anyway.
+  const place = async (at: typeof from) => {
+    const { x, y } = await pagePoint(app, at);
+    return { x: Math.round(x), y: Math.round(y) };
+  };
+  const ends: [Point, Point] = [await place(from), await place(to)];
   await draw(app, ...ends);
   return ends;
 }

@@ -134,6 +134,7 @@ function SaveButtons({ draft }: { draft: Draft }) {
   async function save() {
     try {
       const file = await platform.chooseSavePlace({
+        title: t('recorder.save'),
         filters: [{ label: t('recorder.fileKind'), extensions: ['json'] }],
         suggestedName: 'lesson.json',
       });

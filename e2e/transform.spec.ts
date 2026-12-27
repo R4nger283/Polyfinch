@@ -48,7 +48,8 @@ test('an object is dragged along the ground, in one step, also when it was not s
 }) => {
   await pull(app, [0, 0, 1], [0.8, -0.6, 1]);
   await expect(label(app)).toContainText('X');
-  await expect(label(app)).toContainText('80 cm');
+  // WebKit knows only whole pixels, which are 5 mm here.
+  await expect(label(app)).toContainText(/\b(79,[5-9]\d*|80(,[0-4]\d*)?) cm/);
   await app.mouse.up();
   await expect(label(app)).toHaveCount(0);
   expect(await position(app)).toEqual(near([0.8, -0.6, 0]));
@@ -191,7 +192,7 @@ test('what is dragged docks at the corners, edges and faces of other things', as
   // Without anything near by it moves freely, not from place to place.
   await pull(app, [0.4, -0.4, 1], [1.4, -1.4, 1]);
   await expect(mark).toHaveCount(0);
-  expect(await position(app)).toEqual(near([1, -1, 0], 2));
+  expect(await position(app)).toEqual(near([1, -1, 0]));
   await app.keyboard.press('Escape');
   await app.mouse.up();
 

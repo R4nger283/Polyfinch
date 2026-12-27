@@ -27,7 +27,17 @@ export interface OpenedFile {
   bytes: Uint8Array;
 }
 
+export interface OpenOptions {
+  /** Of the dialog. */
+  title: string;
+  filters: FileFilter[];
+  /** A file with more bytes is refused as `file.tooLarge` before it is read. */
+  limit?: number;
+}
+
 export interface SaveOptions {
+  /** Of the dialog. */
+  title: string;
   filters: FileFilter[];
   /** Any text; characters that a file name cannot have are replaced. */
   suggestedName: string;
@@ -142,12 +152,12 @@ export interface Platform {
 
   // Files. Everything here rejects with a `PlatformError`, whose code is also an i18n key.
 
+  /** Shows the "Open" dialog. Null when the user cancelled. */
+  openFile(options: OpenOptions): Promise<OpenedFile | null>;
   /**
-   * Shows the "Open" dialog. Null when the user cancelled. A file with more than `limit` bytes is
-   * refused as `file.tooLarge` before it is read; the same is true for `readFile`.
+   * Reads a file again: a recent one, a dropped one, or one that was opened before. One with more
+   * than `limit` bytes is refused as `file.tooLarge` before it is read.
    */
-  openFile(filters: FileFilter[], limit?: number): Promise<OpenedFile | null>;
-  /** Reads a file again: a recent one, a dropped one, or one that was opened before. */
   readFile(file: FileRef, limit?: number): Promise<OpenedFile>;
   /** Shows the "Save as" dialog and writes nothing yet. Null when the user cancelled. */
   chooseSavePlace(options: SaveOptions): Promise<FileRef | null>;
@@ -198,8 +208,11 @@ export interface Platform {
 
 /** What came out of the search; the names are a contract with `src-tauri/src/updates.rs`. */
 export type UpdateSearch =
-  /** Downloaded. It is installed when the program closes. */
-  | { kind: 'ready'; version: string }
+  /**
+   * Downloaded. It is installed when the program closes; with `byHand` only by `restart`, because
+   * the system asks for a password then (a `.deb` in Linux).
+   */
+  | { kind: 'ready'; version: string; byHand?: boolean }
   | {
       kind:
         | 'upToDate'

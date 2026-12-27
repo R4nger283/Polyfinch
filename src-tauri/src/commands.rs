@@ -66,9 +66,10 @@ pub fn read_log(app: AppHandle) -> Result<Vec<String>, FileError> {
 pub async fn choose_file_to_open(
     window: WebviewWindow,
     files: State<'_, Files>,
+    title: String,
     filters: Vec<Filter>,
 ) -> Result<Option<FileRef>, FileError> {
-    let path = dialogs::open(&window, &filters).await?;
+    let path = dialogs::open(&window, &title, &filters).await?;
     Ok(path.map(|path| files.grant(&path)))
 }
 
@@ -77,6 +78,7 @@ pub async fn choose_file_to_open(
 pub async fn choose_save_place(
     window: WebviewWindow,
     files: State<'_, Files>,
+    title: String,
     filters: Vec<Filter>,
     suggested_name: String,
     near: Option<String>,
@@ -85,7 +87,7 @@ pub async fn choose_save_place(
         Some(id) => files.path(&id)?.parent().map(PathBuf::from),
         None => None,
     };
-    let path = dialogs::save(&window, &filters, &suggested_name, folder).await?;
+    let path = dialogs::save(&window, &title, &filters, &suggested_name, folder).await?;
     Ok(path.map(|path| files.grant_writing(&path)))
 }
 

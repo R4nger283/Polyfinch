@@ -13,7 +13,8 @@ export function UpdateNote() {
     <div className="flex flex-col items-start gap-2">
       {/* Always there: screen readers only announce changes inside an existing status region. */}
       <p role="status" data-tutorial-id="about.update" className="empty:hidden">
-        {isReady && t('update.ready', { version: update.version })}
+        {isReady &&
+          t(update.byHand ? 'update.readyByHand' : 'update.ready', { version: update.version })}
         {update && !isReady && t(`update.${update.kind}`)}
       </p>
       {update?.kind !== 'searching' && update?.kind !== 'notInstalled' && (

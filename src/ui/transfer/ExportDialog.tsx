@@ -60,6 +60,7 @@ export function ExportDialog({ context }: { context: ToolContext }) {
     const options = { format: id, names, unit, up, plate, separate, ...(objects && { objects }) };
     try {
       const file = await platform.chooseSavePlace({
+        title: t('tool.exportFile.name'),
         filters: [
           { label: `${t(`export.format.${id}`)} (.${extension})`, extensions: [extension] },
         ],

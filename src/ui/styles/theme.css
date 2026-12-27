@@ -24,6 +24,8 @@
   --on-accent: #0b2018;
   --selection: #ff9d42;
   --guide: #62aeff;
+  /* The colour of --soft; a picture cannot use a variable. */
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23adbdb6' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 4.75 3 3 3-3'/%3E%3C/svg%3E");
 
   --viewport-bg: #26352f;
   --viewport-grid: #34463f;
@@ -59,6 +61,7 @@
   --on-accent: #ffffff;
   --selection: #a04600;
   --guide: #154f9f;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23485a52' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 4.75 3 3 3-3'/%3E%3C/svg%3E");
 
   --viewport-bg: #b6c8be;
   --viewport-grid: #a4b7ac;
@@ -331,6 +334,14 @@
 
   .field {
     @apply min-h-8 w-full min-w-0 rounded-lg border border-line bg-bench px-2 text-body tabular-nums text-ink;
+  }
+  /* An arrow of our own: the one of WebKit (Linux, macOS) is wider and cuts off the text. */
+  select.field {
+    @apply appearance-none pr-5;
+    background-image: var(--chevron);
+    background-position: right 0.3rem center;
+    background-repeat: no-repeat;
+    background-size: 0.75rem;
   }
   /* The letter of the axis stands inside the field, which saves a line in a low window. */
   .field-with-letter {
