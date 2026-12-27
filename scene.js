@@ -20,22 +20,25 @@
     }
     gl.bindAttribLocation(p, 0, 'position');
     gl.bindAttribLocation(p, 1, 'normal');
+    gl.bindAttribLocation(p, 2, 'redGreen');
+    gl.bindAttribLocation(p, 3, 'blue');
     gl.linkProgram(p);
     return p;
   };
   const uniform = (p, name) => gl.getUniformLocation(p, name);
   // `flat` presses the model onto the ground along the light: that is its shadow.
   const solid = program(
-    `attribute vec3 position, normal; uniform mat4 view; uniform float size, flat_; varying vec3 n;
+    `attribute vec3 position, normal; attribute vec2 redGreen; attribute float blue;
+     uniform mat4 view; uniform float size, flat_; varying vec3 n, color;
      void main() { vec3 p = position * size; p.xy += vec2(.62, .22) * p.z * flat_; p.z *= 1. - flat_;
-       p.z += flat_ * .002; n = normal; gl_Position = view * vec4(p, 1.); }`,
-    `uniform float flat_; varying vec3 n;
+       p.z += flat_ * .002; n = normal; color = vec3(redGreen, blue); gl_Position = view * vec4(p, 1.); }`,
+    `uniform float flat_; varying vec3 n, color;
      void main() { if (flat_ > .5) { gl_FragColor = vec4(.02, .08, .09, .5); return; }
        vec3 m = normalize(n); float key = max(dot(m, normalize(vec3(-.62, -.22, 1.))), 0.);
        float sky = .5 + .5 * m.z; float back = max(dot(m, normalize(vec3(.8, -.6, .1))), 0.);
-       // Belly where the light falls, wing where it does not, a little of the crown from behind.
-       vec3 c = mix(vec3(.07, .36, .37), vec3(.99, .935, .84), smoothstep(.02, .95, .30 * sky + .82 * key));
-       c += vec3(.36, .66, .55) * back * back * .3;
+       // Warm where the light falls, the green of the ground where it does not.
+       vec3 c = color * mix(vec3(.34, .50, .52), vec3(1.05, 1.02, .97), smoothstep(.02, .95, .30 * sky + .82 * key));
+       c += (.25 + .75 * color) * vec3(.36, .66, .55) * back * back * .3;
        gl_FragColor = vec4(c, 1.); }`,
   );
   const lines = program(
@@ -79,7 +82,7 @@
     if (i === 0 || slides[i].asked) return;
     slides[i].asked = true;
     const script = document.createElement('script');
-    script.src = `${base}models/${slides[i].id}.js`;
+    script.src = `${base}models/${slides[i].id}.js?2`;
     script.onerror = () => (slides[i].asked = false);
     document.head.append(script);
   };
@@ -144,6 +147,10 @@
     gl.bindBuffer(gl.ARRAY_BUFFER, slide.buffer);
     gl.vertexAttribPointer(0, 3, gl.SHORT, true, 12, 0);
     gl.vertexAttribPointer(1, 3, gl.BYTE, true, 12, 8);
+    gl.enableVertexAttribArray(2);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(2, 2, gl.UNSIGNED_BYTE, true, 12, 6);
+    gl.vertexAttribPointer(3, 1, gl.UNSIGNED_BYTE, true, 12, 11);
     gl.uniform1f(uniform(solid, 'flat_'), 1);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -157,6 +164,8 @@
     gl.disable(gl.BLEND);
     gl.uniform1f(uniform(solid, 'flat_'), 0);
     gl.drawArrays(gl.TRIANGLES, 0, slide.count);
+    gl.disableVertexAttribArray(2);
+    gl.disableVertexAttribArray(3);
   }
 
   function frame(now) {
