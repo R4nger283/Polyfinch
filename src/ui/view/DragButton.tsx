@@ -81,7 +81,7 @@ export function DragButton({ tutorialId, nameKey, descriptionKey, icon, onDrag }
             notify({ kind: 'holdAndDrag' });
           }
         }}
-        className="overlay-button cursor-grab touch-none data-[dragging=true]:cursor-grabbing data-[dragging=true]:bg-accent data-[dragging=true]:text-on-accent"
+        className="nav-tile cursor-grab touch-none data-[dragging=true]:cursor-grabbing data-[dragging=true]:bg-accent data-[dragging=true]:text-on-accent"
       >
         {icon}
         {t(nameKey)}

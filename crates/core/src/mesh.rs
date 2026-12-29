@@ -35,6 +35,9 @@ pub struct MeshData {
     slot_count: usize,
     /// Edges of faces with a look of their own: the lower point first, sorted, each once.
     edge_looks: Arc<Vec<EdgeLook>>,
+    /// For every corner its place in the picture that a face may show: 0 to 1 is once across it,
+    /// from the left and from below. Empty when nobody has laid it out.
+    uvs: Arc<Vec<[f32; 2]>>,
     /// What it was written from. Every other change makes it a shape like any other, so all that
     /// builds or changes a mesh leaves this out.
     text: Option<Arc<Text>>,
@@ -159,6 +162,8 @@ pub enum MeshError {
     SmoothMismatch,
     #[error("the look number {number} belongs to no edge of a face or comes twice")]
     WrongLook { number: usize },
+    #[error("there must be one place in the picture for each corner, all of them finite numbers")]
+    WrongUvs,
 }
 
 impl MeshError {
@@ -173,6 +178,7 @@ impl MeshError {
             Self::WrongEdge { .. } => "mesh.wrongEdge",
             Self::SmoothMismatch => "mesh.smoothMismatch",
             Self::WrongLook { .. } => "mesh.wrongLook",
+            Self::WrongUvs => "mesh.wrongUvs",
         }
     }
 }
@@ -233,6 +239,7 @@ impl MeshData {
             slots: Arc::default(),
             slot_count: 1,
             edge_looks: Arc::default(),
+            uvs: Arc::default(),
             text: None,
             links: KnownLinks::default(),
         };
@@ -333,6 +340,13 @@ impl MeshData {
         Ok(self)
     }
 
+    /// Where the corners are in a picture: one place for each of them, or none at all.
+    pub fn with_uvs(mut self, uvs: Vec<[f32; 2]>) -> Result<Self, MeshError> {
+        self.uvs = Arc::new(uvs);
+        self.validate_uvs()?;
+        Ok(self)
+    }
+
     /// Remembers what it was written from. The last thing to say about a mesh: whatever comes
     /// later forgets it.
     pub(crate) fn with_text(mut self, text: Option<Arc<Text>>) -> Self {
@@ -417,7 +431,17 @@ impl MeshData {
         }
     }
 
+    fn validate_uvs(&self) -> Result<(), MeshError> {
+        let is_whole = self.uvs.is_empty() || self.uvs.len() == self.corners.len();
+        let is_wrong = |uv: &[f32; 2]| uv.iter().any(|value| !value.is_finite());
+        if !is_whole || self.uvs.iter().any(is_wrong) {
+            return Err(MeshError::WrongUvs);
+        }
+        Ok(())
+    }
+
     fn validate_extras(&self) -> Result<(), MeshError> {
+        self.validate_uvs()?;
         let mut last = None;
         for (edge, &[a, b]) in self.loose_edges.iter().enumerate() {
             if a >= b || b as usize >= self.points.len() || last >= Some([a, b]) {
@@ -536,6 +560,21 @@ impl MeshData {
         look_in(&self.edge_looks, a, b)
     }
 
+    /// The places of all corners in a picture; empty if nobody has laid the mesh out.
+    pub fn uvs(&self) -> &[[f32; 2]] {
+        &self.uvs
+    }
+
+    /// Those of one face; none if the mesh has none.
+    pub(crate) fn uvs_of(&self, face: usize) -> &[[f32; 2]] {
+        let range = self
+            .face_starts
+            .get(face)
+            .zip(self.face_starts.get(face + 1));
+        let uvs = range.and_then(|(&start, &end)| self.uvs.get(start as usize..end as usize));
+        uvs.unwrap_or_default()
+    }
+
     pub fn point_count(&self) -> usize {
         self.points.len()
     }
@@ -571,11 +610,13 @@ impl MeshData {
             && same(&self.loose_edges, &other.loose_edges)
     }
 
-    /// Its faces and edges are smooth or sharp like those of the other one, and in the same slots.
+    /// Its faces and edges are smooth or sharp like those of the other one, in the same slots, and
+    /// show the same parts of a picture.
     pub(crate) fn looks_like(&self, other: &Self) -> bool {
         same(&self.smooth, &other.smooth)
             && same(&self.slots, &other.slots)
             && same(&self.edge_looks, &other.edge_looks)
+            && same(&self.uvs, &other.uvs)
     }
 
     /// The table of [`Topology`](crate::edit::Topology), if somebody has it.
@@ -604,6 +645,7 @@ impl MeshData {
             + size(&self.smooth, other.map(|mesh| &mesh.smooth))
             + size(&self.slots, other.map(|mesh| &mesh.slots))
             + size(&self.edge_looks, other.map(|mesh| &mesh.edge_looks))
+            + size(&self.uvs, other.map(|mesh| &mesh.uvs))
     }
 }
 

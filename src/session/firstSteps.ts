@@ -11,7 +11,8 @@ export function takeFirstSteps(session: CoreSession): void {
   const look = () => {
     session.objects().forEach(({ meshId }) => {
       const nothing = () => undefined;
-      session.withMeshDrawing(meshId, { isKnown: false, withLines: false }, nothing);
+      const view = { isKnown: false, withLines: false, withUvs: false };
+      session.withMeshDrawing(meshId, view, nothing);
       while (session.withMoreOfMesh({ room: nothing, part: nothing }));
     });
     session.groups();

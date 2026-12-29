@@ -33,7 +33,10 @@ function findOrReveal(id: string, situation: { level: Level; isEditing: boolean 
   const tool = tools.find(({ tutorialId }) => tutorialId === id);
   // It may be in a menu, which has just been opened.
   const names = tool ? taughtAs(tool) : [id];
-  const all = [...names, ...revealersOf(id, tools, situation)];
+  const ways = [...names, ...revealersOf(id, tools, situation)];
+  // All panels may have been hidden to make room.
+  const isInPanel = ways.some((way) => way.startsWith('panel.'));
+  const all = isInPanel ? [...ways, 'tool.sidePanels'] : ways;
   return all.find((candidate) => findOnScreen(candidate));
 }
 

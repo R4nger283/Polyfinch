@@ -1,10 +1,12 @@
 /** The colour of what is selected. The ready ones are in the properties (`PaintSection.tsx`). */
-import { MixColorIcon, TakeColorIcon } from '../icons';
+import { Image } from 'lucide-react';
+import { CoverIcon, MixColorIcon, TakeColorIcon } from '../icons';
 import { useUi } from '../state/store';
 import { defineTool } from '../tools/editTools';
 import { goToProperty } from '../tools/goToProperty';
 import type { ToolDefinition } from '../tools/registry';
-import { refusePictures } from '../tools/selected';
+import { refusePictures, selectedIds } from '../tools/selected';
+import { putChosenPicture } from './chosenPicture';
 
 const inProperties = { command: 'object.setMaterial', group: 'color', level: 'basic' } as const;
 
@@ -43,5 +45,21 @@ export const colorTools: readonly ToolDefinition[] = [
       },
     ),
     isOn: ({ activeTool }) => activeTool === 'takeColor',
+  },
+  {
+    ...{ id: 'coverWithPicture', command: 'object.setTexture', icon: CoverIcon },
+    ...{ i18nKey: 'tool.coverWithPicture', tutorialId: 'tool.coverWithPicture' },
+    ...{ level: 'basic', group: 'picture', shortcut: { code: 'F3', shift: true } },
+    run(context) {
+      void putChosenPicture(context);
+    },
+  },
+  {
+    ...{ id: 'pictureToPlane', command: 'image.toPlane', icon: Image },
+    ...{ i18nKey: 'tool.pictureToPlane', tutorialId: 'tool.pictureToPlane' },
+    ...{ level: 'basic', group: 'card', shortcut: { code: 'F4', shift: true }, mode: 'object' },
+    run({ session }) {
+      session.execute({ name: 'image.toPlane', params: { objects: selectedIds(session) } });
+    },
   },
 ];

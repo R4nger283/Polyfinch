@@ -55,7 +55,7 @@ export function GuideStrip({ context }: { context: ToolContext | null }) {
     return snapTo !== 'grid' && (tool === 'move' || tool === 'extrude') ? 'dock' : 'snap';
   };
   return (
-    <footer className="flex min-h-10 shrink-0 items-center gap-5">
+    <footer className="slim-strip flex min-h-8 shrink-0 items-center gap-4">
       {lessonsTool && (
         <ToolButton
           tool={lessonsTool}
@@ -66,7 +66,10 @@ export function GuideStrip({ context }: { context: ToolContext | null }) {
         />
       )}
       {/* Never hidden: screen readers only announce changes inside an existing status region. */}
-      <p role="status" className="flex items-center gap-2 text-body font-medium empty:-ml-5">
+      <p
+        role="status"
+        className="flex items-center gap-2 text-body leading-4 font-medium empty:-ml-4"
+      >
         {notice && (
           <>
             <Info size={18} aria-hidden className="shrink-0 text-accent" />
@@ -198,6 +201,7 @@ function noticeText(notice: Notice, t: TFunction): string {
     case 'saved':
     case 'imported':
     case 'pictureAdded':
+    case 'coveredWith':
     case 'editingEnded':
     case 'exported':
     case 'shapeKept':
@@ -211,6 +215,10 @@ function noticeText(notice: Notice, t: TFunction): string {
       return t('notice.copied', { count: notice.count });
     case 'updateReady':
       return t(notice.byHand ? 'notice.updateByHand' : 'update.ready', { version: notice.version });
+    case 'updateMissed':
+      return t(notice.noPassword ? 'notice.updateNoPassword' : 'notice.updateMissed', {
+        version: notice.version,
+      });
     case 'cleaned':
       return t(`notice.cleaned.${notice.tool}`, { count: notice.count });
     case 'foundNothing':

@@ -56,11 +56,39 @@ test('a click makes the selected object of a ready material', async ({ app }) =>
 test('every ready material has a picture', async ({ app }) => {
   await takeCube(app);
   const pictures = app.locator('[data-tutorial-id^="material."] img');
-  await expect(pictures).toHaveCount(16);
-  const widths = await pictures.evaluateAll((all) =>
-    all.map((it) => (it as HTMLImageElement).naturalWidth),
-  );
-  expect(widths.every((width) => width > 0)).toBe(true);
+  await expect(pictures).toHaveCount(24);
+  const missing = () =>
+    pictures.evaluateAll(
+      (all) => all.filter((it) => (it as HTMLImageElement).naturalWidth === 0).length,
+    );
+  await expect.poll(missing).toBe(0);
+});
+
+test('a click covers the selected object with bricks', async ({ app }) => {
+  await takeCube(app);
+  const brick = byId(app, 'material.brick');
+  await brick.click();
+  await expect(brick).toHaveAttribute('aria-pressed', 'true');
+  // Bumps and gloss are only there in this view.
+  await expect(byId(app, 'tool.material')).toHaveAttribute('aria-pressed', 'true');
+  const patterns = () =>
+    app.evaluate(() => window.__polyfinch!.session.materials().map(({ pattern }) => pattern));
+  expect(await patterns()).toEqual(['brick']);
+
+  // A colour tints them, and pressed once more they are as they were.
+  await byId(app, 'color.ready.blue').click();
+  await expect(brick).toHaveAttribute('aria-pressed', 'true');
+  expect(await looks(app)).toMatchObject([{ color: '#3d86d8' }]);
+  await brick.click();
+  await expect.poll(() => looks(app)).toMatchObject([{ color: '#ffffff' }]);
+
+  await byId(app, 'material.gold').click();
+  await expect(brick).toHaveAttribute('aria-pressed', 'false');
+  const [gold] = await looks(app);
+  expect(gold).toMatchObject({ metallic: 1, color: '#ffcb57' });
+  expect(gold).not.toHaveProperty('texture');
+  for (let step = 0; step < 4; step += 1) await undo(app);
+  expect(await materialsOf(app)).toEqual([[]]);
 });
 
 test('a material is dragged onto an object that is not selected', async ({ app }) => {
@@ -84,7 +112,13 @@ test('a material is dragged onto an object that is not selected', async ({ app }
   await undo(app);
   expect(await materialsOf(app)).toEqual([[], []]);
 
-  // A colour goes the same way.
+  // Metal plates go the same way.
+  await pull(app, 'material.panel', [3, 0, 1]);
+  await app.mouse.up();
+  expect(await looks(app)).toMatchObject([{ color: '#ffffff', texture: {} }]);
+  await undo(app);
+
+  // So does a colour.
   await pull(app, 'color.ready.blue', [3, 0, 1]);
   await app.mouse.up();
   expect(await looks(app)).toMatchObject([{ color: '#3d86d8' }]);

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use super::body::Body;
 use super::space::{Space, area_normal, exact};
 use super::topology::Sets;
+use super::uvs::{Picture, uvs_or_plain};
 use crate::mesh::{FaceLook, Look, MeshData, sides};
 use crate::modifiers::MAX_PARTS;
 use crate::transform::Transform;
@@ -364,6 +365,8 @@ struct Assembly {
     origins: Vec<(u32, u32)>,
     face_looks: Vec<FaceLook>,
     looks: Vec<([u32; 2], Look)>,
+    /// For every corner its place in the picture; empty if none of the bodies has one.
+    uvs: Vec<[f32; 2]>,
 }
 
 impl Assembly {
@@ -440,6 +443,7 @@ impl Assembly {
             origins: vec![],
             face_looks: vec![],
             looks: vec![],
+            uvs: vec![],
         };
         for ((number, face), parts) in parts {
             let body = bodies.get(number as usize)?;
@@ -455,7 +459,33 @@ impl Assembly {
             }
         }
         all.find_looks(bodies);
+        all.find_uvs(bodies, own);
         Some(all)
+    }
+
+    /// What is left of a face shows what was there before. Where one body cuts into another, the
+    /// new walls are faces of its own, turned inside out.
+    fn find_uvs(&mut self, bodies: &[Body], own: Space) {
+        if bodies.iter().all(|body| body.mesh.uvs().is_empty()) {
+            return;
+        }
+        let shown: Vec<_> = bodies.iter().map(|body| uvs_or_plain(body.mesh)).collect();
+        // Parts of the same face come one after the other.
+        let mut last: Option<((u32, u32), Option<Picture>)> = None;
+        for (corners, &origin) in self.faces.iter().zip(&self.origins) {
+            if last.as_ref().is_none_or(|(of, _)| *of != origin) {
+                let (body, face) = (origin.0 as usize, origin.1 as usize);
+                let picture = bodies
+                    .get(body)
+                    .and_then(|body| body.picture(face, &shown[origin.0 as usize]));
+                last = Some((origin, picture));
+            }
+            let picture = last.as_ref().and_then(|(_, picture)| picture.as_ref());
+            self.uvs.extend(corners.iter().map(|&point| {
+                let place = own.to_world(self.points[point as usize]);
+                picture.map_or([0.0; 2], |it| it.at(place).as_vec2().to_array())
+            }));
+        }
     }
 
     /// Edges look as before. Where the surface of one body ends at that of another one there is
@@ -493,6 +523,7 @@ impl Assembly {
             faces,
             mut looks,
             face_looks,
+            uvs,
             ..
         } = self;
         let mut points = vec![];
@@ -537,11 +568,24 @@ impl Assembly {
         let mesh = MeshData::new(points, starts, corners).ok()?;
         let mesh = mesh.with_loose_edges(edges).ok()?;
         let mesh = mesh.with_face_looks(face_looks).ok()?;
-        mesh.with_edge_looks(looks).ok()
+        let mesh = mesh.with_edge_looks(looks).ok()?;
+        mesh.with_uvs(uvs).ok()
     }
 }
 
 impl Body<'_> {
+    /// A face with its part of the picture, as large as the body stands there.
+    fn picture(&self, face: usize, uvs: &[[f32; 2]]) -> Option<Picture> {
+        let corners = self.mesh.face(face)?;
+        let start = *self.mesh.face_starts().get(face)? as usize;
+        let places = corners.iter().map(|&point| {
+            let point = *self.point_of.get(point as usize)?;
+            self.points.get(point as usize).copied()
+        });
+        let places: Option<Vec<_>> = places.collect();
+        Picture::of(&places?, uvs.get(start..start + corners.len())?)
+    }
+
     /// The looks of its edges, by the two faces there.
     fn looks(&self) -> HashMap<(u32, u32), Look> {
         let mut looks = HashMap::new();

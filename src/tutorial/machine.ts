@@ -4,6 +4,7 @@
  */
 import type { Command, ObjectId } from '../session';
 import { checks, passes } from './checks/index.ts';
+import { startNames } from './names';
 import { findObject, resolveValue } from './refs';
 import type {
   Aliases,
@@ -68,8 +69,11 @@ export const stepOf = ({ lesson, index }: Running): LessonStep => {
 };
 
 export function begin(lesson: Lesson, now: Facts, time: number): State {
-  const [first] = now.objects;
-  return enter(lesson, 0, first ? { start: [first.id] } : {}, [], now, time);
+  const names = startNames.flatMap((name, index) => {
+    const object = now.objects[index];
+    return object ? [[name, [object.id]] as const] : [];
+  });
+  return enter(lesson, 0, Object.fromEntries(names), [], now, time);
 }
 
 /** Goes to a step, and past it if the scene already is as it should be. */

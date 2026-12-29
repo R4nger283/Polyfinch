@@ -7,9 +7,9 @@
 use polyfinch_core::io::{self, ExportOptions, ImportWarning, Imported};
 use polyfinch_core::{
     Change, Clip, Command, CoreError, Counter, Document, Drawing, Drawn, EditBuffers, EditUpdate,
-    FaceDirections, HistoryInfo, Image, ImageId, KnifePlace, Listed, MeshId, More, NewImage,
-    ObjectId, Packing, Parcel, PrintCheck, PrintOptions, RenderBuffers, RenderPart, Room, SoftArea,
-    Source, fits_plate, repack, thumbnail,
+    FaceDirections, HistoryInfo, Image, ImageBytes, ImageId, KnifePlace, Listed, MeshId, More,
+    NewImage, ObjectId, Packing, Parcel, PrintCheck, PrintOptions, RenderBuffers, RenderPart, Room,
+    SoftArea, Source, Wanted, fits_plate, lay_out_ahead, repack, thumbnail,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -148,7 +148,7 @@ impl Calculator {
     }
 }
 
-// The next five need no session: bytes in, bytes out. A worker can do them with a core of its own
+// The next six need no session: bytes in, bytes out. A worker can do them with a core of its own
 // while the window stays responsive.
 
 /// Reads a file of another program. `options` is JSON of `ImportOptions`; the answer is for
@@ -159,6 +159,14 @@ pub fn read_file(bytes: &[u8], options: &str, on_progress: &OnProgress) -> Resul
     let imported = io::import_with_progress(bytes, &from_json(options)?, &tell);
     let parcel = imported.and_then(|imported| imported.to_parcel());
     to_bytes(&parcel.map_err(throw)?)
+}
+
+/// Answers a question of `Session.prepare`, for `Session.takePrepared`. `on_progress` hears now and
+/// then how much is done, from 0 to 1.
+#[wasm_bindgen(js_name = layOut)]
+pub fn lay_out(question: &Bytes, on_progress: &OnProgress) -> Result<Bytes, JsValue> {
+    let tell = |part: f32| on_progress.tell(&JsValue::NULL, part);
+    to_bytes(&lay_out_ahead(Unread::of(question), &tell).map_err(throw)?)
 }
 
 /// Writes a file for other programs. `file` is a `.polyfinch` file such as `Session.snapshot`
@@ -289,6 +297,7 @@ struct RenderPartPlaces {
     indices: (usize, usize),
     lines: (usize, usize),
     slots: (usize, usize),
+    uvs: (usize, usize),
 }
 
 impl RenderPartPlaces {
@@ -300,6 +309,7 @@ impl RenderPartPlaces {
             indices: place(&part.indices),
             lines: place(&part.lines),
             slots: place(&part.slots),
+            uvs: place(&part.uvs),
         }
     }
 }
@@ -558,6 +568,14 @@ impl Session {
         let objects: Vec<ObjectId> = from_json(objects)?;
         let rest = self.session.settled().rest_of(&objects);
         to_json(&rest.map_err(throw)?)
+    }
+
+    /// How much room these objects take together along X, Y and Z, in metres.
+    #[wasm_bindgen(js_name = roomOf)]
+    pub fn room_of(&self, objects: &str) -> Result<String, JsValue> {
+        let objects: Vec<ObjectId> = from_json(objects)?;
+        let room = self.session.document().room_of(&objects);
+        to_json(&room.map_err(throw)?)
     }
 
     /// The box that `object.align` lines these objects up with, or `null`; as before a drag.
@@ -869,6 +887,21 @@ impl Session {
         to_json(&self.session.fail_errand())
     }
 
+    /// What to calculate elsewhere before this command is executed: a question for `layOut`, whose
+    /// answer goes to `takePrepared`. `undefined` when the command does not take long.
+    pub fn prepare(&mut self, command: &str) -> Result<Option<Bytes>, JsValue> {
+        let question = self.session.prepare(&from_json(command)?).map_err(throw)?;
+        question.as_ref().map(to_bytes).transpose()
+    }
+
+    /// Changes nothing yet, but then the command is quick.
+    #[wasm_bindgen(js_name = takePrepared)]
+    pub fn take_prepared(&mut self, answer: &Bytes) -> Result<(), JsValue> {
+        self.session
+            .take_prepared(Unread::of(answer))
+            .map_err(throw)
+    }
+
     /// The graphics card has no memory for what is shown: the largest results of effects are made
     /// anew, with room for less. JSON of `Change`, or `null` if that would not help.
     #[wasm_bindgen(js_name = showLess)]
@@ -915,6 +948,31 @@ impl Session {
     #[wasm_bindgen(js_name = addImage)]
     pub fn add_image(&mut self, bytes: &[u8], image: &str) -> Result<String, JsValue> {
         let command = from_json::<NewImage>(image)?.into_command(bytes);
+        change_or_throw(self.session.execute(command))
+    }
+
+    /// Puts a picture on surfaces as one step: `object.setTexture` on these `objects`, or without
+    /// them `mesh.setTexture` on these `faces` or the selected ones, without sending the picture as
+    /// text. `bytes` is the unchanged PNG or JPEG file, `map` JSON of a `MapKind` unless the
+    /// picture is for the colours; answers with a `Change`.
+    #[wasm_bindgen(js_name = setTexture)]
+    pub fn set_texture(
+        &mut self,
+        bytes: &[u8],
+        objects: Option<String>,
+        faces: Option<Vec<u32>>,
+        map: Option<String>,
+    ) -> Result<String, JsValue> {
+        let data = ImageBytes::from(bytes);
+        let map = map.as_deref().map(from_json).transpose()?;
+        let command = match objects {
+            Some(objects) => Command::TextureObjects {
+                objects: from_json(&objects)?,
+                data,
+                map,
+            },
+            None => Command::TextureFaces { data, map, faces },
+        };
         change_or_throw(self.session.execute(command))
     }
 
@@ -1011,18 +1069,24 @@ impl Session {
     /// For the one window that draws the scene. `is_known`: it still has what it got for this
     /// mesh the last time. If only points have moved since, this answers with JSON of the places
     /// of `RenderPart`. Otherwise with `null`: it needs new buffers, and what belongs in there
-    /// comes from `prepareMoreOfMesh`, also the lines around the faces if they are wanted.
+    /// comes from `prepareMoreOfMesh`, also the lines around the faces and where the corners are in
+    /// a picture, if they are wanted.
     #[wasm_bindgen(js_name = prepareMeshDrawing)]
     pub fn prepare_mesh_drawing(
         &mut self,
         id: f64,
         is_known: bool,
         with_lines: bool,
+        with_uvs: bool,
     ) -> Result<String, JsValue> {
+        let wanted = Wanted {
+            lines: with_lines,
+            uvs: with_uvs,
+        };
         self.buffers = RenderBuffers::default();
         self.render_part = RenderPart::default();
         let document = self.session.document();
-        let drawing = self.drawn.mesh(document, mesh_id(id), is_known, with_lines);
+        let drawing = self.drawn.mesh(document, mesh_id(id), is_known, wanted);
         to_json(&match drawing.map_err(throw)? {
             Drawing::Whole(()) => None,
             Drawing::Part(part) => {

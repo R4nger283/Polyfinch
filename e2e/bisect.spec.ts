@@ -4,6 +4,7 @@ import { project } from '../src/viewport/camera';
 import { moved, rotated, type Vec3 } from '../src/viewport/vectors';
 import {
   byId,
+  chooseFrom,
   execute,
   getCamera,
   getEditInfo,
@@ -59,7 +60,7 @@ async function letGo(app: Page) {
   await settle(app);
 }
 async function choose(app: Page, id: string, value: string) {
-  await byId(app, `lastOperation.${id}`).selectOption(value);
+  await chooseFrom(app, `lastOperation.${id}`, value);
   await settle(app);
 }
 
@@ -217,7 +218,7 @@ test.describe('cutting with a plane', () => {
     // One line across the front, and all of the cube is still there.
     expect(await edited(app)).toMatchObject({ faces: 7, selected: 1, openEdges: 0 });
     expectOnLine(await distancesFrom(app, line), 2);
-    expect(await byId(app, 'lastOperation.part').inputValue()).toBe('both');
+    await expect(byId(app, 'lastOperation.part')).toHaveAttribute('data-value', 'both');
 
     await undo(app);
     expect((await edited(app)).selected).toBe(1);
@@ -269,7 +270,7 @@ test.describe('making both sides alike', () => {
       expect.closeTo(-1, 5),
       expect.closeTo(1, 5),
     ]);
-    expect(await byId(app, 'lastOperation.side').inputValue()).toBe('left');
+    await expect(byId(app, 'lastOperation.side')).toHaveAttribute('data-value', 'left');
     // The new side is selected.
     expect((await edited(app)).middle?.[0]).toBeGreaterThan(0.2);
     await byId(app, 'tool.mirrorEditing').click();
@@ -285,11 +286,13 @@ test.describe('making both sides alike', () => {
 
     await choose(app, 'side', 'left');
     expect((await only(app)).size[0]).toBeCloseTo(1, 5);
-    await expect(byId(app, 'lastOperation.side')).toHaveValue('left');
+    await expect(byId(app, 'lastOperation.side')).toHaveAttribute('data-value', 'left');
     await choose(app, 'side', 'right');
     // Front and back are alike already, which is no reason to forget what was there.
     await choose(app, 'sides', 'z');
-    await expect(byId(app, 'lastOperation.side').locator('option')).toHaveText(['Üst', 'Alt']);
+    await byId(app, 'lastOperation.side').click();
+    await expect(app.getByRole('menuitemradio')).toHaveText(['Üst', 'Alt']);
+    await app.keyboard.press('Escape');
     expect(await steps(app)).toEqual(before);
     await undo(app);
     expect((await only(app)).size[0]).toBeCloseTo(1.5, 5);

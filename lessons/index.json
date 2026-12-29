@@ -9,6 +9,11 @@
       "id": "efektler-baski",
       "title": { "tr": "Efektler ve 3D baskı", "en": "Effects and 3D printing" },
       "lessons": ["04-ucak", "05-vazo", "06-isimlik"]
+    },
+    {
+      "id": "renk-malzeme",
+      "title": { "tr": "Renk ve malzeme", "en": "Color and material" },
+      "lessons": ["07-lamba", "08-kulube"]
     }
   ]
 }

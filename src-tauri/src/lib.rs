@@ -24,7 +24,9 @@ use std::thread;
 
 use polyfinch_files::{disk, error};
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Context, DragDropEvent, Manager, RunEvent, Window, WindowEvent};
+use tauri::{
+    AppHandle, Context, DragDropEvent, Manager, PhysicalPosition, RunEvent, Window, WindowEvent,
+};
 
 use closing::{Decision, Watchers, WindowMessage};
 use files::Files;
@@ -132,6 +134,7 @@ pub fn run() -> tauri::Result<()> {
             commands::watch_window,
             commands::answer_close,
             commands::set_window_title,
+            commands::read_update_state,
             commands::search_update,
             commands::plan_update
         ])
@@ -176,10 +179,11 @@ fn on_window_event(window: &Window, event: &WindowEvent) {
             let message = match event {
                 DragDropEvent::Enter { .. } => WindowMessage::DragEntered,
                 DragDropEvent::Leave => WindowMessage::DragLeft,
-                DragDropEvent::Drop { paths, .. } => {
+                DragDropEvent::Drop { paths, position } => {
                     let files = window.state::<Files>();
                     WindowMessage::FilesDropped {
                         files: paths.iter().map(|path| files.grant(path)).collect(),
+                        place: in_page(window, *position),
                     }
                 }
                 _ => return,
@@ -189,6 +193,18 @@ fn on_window_event(window: &Window, event: &WindowEvent) {
         WindowEvent::Destroyed => forget_page(window.app_handle(), label),
         _ => {}
     }
+}
+
+/// GTK counts in the pixels of the page already, whatever the name of the type says.
+#[cfg(target_os = "linux")]
+fn in_page(_window: &Window, position: PhysicalPosition<f64>) -> [f64; 2] {
+    [position.x, position.y]
+}
+
+#[cfg(not(target_os = "linux"))]
+fn in_page(window: &Window, position: PhysicalPosition<f64>) -> [f64; 2] {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    [position.x / scale, position.y / scale]
 }
 
 fn close_if_silent(window: Window, number: u64) {

@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use crate::arrange::{AlignTo, Axis};
 use crate::command::{Command, ImportedMaterial, ImportedObject};
 use crate::counts::Counter;
-use crate::document::{Document, ObjectId};
+use crate::document::{Document, ImageId, ObjectId};
 use crate::drawing::tests::Window;
 use crate::edit::{
     AxisSide, BisectKeep, Combining, ElementKind, ElementTrait, Elements, ExtrudeWay, Falloff,
@@ -30,10 +30,10 @@ use crate::edit::{
 };
 use crate::errands::Calculator;
 use crate::error::CoreError;
-use crate::examples;
+use crate::examples::{self, PIXEL};
 use crate::file::Parcel;
 use crate::frames::{Around, Axes};
-use crate::image::{Facing, ImageDepth, ImageLook};
+use crate::image::{Facing, ImageBytes, ImageDepth, ImageLook};
 use crate::io::{ExportOptions, formats};
 use crate::journal::Patch;
 use crate::magnet::{SnapRest, SnapTo};
@@ -41,6 +41,7 @@ use crate::material::{Color, LookChange, MaterialId, MaterialLook, Paint};
 use crate::mesh::{Look, MeshData, sides};
 use crate::modifiers::{Beside, End, Modifier, WallSide};
 use crate::outline::{Outline, OutlineBody};
+use crate::patterns::Pattern;
 use crate::picking::Ray;
 use crate::printing::PrintOptions;
 use crate::screen::{ScreenArea, ScreenView};
@@ -48,7 +49,9 @@ use crate::session::Session;
 use crate::shapes::{Shape, cube, plane_grid};
 use crate::surfaces::{Footing, Side};
 use crate::text::{Text, TextAlign};
+use crate::texture::{MapKind, Maps, Texture, TextureAdjustment, TextureChange};
 use crate::transform::Transform;
+use crate::unwrap::{Layout, lay_out_ahead};
 
 mod promises;
 
@@ -144,6 +147,17 @@ impl Chance {
         match ids.is_empty() || self.one_in(50) {
             true => ObjectId(self.next() % (document.last_id() + 3)),
             false => self.pick(&ids),
+        }
+    }
+
+    /// Mostly the reference pictures, for commands that are only for them.
+    fn cards(&mut self, document: &Document) -> Vec<ObjectId> {
+        match self.one_in(3) {
+            true => self.objects(document),
+            false => {
+                let cards = document.object_ids().filter(|&id| document.is_card(id));
+                cards.collect()
+            }
         }
     }
 
@@ -454,14 +468,22 @@ impl Chance {
                         _ => vec![],
                     },
                 };
-                let material = |chance: &mut Self| ImportedMaterial {
-                    name: chance.text("Boya"),
-                    look: chance.material_look(),
+                let material = |chance: &mut Self| {
+                    let mut look = chance.material_look(document);
+                    if let Some(texture) = &mut look.texture {
+                        // Counted among those that come along. Now and then one that does not.
+                        texture.image = ImageId(u64::from(chance.one_in(10)));
+                    }
+                    ImportedMaterial {
+                        name: chance.text("Boya"),
+                        look,
+                    }
                 };
                 Command::ImportObjects {
                     meshes: vec![shape.unwrap_or_else(|_| odd_mesh()), painted],
                     objects: (0..self.below(4)).map(|_| object(self)).collect(),
                     materials: vec![material(self), material(self)],
+                    images: vec![ImageBytes::from(PIXEL)],
                     group: self.one_in(2).then(|| self.text("Grup")),
                 }
             }
@@ -526,17 +548,13 @@ impl Chance {
                     align: self.one_in(2).then_some(new.align),
                 }
             }
+            Command::ImagesToPlanes { .. } => Command::ImagesToPlanes {
+                objects: self.cards(document),
+            },
             Command::SetImageLook { .. } => {
                 let look = self.look();
-                let objects = match self.one_in(3) {
-                    true => self.objects(document),
-                    false => {
-                        let cards = document.object_ids().filter(|&id| document.is_card(id));
-                        cards.collect()
-                    }
-                };
                 Command::SetImageLook {
-                    objects,
+                    objects: self.cards(document),
                     opacity: self.one_in(2).then_some(look.opacity),
                     depth: self.one_in(2).then_some(look.depth),
                     mirrored: self.one_in(2).then_some(look.mirrored),
@@ -632,6 +650,15 @@ impl Chance {
                 objects: self.objects(document),
                 factor: self.positive() * 2.0,
                 pivot: self.lengths(),
+            },
+            Command::TextureObjects { data, .. } => Command::TextureObjects {
+                objects: self.objects(document),
+                data: data.clone(),
+                map: self.map_kind(),
+            },
+            Command::UnwrapObjects { .. } => Command::UnwrapObjects {
+                objects: self.objects(document),
+                layout: self.pick(&[Layout::Pieces, Layout::Square]),
             },
             Command::RepairObjects { .. } => Command::RepairObjects {
                 objects: self.objects(document),
@@ -967,11 +994,11 @@ impl Chance {
             },
             Command::AddMaterial { text, .. } => Command::AddMaterial {
                 text: self.text(text),
-                look: self.material_look(),
+                look: self.material_look(document),
             },
             Command::SetMaterial { .. } => Command::SetMaterial {
                 material: self.material(document),
-                look: self.material_look(),
+                look: self.material_look(document),
             },
             Command::RenameMaterial { text, .. } => Command::RenameMaterial {
                 material: self.material(document),
@@ -986,6 +1013,11 @@ impl Chance {
             },
             Command::PaintFaces { .. } => Command::PaintFaces {
                 paint: self.paint(document),
+                faces: self.one_in(4).then(|| vec![self.below(8) as u32]),
+            },
+            Command::TextureFaces { data, .. } => Command::TextureFaces {
+                data: data.clone(),
+                map: self.map_kind(),
                 faces: self.one_in(4).then(|| vec![self.below(8) as u32]),
             },
             Command::SetHole { .. } => Command::SetHole {
@@ -1210,7 +1242,7 @@ impl Chance {
     }
 
     /// Few different ones, so that some are the same.
-    fn material_look(&mut self) -> MaterialLook {
+    fn material_look(&mut self, document: &Document) -> MaterialLook {
         let glow = match self.one_in(3) {
             true => self.positive() * 3.0,
             false => 0.0,
@@ -1222,7 +1254,40 @@ impl Chance {
             metallic: self.pick(&[0.0, 0.0, 1.0]),
             roughness: self.pick(&[0.5, 0.5, 0.2, 1.5]),
             transparency: self.pick(&[0.0, 0.0, 0.0, 0.7]),
+            texture: self.one_in(3).then(|| self.texture(document)).flatten(),
         }
+    }
+
+    /// With a picture that is there, but for a few times.
+    fn texture(&mut self, document: &Document) -> Option<Texture> {
+        let ids: Vec<_> = document.images().map(|(id, _)| id).collect();
+        let image = match self.one_in(20) {
+            true => ImageId(self.below(100) as u64),
+            false if ids.is_empty() => return None,
+            false => self.pick(&ids),
+        };
+        Some(Texture {
+            image,
+            size: [self.positive() * self.size, self.positive() * self.size],
+            turn: self.number(),
+            shift: [self.number(), self.number()],
+            maps: Maps {
+                roughness: self.one_in(4).then_some(image),
+                bumps: self.one_in(4).then_some(image),
+                ..Maps::default()
+            },
+        })
+    }
+
+    /// Mostly none: then the picture is for the colours.
+    fn map_kind(&mut self) -> Option<MapKind> {
+        let kinds = [
+            MapKind::Roughness,
+            MapKind::Metallic,
+            MapKind::Bumps,
+            MapKind::Glow,
+        ];
+        self.one_in(3).then(|| self.pick(&kinds))
     }
 
     fn material(&mut self, document: &Document) -> MaterialId {
@@ -1237,13 +1302,19 @@ impl Chance {
         match self.below(8) {
             0 => Paint::Plain,
             1 | 2 => Paint::Material(self.material(document)),
-            3 | 4 => Paint::Change(self.look_change()),
-            _ => Paint::Look(self.material_look()),
+            3 | 4 => Paint::Change(self.look_change(document)),
+            5 if self.one_in(4) => Paint::Pattern(self.pick(&Pattern::ALL)),
+            _ => Paint::Look(self.material_look(document)),
         }
     }
 
-    fn look_change(&mut self) -> LookChange {
-        let look = self.material_look();
+    fn look_change(&mut self, document: &Document) -> LookChange {
+        let look = self.material_look(document);
+        let adjustment = TextureAdjustment {
+            width: self.one_in(2).then(|| self.positive() * self.size),
+            turn: self.one_in(2).then(|| self.number()),
+            shift: self.one_in(4).then(|| [self.number(), self.number()]),
+        };
         LookChange {
             color: self.one_in(3).then_some(look.color),
             metallic: self.one_in(3).then_some(look.metallic),
@@ -1251,6 +1322,12 @@ impl Chance {
             glow: self.one_in(3).then_some(look.glow),
             glow_color: look.glow_color,
             transparency: self.one_in(3).then_some(look.transparency),
+            texture: match look.texture {
+                Some(texture) => Some(TextureChange::Put(texture)),
+                None if self.one_in(8) => Some(TextureChange::Remove),
+                None if self.one_in(8) => self.map_kind().map(TextureChange::RemoveMap),
+                None => self.one_in(2).then_some(TextureChange::Adjust(adjustment)),
+            },
         }
     }
 
@@ -1407,6 +1484,17 @@ fn two_cubes() -> MeshData {
     MeshData::new(points, starts, corners.collect()).unwrap()
 }
 
+/// Every face shows a part of a picture, each one another.
+fn with_picture(mesh: MeshData) -> MeshData {
+    let corners = 0..mesh.corner_count() as u32;
+    let uvs = corners.map(|corner| {
+        let turn = f64::from(corner) * 2.4;
+        [turn.cos(), turn.sin()].map(|it| (it * f64::from(corner % 7)) as f32)
+    });
+    let uvs = uvs.collect();
+    mesh.with_uvs(uvs).unwrap()
+}
+
 const SCENES: usize = 8;
 
 fn start(scene: usize) -> Document {
@@ -1416,6 +1504,11 @@ fn start(scene: usize) -> Document {
         _ => Document::default(),
     };
     let mut add = |mesh: MeshData, transform| {
+        // Every other scene has pictures on its objects.
+        let mesh = match scene % 2 {
+            1 => with_picture(mesh),
+            _ => mesh,
+        };
         document.add_mesh_object("object.unnamed", mesh, transform);
     };
     let round = Shape::Cylinder {
@@ -1562,9 +1655,9 @@ fn check(document: &Document) {
             document.material(id).unwrap();
         }
     }
+    let in_use = document.images_in_use();
     for (id, _) in document.images() {
-        let mut cards = document.objects().filter_map(|(_, object)| object.image);
-        assert!(cards.any(|card| card.image == id), "a picture of nothing");
+        assert!(in_use.contains(&id), "a picture of nothing");
     }
     let members = document.members();
     for (id, _) in document.groups() {
@@ -1629,7 +1722,10 @@ impl Patient {
     fn act(&mut self, action: Action) {
         let session = &mut self.session;
         match action {
-            Action::Execute(command) => drop(session.execute(command)),
+            Action::Execute(command) => {
+                self.prepare(&command);
+                drop(self.session.execute(command));
+            }
             Action::Drag(commands) => {
                 for command in commands {
                     let _ = self.session.preview(command);
@@ -1663,6 +1759,20 @@ impl Patient {
             Action::Look(_) => {}
         }
         self.calculate();
+    }
+
+    /// Every other time somebody else lays out flat what the command needs, before it is carried
+    /// out.
+    fn prepare(&mut self, command: &Command) {
+        if self.chance.one_in(2) {
+            return;
+        }
+        // The command itself says what is wrong with it.
+        let Ok(Some(question)) = self.session.prepare(command) else {
+            return;
+        };
+        let answer = lay_out_ahead(&question.to_vec()[..], &|_| ()).unwrap();
+        self.session.take_prepared(&answer.to_vec()[..]).unwrap();
     }
 
     /// Now and then: asks, answers, or forgets what was asked.
@@ -2694,11 +2804,18 @@ fn a_file_with_any_wrong_value_is_refused_or_harmless() {
             glow_color: Some(Color([255; 3])),
             ..MaterialLook::default()
         };
+        let picture = |map| Command::TextureObjects {
+            objects: vec![other],
+            data: ImageBytes::from(PIXEL),
+            map,
+        };
+        // Once is enough: effects take longer with one, and every value calculates them anew.
+        if scene == 3 {
+            for map in [None, Some(MapKind::Bumps)] {
+                session.execute(picture(map)).unwrap();
+            }
+        }
         for command in [
-            Command::PaintObjects {
-                objects: vec![other],
-                paint: Paint::Look(red),
-            },
             Command::StartEditing {
                 object,
                 kind: ElementKind::Faces,

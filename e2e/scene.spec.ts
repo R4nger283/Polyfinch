@@ -49,6 +49,79 @@ test('an object gets a name: in the properties, with F2 and with a double click'
   await expect(row).toHaveText('Sehpa');
 });
 
+test('the properties are made before something is selected, and hidden while nothing is', async ({
+  app,
+}) => {
+  const [cube] = await getObjects(app);
+  if (!cube) throw new Error('expected a cube');
+  const select = (...objects: number[]) =>
+    execute(app, { name: 'selection.set', params: { objects } });
+  const width = byId(app, 'object.size.x');
+  const red = byId(app, 'color.ready.red');
+  await select();
+  for (const part of [width, red]) {
+    await expect(part).toBeAttached();
+    await expect(part).toBeHidden();
+  }
+  // The same button is shown, not a new one.
+  const button = await red.elementHandle();
+  await select(cube.id);
+  await expect(red).toBeVisible();
+  expect(await red.evaluate((now, before) => now === before, button)).toBe(true);
+
+  await execute(app, {
+    name: 'object.add',
+    params: { shape: { kind: 'cube', size: 0.5 }, position: [2, 0, 0] },
+  });
+  await expect(width).toHaveValue('50');
+  // What it was made for is gone; the next one still finds everything.
+  await app.keyboard.press('Delete');
+  await expect(width).toBeHidden();
+  await select(cube.id);
+  await expect(width).toHaveValue('1');
+  await red.click();
+  expect((await getObjects(app))[0]?.materials).not.toEqual([null]);
+  // Not even what somebody was typing is left when it is about something again.
+  await width.fill('77');
+  await expect(width).toHaveValue('77');
+  await select();
+  await select(cube.id);
+  await expect(width).toHaveValue('1');
+  expect((await first(app)).size[0]).toBe(1);
+  await app.keyboard.press('Delete');
+  await expect(red).not.toBeAttached();
+});
+
+test('what is being typed for one object never reaches another', async ({ app }) => {
+  const cube = await first(app);
+  await execute(app, {
+    name: 'object.add',
+    params: { shape: { kind: 'cube', size: 0.5 }, position: [2, 0, 0] },
+  });
+  const select = (object: number) =>
+    execute(app, { name: 'selection.set', params: { objects: [object] } });
+  await select(cube.id);
+  const [width, name] = [byId(app, 'object.size.x'), byId(app, 'object.name')];
+  const before = await getObjects(app);
+  const small = before.find(({ id }) => id !== cube.id);
+  if (!small) throw new Error('expected a second cube');
+  // Something else than a click selects the other one, so nobody leaves the field.
+  for (const [field, text] of [
+    [width, '77'],
+    [name, 'Table'],
+  ] as const) {
+    await select(cube.id);
+    await field.fill(text);
+    await select(small.id);
+    await expect(field).toBeFocused();
+    await expect(field).not.toHaveValue(text);
+    await field.press('Enter');
+    await expect(field).not.toBeFocused();
+  }
+  const sizeAndName = (objects: typeof before) => objects.map(({ size, name }) => ({ size, name }));
+  expect(sizeAndName(await getObjects(app))).toEqual(sizeAndName(before));
+});
+
 test('place, rotation and size are typed as real measures', async ({ app }) => {
   await selectCube(app);
   await enter(app, 'object.size.x', '25 cm');

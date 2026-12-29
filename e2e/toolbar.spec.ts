@@ -10,10 +10,11 @@ test.describe('the toolbar in object mode', () => {
 
         test('shows every tool without scrolling', async ({ app }) => {
           await byId(app, 'tool.rotate').click();
-          const tooMuch = await byId(app, 'toolbar').evaluate(
-            (nav) => nav.scrollHeight - nav.clientHeight,
-          );
-          expect(tooMuch).toBe(0);
+          const tooMuch = await byId(app, 'toolbar').evaluate((nav) => [
+            nav.scrollWidth - nav.clientWidth,
+            nav.scrollHeight - nav.clientHeight,
+          ]);
+          expect(tooMuch).toEqual([0, 0]);
         });
       });
     }

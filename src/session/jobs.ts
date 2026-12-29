@@ -54,6 +54,8 @@ export interface Jobs {
    * that another worker got.
    */
   calculate(question: Uint8Array, control?: JobControl): Promise<Uint8Array>;
+  /** Answers a question of the core about surfaces: see `CoreSession.prepare`. */
+  layOut(question: Uint8Array, control?: JobControl): Promise<Uint8Array>;
 }
 
 const LARGE_FILE = 512 * 1024;
@@ -174,10 +176,11 @@ export function createJobs(
       });
       // Copied, not handed over: the window still needs most of these bytes afterwards. A
       // question to the core it does not, and with the geometry it may be a large one.
-      worker.postMessage(job, job.name === 'calculate' ? [job.file.buffer] : []);
+      worker.postMessage(job, isQuestion(job) ? [job.file.buffer] : []);
     });
   }
 
+  const isQuestion = ({ name }: Job) => name === 'calculate' || name === 'layOut';
   const isLargeFile = (file: Uint8Array) => file.length > LARGE_FILE;
   return {
     tighten: (file, control) =>
@@ -204,6 +207,7 @@ export function createJobs(
       ),
     // The core has already decided that it takes too long for the window.
     calculate: (file, control) => run({ name: 'calculate', file, options: '' }, true, control),
+    layOut: (file, control) => run({ name: 'layOut', file, options: '' }, true, control),
   };
 }
 

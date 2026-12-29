@@ -92,6 +92,9 @@ function ofObjects(deed: Deed, { refOf }: Names): SceneCondition[] {
   if (command.name === 'selection.set') {
     return objects.flatMap((id) => scene('object.selected', refOf(id), { selected: { eq: true } }));
   }
+  if (command.name === 'object.setMaterial') {
+    return objects.flatMap((id) => scene('object.look', refOf(id), lookOf(id, before, after)));
+  }
   const purpose = purposeOf(command);
   return objects.flatMap((id) => {
     const [old, now] = [before, after].map((facts) => facts.objects.find((it) => it.id === id));
@@ -159,6 +162,24 @@ function placesOf(old: ObjectInfo, now: ObjectInfo): Where {
       where[axis] = between(to[axis] - room, to[axis] + room);
   }
   return where;
+}
+
+/** What makes the new look a different one: that it shines, for example, and not in which colour. */
+function lookOf(id: ObjectId, before: Facts, after: Facts): Where {
+  const [from, to] = [before, after].map((now) => {
+    const target = now.objects.find((object) => object.id === id) ?? null;
+    return checks.scene['object.look']?.measure({ now, before, target, other: null });
+  });
+  if (!from || !to || to.changed !== true) return {};
+  if (to.painted !== true) return { painted: { eq: false } };
+  // Whichever picture it is: bricks or boards, a wall is a wall.
+  if (to.pictured === true && from.pictured !== true) return { pictured: { eq: true } };
+  const where: Where = {};
+  for (const part of ['metallic', 'glow', 'transparency'] as const) {
+    const [was, is] = [Number(from[part]), Number(to[part])];
+    if (is > was + 0.1) where[part] = { gt: rounded((was + is) / 2) };
+  }
+  return Object.keys(where).length > 0 ? where : { changed: { eq: true } };
 }
 
 /** Something in the air that it now ends at exactly, like the leg that is to stand under a table. */

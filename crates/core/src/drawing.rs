@@ -32,6 +32,17 @@ pub struct Room {
     pub line_ends: u32,
     /// As many as vertices, or none if all faces have the first slot.
     pub slots: u32,
+    /// Two for each vertex, or none if the window wants none or there are none.
+    pub uvs: u32,
+}
+
+/// What a window needs of a mesh besides its surface. It costs memory, so nobody gets it unasked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Wanted {
+    /// Those around the faces.
+    pub lines: bool,
+    /// Where each corner is in a picture ([`MeshData::uvs`]).
+    pub uvs: bool,
 }
 
 /// About how many bytes these buffers take, for somebody who has not looked at the points yet. Sharp
@@ -42,8 +53,9 @@ pub(crate) fn bytes_of_buffers(mesh: &MeshData) -> u64 {
     } else {
         mesh.corner_count()
     };
-    // Six numbers for a vertex and three for a triangle.
-    4 * (6 * vertices as u64 + 3 * mesh.triangle_count() as u64)
+    let numbers = if mesh.uvs().is_empty() { 6 } else { 8 };
+    // So many numbers for a vertex and three for a triangle.
+    4 * (numbers * vertices as u64 + 3 * mesh.triangle_count() as u64)
 }
 
 /// What to write into the buffers of a mesh. Which vertices it has is only known in here: neighbours
@@ -63,6 +75,8 @@ pub struct RenderPart {
     /// One for each vertex: that of its face (`crate::mesh::FaceLook`). None if all faces have the
     /// first one.
     pub slots: Vec<f32>,
+    /// Two for each vertex, like in [`MeshData::uvs`]. None if the window wanted none.
+    pub uvs: Vec<f32>,
 }
 
 /// What comes next for a mesh that needs new buffers.
@@ -117,6 +131,7 @@ struct DrawnMesh {
     id: MeshId,
     mesh: Arc<MeshData>,
     vertices: Vertices,
+    with_uvs: bool,
 }
 
 /// Which vertices a mesh has.
@@ -136,6 +151,8 @@ struct Making {
     curves: Option<Curves>,
     vertices: Vertices,
     with_lines: bool,
+    /// They are wanted and there.
+    with_uvs: bool,
     stage: Stage,
 }
 
@@ -159,8 +176,8 @@ struct Edited {
 
 impl Drawn {
     /// `is_known`: the window still has what it got for this mesh the last time. If it needs new
-    /// buffers, what belongs in there comes from [`more`]: also the lines around the faces, if it
-    /// draws them. They stay the same as long as only points move.
+    /// buffers, what belongs in there comes from [`more`]: also what else is `wanted`. That stays
+    /// the same as long as only points move.
     ///
     /// [`more`]: Drawn::more
     pub fn mesh(
@@ -168,7 +185,7 @@ impl Drawn {
         document: &Document,
         id: MeshId,
         is_known: bool,
-        with_lines: bool,
+        wanted: Wanted,
     ) -> Result<Drawing<(), RenderPart>, CoreError> {
         let mesh = document.evaluated_mesh(id)?.mesh;
         if document.edit().is_none() {
@@ -179,12 +196,12 @@ impl Drawn {
         self.meshes
             .retain(|known| document.evaluated_mesh(known.id).is_ok());
         if let Some(mut known) = before.filter(|_| is_known)
-            && let Some(part) = RenderPart::between(&known.mesh, mesh, &mut known.vertices)
+            && let Some(part) = known.update(mesh)
         {
-            self.remember(id, Arc::clone(mesh), known.vertices);
+            self.remember(known);
             return Ok(Drawing::Part(part));
         }
-        self.making = Some(Making::new(id, mesh, with_lines));
+        self.making = Some(Making::new(id, mesh, wanted));
         Ok(Drawing::Whole(()))
     }
 
@@ -195,7 +212,12 @@ impl Drawn {
         }
         // Only now: before that the window has nothing of use.
         let making = self.making.take()?;
-        self.remember(making.id, making.mesh, making.vertices);
+        self.remember(DrawnMesh {
+            id: making.id,
+            mesh: making.mesh,
+            vertices: making.vertices,
+            with_uvs: making.with_uvs,
+        });
         None
     }
 
@@ -204,11 +226,11 @@ impl Drawn {
         self.making = None;
     }
 
-    fn remember(&mut self, id: MeshId, mesh: Arc<MeshData>, vertices: Vertices) {
+    fn remember(&mut self, drawn: DrawnMesh) {
         if self.meshes.len() == REMEMBERED {
             self.meshes.remove(0);
         }
-        self.meshes.push(DrawnMesh { id, mesh, vertices });
+        self.meshes.push(drawn);
     }
 
     /// The same for what is drawn on the object that is being edited.
@@ -287,13 +309,28 @@ struct FacePlaces {
     line_end: u32,
 }
 
-impl RenderPart {
-    /// `None` if more is different than where points are, or so much that everything is as good.
-    /// `vertices` are those of `before`, and afterwards those of `now`.
-    fn between(before: &MeshData, now: &MeshData, vertices: &mut Vertices) -> Option<Self> {
-        if !before.has_same_parts(now) || !before.looks_like(now) {
+impl DrawnMesh {
+    /// `None` if it needs new buffers.
+    fn update(&mut self, now: &Arc<MeshData>) -> Option<RenderPart> {
+        let is_elsewhere = self.with_uvs && self.mesh.uvs() != now.uvs();
+        if is_elsewhere || !self.mesh.has_same_parts(now) || !self.mesh.looks_like(now) {
             return None;
         }
+        let part = RenderPart::between(&self.mesh, now, &mut self.vertices, self.with_uvs)?;
+        self.mesh = Arc::clone(now);
+        Some(part)
+    }
+}
+
+impl RenderPart {
+    /// For two that only differ in where their points are. `None` if so much is different that
+    /// everything is as good. `vertices` are those of `before`, and afterwards those of `now`.
+    fn between(
+        before: &MeshData,
+        now: &MeshData,
+        vertices: &mut Vertices,
+        with_uvs: bool,
+    ) -> Option<Self> {
         let is_moved = moved(before, now);
         let has_one =
             |marks: &[bool], face: &[u32]| face.iter().any(|&point| marks[point as usize]);
@@ -316,7 +353,15 @@ impl RenderPart {
                 return None;
             }
             for (first, end) in runs {
-                part.add_corners(now, curves.as_mut(), first..end, false);
+                part.add_corners(
+                    now,
+                    curves.as_mut(),
+                    first..end,
+                    Wanted {
+                        lines: false,
+                        uvs: with_uvs,
+                    },
+                );
             }
             return Some(part);
         };
@@ -333,7 +378,7 @@ impl RenderPart {
             }
         }
         for (first, end) in points {
-            part.add_points(now, curves, first..end);
+            part.add_points(now, curves, shared, first..end);
         }
         for (first, end) in runs(&shared.split_marks(&is_near)) {
             part.add_split(now, curves, shared, first..end);
@@ -374,7 +419,7 @@ impl RenderPart {
         mesh: &MeshData,
         curves: Option<&mut Curves>,
         faces: Range<u32>,
-        with_lines: bool,
+        wanted: Wanted,
     ) {
         let first = Self::places_of(mesh, faces.start);
         self.add([first.corner, first.index, first.line_end], |part| {
@@ -388,7 +433,12 @@ impl RenderPart {
                     part.slots.extend(around.map(|_| slot));
                 }
             }
-            if !with_lines {
+            if wanted.uvs {
+                let corners = starts[0] as usize..starts[starts.len() - 1] as usize;
+                part.uvs
+                    .extend_from_slice(mesh.uvs()[corners].as_flattened());
+            }
+            if !wanted.lines {
                 return;
             }
             for around in ends {
@@ -409,10 +459,14 @@ fn end_of_run(starts: &[u32], first: u32) -> u32 {
 }
 
 impl Making {
-    fn new(id: MeshId, mesh: &Arc<MeshData>, with_lines: bool) -> Self {
+    fn new(id: MeshId, mesh: &Arc<MeshData>, wanted: Wanted) -> Self {
         let curves = Curves::of(mesh);
+        let with_uvs = wanted.uvs && !mesh.uvs().is_empty();
         let (vertices, stage) = match curves {
-            Some(_) => (Vertices::Shared(Shared::new(mesh)), Stage::LookAtPoints(0)),
+            Some(_) => (
+                Vertices::Shared(Shared::new(mesh, with_uvs)),
+                Stage::LookAtPoints(0),
+            ),
             None => (Vertices::Own, Stage::Room),
         };
         let mesh = Arc::clone(mesh);
@@ -421,7 +475,8 @@ impl Making {
             mesh,
             curves,
             vertices,
-            with_lines,
+            with_lines: wanted.lines,
+            with_uvs,
             stage,
         }
     }
@@ -462,11 +517,12 @@ impl Making {
                         indices: 3 * mesh.triangle_count() as u32,
                         line_ends: if self.with_lines { 2 * corner_count } else { 0 },
                         slots: if mesh.slot_count() > 1 { vertices } else { 0 },
+                        uvs: if self.with_uvs { 2 * vertices } else { 0 },
                     }));
                 }
-                (Stage::Points(first), Some((_, curves))) if first < point_count => {
+                (Stage::Points(first), Some((shared, curves))) if first < point_count => {
                     let end = (first + AT_ONCE).min(point_count);
-                    part.add_points(mesh, curves, first..end);
+                    part.add_points(mesh, curves, shared, first..end);
                     self.stage = Stage::Points(end);
                     return Some(More::Part(part));
                 }
@@ -490,7 +546,10 @@ impl Making {
                             mesh,
                             self.curves.as_mut(),
                             first..end,
-                            self.with_lines,
+                            Wanted {
+                                lines: self.with_lines,
+                                uvs: self.with_uvs,
+                            },
                         ),
                     }
                     self.stage = Stage::Faces(end);
@@ -517,6 +576,15 @@ pub(crate) mod tests {
     use crate::session::Session;
     use crate::shapes::Shape;
 
+    const NOTHING: Wanted = Wanted {
+        lines: false,
+        uvs: false,
+    };
+    const LINES: Wanted = Wanted {
+        lines: true,
+        ..NOTHING
+    };
+
     /// What a window has on the graphics card, brought up to date like there.
     #[derive(Default)]
     pub(crate) struct Window {
@@ -537,6 +605,7 @@ pub(crate) mod tests {
         indices: Vec<u32>,
         lines: Vec<u32>,
         slots: Vec<f32>,
+        uvs: Vec<f32>,
     }
 
     impl Buffers {
@@ -548,6 +617,7 @@ pub(crate) mod tests {
                 indices: vec![u32::MAX; room.indices as usize],
                 lines: vec![u32::MAX; room.line_ends as usize],
                 slots: vec![f32::NAN; room.slots as usize],
+                uvs: vec![f32::NAN; room.uvs as usize],
             }
         }
 
@@ -574,6 +644,10 @@ pub(crate) mod tests {
                     let new = &part.slots[read[0]..read[0] + vertices];
                     put(&mut self.slots, vertex, new);
                 }
+                if !self.uvs.is_empty() {
+                    let new = &part.uvs[2 * read[0]..2 * (read[0] + vertices)];
+                    put(&mut self.uvs, 2 * vertex, new);
+                }
                 let new = &part.indices[read[1]..read[1] + indices];
                 put(&mut self.indices, index, new);
                 let new = &part.lines[read[2]..read[2] + line_ends];
@@ -585,8 +659,11 @@ pub(crate) mod tests {
             assert_eq!([part.positions.len(), part.normals.len()], [3 * read[0]; 2]);
             let slot_count = if self.slots.is_empty() { 0 } else { read[0] };
             assert_eq!(part.slots.len(), slot_count);
+            let uv_count = if self.uvs.is_empty() { 0 } else { 2 * read[0] };
+            assert_eq!(part.uvs.len(), uv_count);
             assert_eq!([part.indices.len(), part.lines.len()], read[1..]);
-            2 * part.positions.len() + part.indices.len() + part.lines.len() + part.slots.len()
+            let few = part.indices.len() + part.lines.len() + part.slots.len();
+            2 * part.positions.len() + few + part.uvs.len()
         }
 
         /// The place and the normal at every corner of every triangle.
@@ -599,6 +676,12 @@ pub(crate) mod tests {
             let slot = |&index: &u32| self.slots.get(index as usize).copied();
             let slots = self.indices.iter().map(slot);
             slots.map(|slot| slot.unwrap_or(0.0)).collect()
+        }
+
+        /// The place in the picture at every corner of every triangle.
+        fn uvs(&self) -> Vec<[f32; 2]> {
+            let uvs = self.uvs.as_chunks::<2>().0;
+            self.indices.iter().map(|&it| uvs[it as usize]).collect()
         }
     }
 
@@ -646,6 +729,11 @@ pub(crate) mod tests {
                 let slots = faces.map(|&face| f32::from(mesh.slot(face as usize)));
                 let slots: Vec<_> = slots.flat_map(|slot| [slot; 3]).collect();
                 assert!(seen.slots() == slots);
+                assert_eq!(seen.uvs.is_empty(), mesh.uvs().is_empty());
+                if !mesh.uvs().is_empty() {
+                    let corners = wanted.indices.iter().map(|&it| mesh.uvs()[it as usize]);
+                    assert!(seen.uvs().into_iter().eq(corners));
+                }
                 let places = seen.positions.as_chunks::<3>().0;
                 let ends = seen.lines.iter().map(|&end| places[end as usize]);
                 assert!(ends.eq(lines_of(mesh)));
@@ -677,7 +765,15 @@ pub(crate) mod tests {
 
         fn look_at(&mut self, document: &Document, id: MeshId) {
             let is_known = self.meshes.contains_key(&id);
-            match self.drawn.mesh(document, id, is_known, true).unwrap() {
+            // Whether it has places has to be asked anew, like the real one does.
+            let mesh = document.evaluated_mesh(id).unwrap().mesh;
+            let has_uvs = |known: &Buffers| known.uvs.is_empty() == mesh.uvs().is_empty();
+            let is_known = is_known && has_uvs(&self.meshes[&id]);
+            let wanted = Wanted {
+                lines: true,
+                uvs: true,
+            };
+            match self.drawn.mesh(document, id, is_known, wanted).unwrap() {
                 Drawing::Whole(()) => {
                     let mut whole = None;
                     while let Some(more) = self.drawn.more() {
@@ -818,7 +914,7 @@ pub(crate) mod tests {
             let mesh = document.object(object).unwrap().mesh;
             let mut drawn = Drawn::default();
             let is_whole = |drawn: &mut Drawn, is_known| {
-                let drawing = drawn.mesh(document, mesh, is_known, false).unwrap();
+                let drawing = drawn.mesh(document, mesh, is_known, NOTHING).unwrap();
                 matches!(drawing, Drawing::Whole(()))
             };
             for is_known in [true, false] {
@@ -839,9 +935,9 @@ pub(crate) mod tests {
                     assert!(part.indices.len() <= 6 * AT_ONCE as usize && part.lines.is_empty());
                 }
             }
-            let again = drawn.mesh(document, mesh, true, false).unwrap();
+            let again = drawn.mesh(document, mesh, true, NOTHING).unwrap();
             assert_eq!(again, Drawing::Part(RenderPart::default()));
-            assert!(drawn.mesh(document, MeshId(999), true, false).is_err());
+            assert!(drawn.mesh(document, MeshId(999), true, NOTHING).is_err());
         }
     }
 
@@ -852,7 +948,9 @@ pub(crate) mod tests {
         let mesh = session.document().object(object).unwrap().mesh;
         let before = session.document().render_buffers(mesh).unwrap();
         let mut drawn = Drawn::default();
-        let first = drawn.mesh(session.document(), mesh, false, false).unwrap();
+        let first = drawn
+            .mesh(session.document(), mesh, false, NOTHING)
+            .unwrap();
         assert_eq!(first, Drawing::Whole(()));
         assert!(drawn.more().is_some());
         select(&mut session, (0..900).collect());
@@ -867,7 +965,7 @@ pub(crate) mod tests {
         }
         let wanted = corners_of(&before.positions, &before.normals, &before.indices);
         assert_eq!(seen.unwrap().triangles(), wanted);
-        let next = drawn.mesh(session.document(), mesh, true, false).unwrap();
+        let next = drawn.mesh(session.document(), mesh, true, NOTHING).unwrap();
         assert_eq!(next, Drawing::Whole(()));
     }
 
@@ -875,7 +973,7 @@ pub(crate) mod tests {
     fn room(document: &Document) -> Room {
         let mesh = document.meshes().next().unwrap().0;
         let mut drawn = Drawn::default();
-        drawn.mesh(document, mesh, false, true).unwrap();
+        drawn.mesh(document, mesh, false, LINES).unwrap();
         let mut all = std::iter::from_fn(|| drawn.more());
         let room = all.find_map(|more| match more {
             More::Room(room) => Some(room),
@@ -897,8 +995,9 @@ pub(crate) mod tests {
             indices,
             line_ends,
             slots,
+            uvs,
         } = room(session.document());
-        assert_eq!(slots, 0);
+        assert_eq!([slots, uvs], [0, 0]);
         assert_eq!([vertices, line_ends], [corners, 2 * corners]);
         let expected = |session: &Session| {
             bytes_of_buffers(session.document().meshes().next().unwrap().1) as u32

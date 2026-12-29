@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { SelectionArea as Area, Viewport } from '../../viewport';
+import { Lines } from './LineParts';
 
 /** The line that is being drawn around something, or the round brush where the pointer is. */
 export function SelectionArea({ viewport }: { viewport: Viewport }) {
@@ -11,24 +12,19 @@ export function SelectionArea({ viewport }: { viewport: Viewport }) {
   if (area.kind === 'outline') {
     const points = area.points.map(({ x, y }) => `${String(x)},${String(y)}`).join(' ');
     return (
-      <svg aria-hidden data-tutorial-id="viewport.outline" className="selection-area">
+      <Lines data-tutorial-id="viewport.outline" className="selection-area">
         {lines.map((line) => (
           <polygon key={line} points={points} />
         ))}
-      </svg>
+      </Lines>
     );
   }
   const { center, size, pressed } = area;
   return (
-    <svg
-      aria-hidden
-      data-tutorial-id="viewport.brush"
-      data-pressed={pressed}
-      className="selection-area"
-    >
+    <Lines data-tutorial-id="viewport.brush" data-pressed={pressed} className="selection-area">
       {lines.map((line) => (
         <circle key={line} cx={center.x} cy={center.y} r={size / 2} />
       ))}
-    </svg>
+    </Lines>
   );
 }

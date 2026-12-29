@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { Command, CoreSession, ObjectInfo } from '../../session';
-import { TextField, ValueField } from '../components/ValueField';
+import { FieldsAbout, TextField, ValueField } from '../components/ValueField';
 import type { TextKey } from '../i18n';
 import {
   degrees,
@@ -24,6 +24,7 @@ import { ObjectText } from './ObjectText';
 import { PictureLook } from './PictureLook';
 import { SharedShape } from './SharedShape';
 import type { GroupNode } from './tree';
+import { useRoom } from './useRoom';
 
 type Vector = [number, number, number];
 const axes = [0, 1, 2] as const;
@@ -57,81 +58,89 @@ export function ObjectProperties({
   ] as const;
 
   return (
-    <article aria-label={shown} className="flex flex-col gap-3">
-      <TextField
-        label={t('object.name')}
-        shown={shown}
-        onEnter={(name) => {
-          execute({ name: 'object.rename', params: { object: id, text: name } });
-        }}
-        tutorialId="object.name"
-        className="font-medium"
-      />
-      <ObjectRole {...{ object }} />
-      {text && <ObjectText key={`text.${String(id)}`} {...{ session, text, length }} object={id} />}
-      <Vector3
-        id="size"
-        title={t('object.size')}
-        quantity={length}
-        value={object.size}
-        names={sides}
-        isFixed={(axis) => object.size[axis] === 0}
-        onChange={(size) => {
-          execute({ name: 'object.setSize', params: { object: id, size } });
-        }}
-      />
-      {image && (
-        <>
-          <p className="-mt-1.5 text-small text-soft">{t('picture.proportions')}</p>
-          <PictureLook {...{ session }} object={id} look={image.look} />
-        </>
-      )}
-      {!image && (
-        <PaintSection {...{ session, context }} materials={materialsOf([object])} objects={[id]} />
-      )}
-      <Vector3
-        id="position"
-        title={t('object.position')}
-        quantity={length}
-        value={object.transform.position}
-        onChange={(position) => {
-          execute({ name: 'object.setPosition', params: { object: id, position } });
-        }}
-      />
-      <Vector3
-        id="rotation"
-        title={t('object.rotation')}
-        quantity={degrees(language)}
-        value={object.degrees}
-        onChange={(turned) => {
-          execute({ name: 'object.setRotation', params: { object: id, degrees: turned } });
-        }}
-      />
-      {!image && <Effects key={id} {...{ session, context, object }} />}
-      {(level === 'advanced' || isAttaching || object.follows !== null) && (
-        <AttachField session={session} selected={[object]} />
-      )}
-      {!image && (
-        <>
-          <ToolGroup title={t('object.surface')} group="surface" context={context} />
-          <ToolGroup title={t('object.origin')} group="origin" context={context} />
-        </>
-      )}
-      {level === 'advanced' && !image && (
-        <ToolGroup title={t('object.transform')} group="transform" context={context} />
-      )}
-      <SharedShape {...{ session, context }} selected={[object]} />
-      {level === 'advanced' && (
-        <dl className="facts border-t border-line pt-3" aria-label={t('object.details')}>
-          {counts.map(({ key, value }) => (
-            <div key={key}>
-              <dt>{t(key)}</dt>
-              <dd>{formatNumber(value, language)}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </article>
+    <FieldsAbout value={id}>
+      <article aria-label={shown} className="flex flex-col gap-2.5">
+        <TextField
+          label={t('object.name')}
+          shown={shown}
+          onEnter={(name) => {
+            execute({ name: 'object.rename', params: { object: id, text: name } });
+          }}
+          tutorialId="object.name"
+          className="font-medium"
+        />
+        <ObjectRole {...{ object }} />
+        {text && (
+          <ObjectText key={`text.${String(id)}`} {...{ session, text, length }} object={id} />
+        )}
+        <Vector3
+          id="size"
+          title={t('object.size')}
+          quantity={length}
+          value={object.size}
+          names={sides}
+          isFixed={(axis) => object.size[axis] === 0}
+          onChange={(size) => {
+            execute({ name: 'object.setSize', params: { object: id, size } });
+          }}
+        />
+        {image && (
+          <>
+            <p className="-mt-1.5 text-small text-soft">{t('picture.proportions')}</p>
+            <PictureLook {...{ session, context }} object={id} look={image.look} />
+          </>
+        )}
+        {!image && (
+          <PaintSection
+            {...{ session, context }}
+            materials={materialsOf([object])}
+            objects={[id]}
+          />
+        )}
+        <Vector3
+          id="position"
+          title={t('object.position')}
+          quantity={length}
+          value={object.transform.position}
+          onChange={(position) => {
+            execute({ name: 'object.setPosition', params: { object: id, position } });
+          }}
+        />
+        <Vector3
+          id="rotation"
+          title={t('object.rotation')}
+          quantity={degrees(language)}
+          value={object.degrees}
+          onChange={(turned) => {
+            execute({ name: 'object.setRotation', params: { object: id, degrees: turned } });
+          }}
+        />
+        {!image && <Effects key={id} {...{ session, context, object }} />}
+        {(level === 'advanced' || isAttaching || object.follows !== null) && (
+          <AttachField session={session} selected={[object]} />
+        )}
+        {!image && (
+          <>
+            <ToolGroup title={t('object.surface')} group="surface" context={context} />
+            <ToolGroup title={t('object.origin')} group="origin" context={context} />
+          </>
+        )}
+        {level === 'advanced' && !image && (
+          <ToolGroup title={t('object.transform')} group="transform" context={context} />
+        )}
+        <SharedShape {...{ session, context }} selected={[object]} />
+        {level === 'advanced' && (
+          <dl className="facts border-t border-line pt-3" aria-label={t('object.details')}>
+            {counts.map(({ key, value }) => (
+              <div key={key}>
+                <dt>{t(key)}</dt>
+                <dd>{formatNumber(value, language)}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </article>
+    </FieldsAbout>
   );
 }
 
@@ -205,34 +214,29 @@ export function SelectionSummary({
   const isAttaching = useUi((state) => state.isAttaching);
   const group = whole?.group;
   const painted = objects.filter(({ image }) => !image);
-  // Holes and partners are no part of the model.
-  const solid = objects.filter(({ role }) => role === 'solid');
-  const measured = solid.length > 0 ? solid : objects;
-  const room = axes.map(
-    (axis) =>
-      Math.max(...measured.map(({ boundsMax }) => boundsMax[axis])) -
-      Math.min(...measured.map(({ boundsMin }) => boundsMin[axis])),
-  );
+  const room = useRoom(session, objects);
   const unit = pickLengthUnit(Math.max(...room), lengthUnit);
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2.5">
       {group && (
-        <TextField
-          label={t('object.groupName')}
-          shown={objectName(t, group.name)}
-          onEnter={(text) => {
-            session.execute({ name: 'group.rename', params: { group: group.id, text } });
-          }}
-          tutorialId="group.name"
-          className="font-medium"
-        />
+        <FieldsAbout value={group.id}>
+          <TextField
+            label={t('object.groupName')}
+            shown={objectName(t, group.name)}
+            onEnter={(text) => {
+              session.execute({ name: 'group.rename', params: { group: group.id, text } });
+            }}
+            tutorialId="group.name"
+            className="font-medium"
+          />
+        </FieldsAbout>
       )}
       <h3 className="font-medium">{t('object.selectedCount', { count: objects.length })}</h3>
       <dl className="facts" aria-label={t('object.sizeTogether')}>
         {axes.map((axis) => (
           <div key={axis}>
             <dt>{t(sides[axis])}</dt>
-            <dd>{formatLength(room[axis] ?? 0, language, unit)}</dd>
+            <dd>{formatLength(room[axis], language, unit)}</dd>
           </div>
         ))}
       </dl>

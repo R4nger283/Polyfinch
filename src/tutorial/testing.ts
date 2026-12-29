@@ -96,6 +96,8 @@ export interface Bench {
   /** Everything that was saved, the last one at the end. */
   saved: string[];
   clock: { time: number };
+  /** How often the view was asked to show what things are made of. */
+  materialsShown: { times: number };
 }
 
 export async function createBench(
@@ -107,9 +109,13 @@ export async function createBench(
   const print = fakePrint(session);
   const saved: string[] = [];
   const clock = { time: 0 };
+  const materialsShown = { times: 0 };
   const tutorial = createTutorial({
     ...{ session, lessons, progress, print },
     saveProgress: (contents) => saved.push(contents),
+    showMaterials() {
+      materialsShown.times += 1;
+    },
     openScene: (lesson) => {
       const { id, startScene, forPrinting } = lesson;
       if (forPrinting) session.open(session.startingFile(scaleOf(lesson)));
@@ -120,5 +126,5 @@ export async function createBench(
     now: () => clock.time,
   });
   tutorial.attachCamera(camera);
-  return { session, camera, print, tutorial, saved, clock };
+  return { session, camera, print, tutorial, saved, clock, materialsShown };
 }

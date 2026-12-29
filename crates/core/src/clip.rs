@@ -11,7 +11,7 @@ use crate::evaluate::Patience;
 use crate::image::{Card, ImageError};
 use crate::io::ImportError;
 use crate::journal::Patch;
-use crate::material::MaterialId;
+use crate::material::{Material, MaterialId};
 use crate::relations::Group;
 
 /// A small document of its own: the objects with their geometry, their groups and what is
@@ -86,6 +86,7 @@ impl Document {
         // Only now: a group around a whole one had something in it until then.
         part.drop_empty_groups();
         part.drop_unused_materials();
+        part.drop_unused_images();
         part.select(BTreeSet::new());
         // Nothing new is calculated for this; only the numbers of the results may be others.
         part.refresh_results();
@@ -141,7 +142,12 @@ impl Document {
         }
         let mut materials: BTreeMap<MaterialId, MaterialId> = BTreeMap::new();
         for (id, material) in other.materials() {
-            materials.insert(id, self.find_or_add_material(material));
+            let mut material = Material::clone(material);
+            if let Some(texture) = &mut material.look.texture {
+                let copied = |id| images.get(&id).copied().ok_or(ImageError::NotFound { id });
+                *texture = texture.with_images(copied)?;
+            }
+            materials.insert(id, self.find_or_add_material(&material));
         }
         let mut added = Vec::new();
         for (id, object) in other.objects() {

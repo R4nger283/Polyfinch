@@ -819,3 +819,28 @@ fn a_journal_brings_everything_back() {
     again.recover(None, &journal).unwrap();
     assert_eq!(again.document(), session.document());
 }
+
+#[test]
+fn the_room_of_what_is_turned_is_measured_at_its_points() {
+    let mut document = Document::default();
+    let disc = Shape::Cylinder {
+        radius: 0.5,
+        height: 0.2,
+        segments: 128,
+    };
+    let turned = Transform::default().with_degrees([0.0, 0.0, 45.0]);
+    let disc = document.add_mesh_object("shape.cylinder", disc.mesh().unwrap(), turned.unwrap());
+    // The box around its turned box would be as wide as the diagonal of a square.
+    let [width, depth, height] = document.room_of(&[disc]).unwrap();
+    assert!((width - 1.0).abs() < 1e-3 && (depth - 1.0).abs() < 1e-3);
+    assert!((height - 0.2).abs() < 1e-6);
+    // What has just been deleted takes none, and a hole only if there is nothing else.
+    let gone = ObjectId(99);
+    assert_eq!(document.room_of(&[gone]), Ok([0.0; 3]));
+    let mut session = Session::new(document);
+    let far = cube(&mut session, 1.0, [9.0, 0.0, 0.0]);
+    set_hole(&mut session, &[far], true);
+    let room = |ids: &[ObjectId]| session.document().room_of(ids).unwrap();
+    assert_eq!(room(&[disc, far, gone]), [width, depth, height]);
+    assert_eq!(room(&[far]), [1.0; 3]);
+}

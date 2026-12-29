@@ -1,18 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { UpdateSearch } from '../../platform';
+import type { UpdateSearch, UpdateState } from '../../platform';
 import { defaultSettings } from '../state/settings';
 import { useUi } from '../state/store';
 
 /** Plays the shell. */
-const shell = vi.hoisted(() => ({
-  search: (): Promise<unknown> => Promise.resolve({ kind: 'upToDate' }),
-  searches: 0,
-  plans: [] as string[],
-}));
+const shell = vi.hoisted(() => {
+  const state: UpdateState = { byHand: false, missed: null };
+  return {
+    search: (): Promise<unknown> => Promise.resolve({ kind: 'upToDate' }),
+    searches: 0,
+    plans: [] as string[],
+    state,
+  };
+});
 
 vi.mock('../../platform', () => ({
   platform: {
     updates: {
+      state: () => Promise.resolve(shell.state),
       search: () => {
         shell.searches += 1;
         return shell.search();
@@ -35,7 +40,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   // The module remembers which version it has spoken of.
   vi.resetModules();
-  Object.assign(shell, { searches: 0, plans: [] });
+  Object.assign(shell, { searches: 0, plans: [], state: { byHand: false, missed: null } });
   finds({ kind: 'upToDate' });
 });
 afterEach(() => vi.useRealTimers());
@@ -106,6 +111,36 @@ describe('by itself', () => {
     expect(shell.plans).toEqual(['never']);
     expect(ui.getState().update).toBeNull();
     expect(ui.getState().notice).toBeNull();
+  });
+});
+
+describe('after a version that was not installed', () => {
+  const missed = { version: '0.2.0', noPassword: true };
+
+  it('says so at the start, also to those who look for versions themselves', async () => {
+    shell.state = { byHand: true, missed };
+    const { ui } = await start(false);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(ui.getState().notice).toEqual({ kind: 'updateMissed', ...missed });
+    expect(ui.getState()).toMatchObject({ updatesByHand: true, update: { kind: 'missed' } });
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(ui.getState().notice).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(ui.getState().notice).toBeNull();
+  });
+
+  it('waits until the first window is closed, and offers the version again afterwards', async () => {
+    shell.state = { byHand: true, missed };
+    finds({ ...newer, byHand: true });
+    const { ui } = await start();
+    ui.getState().openDialog('welcome');
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(ui.getState().notice).toBeNull();
+    ui.getState().openDialog(null);
+    expect(ui.getState().notice?.kind).toBe('updateMissed');
+    ui.getState().clearNotice();
+    expect(ui.getState().notice?.kind).toBe('updateReady');
+    expect(ui.getState().update?.kind).toBe('ready');
   });
 });
 

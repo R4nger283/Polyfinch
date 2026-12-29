@@ -1,16 +1,25 @@
 import type {
   Axes,
+  Command,
   CoreError,
   CoreSession,
+  JobControl,
   ObjectId,
   Paint,
   Shape,
   SnapTo,
   Soft,
+  Surfaces,
 } from '../session';
 import type { Drag } from './gestures';
 import type { Hints } from './hintShapes';
 import type { PicturePlace } from './picture-place';
+
+/**
+ * The button was let go before everything was ready for the paint. `rest` goes on with what has
+ * been begun, and then the command is quick; until then nothing else may happen to the model.
+ */
+export type CarryOut = (command: Command, rest: (control: JobControl) => Promise<void>) => void;
 
 export type Navigation = 'mouse' | 'touchpad';
 export type ViewSide = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
@@ -367,9 +376,12 @@ export interface Viewport {
   bring(shape: Shape): Drag & { stands(): boolean };
   /**
    * The same with paint: the object under the pointer shows it, or in the middle of editing the
-   * face, and has it when the button is let go.
+   * face, and has it when the button is let go. `carryOut` does what is left then, if the surface
+   * is not ready yet.
    */
-  bringPaint(paint: Paint): Drag & { stands(): boolean };
+  bringPaint(paint: Paint, carryOut: CarryOut): Drag & { stands(): boolean };
+  /** What `bringPaint` would paint there, or null: CSS pixels of the window. */
+  surfaceUnder(place: ScreenPoint): Surfaces | null;
   /** A small PNG of the model as it is seen now, without handles; null without a picture. */
   picture(): Promise<Uint8Array | null>;
   /**

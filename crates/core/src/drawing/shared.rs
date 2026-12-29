@@ -9,8 +9,9 @@ use crate::mesh::MeshData;
 use crate::render::{Curves, corners_of};
 use crate::triangulate::triangulate;
 
-/// Every point of a mesh is a vertex. A vertex has one normal and one slot, so that is enough where
-/// all faces around the point look like one curved surface of one material. Everywhere else each
+/// Every point of a mesh is a vertex. A vertex has one normal, one slot and one place in the picture,
+/// so that is enough where all faces around the point look like one curved surface of one material,
+/// and the picture goes on across them. Everywhere else each
 /// corner at the point has a vertex of its own: the first one that of the point, and the others
 /// come after all points.
 ///
@@ -25,22 +26,28 @@ pub(super) struct Shared {
     count: u32,
     /// For so many the buffers have room.
     room: u32,
+    /// Whether vertices have a place in a picture.
+    with_uvs: bool,
 }
 
 impl Shared {
     /// As if all points were enough, before anybody has looked.
-    pub fn new(mesh: &MeshData) -> Self {
+    pub fn new(mesh: &MeshData, with_uvs: bool) -> Self {
         Self {
             split: HashMap::new(),
             order: vec![],
             count: mesh.point_count() as u32,
             room: 0,
+            with_uvs,
         }
     }
 
     pub fn look_at(&mut self, mesh: &MeshData, curves: &mut Curves, points: Range<u32>) {
         for point in points {
-            if !curves.is_one_surface(mesh, point) || !has_one_slot(mesh, curves, point) {
+            let is_enough = curves.is_one_surface(mesh, point)
+                && has_one_slot(mesh, curves, point)
+                && (!self.with_uvs || has_one_place(mesh, curves, point));
+            if !is_enough {
                 self.split(point, curves.corners().at(point).len());
             }
         }
@@ -124,13 +131,32 @@ fn has_one_slot(mesh: &MeshData, curves: &Curves, point: u32) -> bool {
         .is_none_or(|first| slots.all(|slot| slot == first))
 }
 
+fn has_one_place(mesh: &MeshData, curves: &Curves, point: u32) -> bool {
+    let corners = curves.corners().at(point).iter();
+    let mut places = corners.map(|&corner| uv_at(mesh, corner));
+    places
+        .next()
+        .is_none_or(|first| places.all(|place| place == first))
+}
+
+/// Everybody who asks has seen that there are some.
+fn uv_at(mesh: &MeshData, corner: u32) -> [f32; 2] {
+    mesh.uvs()[corner as usize]
+}
+
 fn slot_at(mesh: &MeshData, curves: &Curves, corner: u32) -> u16 {
     mesh.slot(curves.corners().face(mesh, corner) as usize)
 }
 
 /// What to write for a mesh with such vertices.
 impl RenderPart {
-    pub(super) fn add_points(&mut self, mesh: &MeshData, curves: &mut Curves, points: Range<u32>) {
+    pub(super) fn add_points(
+        &mut self,
+        mesh: &MeshData,
+        curves: &mut Curves,
+        shared: &Shared,
+        points: Range<u32>,
+    ) {
         let has_slots = mesh.slot_count() > 1;
         self.add([points.start, 0, 0], |part| {
             for point in points {
@@ -143,6 +169,10 @@ impl RenderPart {
                 if has_slots {
                     let slot = first.map_or(0, |corner| slot_at(mesh, curves, corner));
                     part.slots.push(f32::from(slot));
+                }
+                if shared.with_uvs {
+                    let place = first.map_or([0.0; 2], |corner| uv_at(mesh, corner));
+                    part.uvs.extend_from_slice(&place);
                 }
             }
         });
@@ -171,6 +201,9 @@ impl RenderPart {
                         .extend_from_slice(&curves.normal(mesh, corner, point));
                     if has_slots {
                         part.slots.push(f32::from(slot_at(mesh, curves, corner)));
+                    }
+                    if shared.with_uvs {
+                        part.uvs.extend_from_slice(&uv_at(mesh, corner));
                     }
                 }
             }

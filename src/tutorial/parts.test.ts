@@ -41,6 +41,8 @@ it('knows what is on the screen and behind what it hides', () => {
   const ids = [
     ...['tool.addCube', 'edit.undo', 'object.size.x', 'scene.object.@a', 'view.top'],
     ...['effect.2.on', 'object.text.words', 'print.export'],
+    ...['color.ready.navy', 'color.plain', 'color.mix', 'material.gold', 'materials.glow'],
+    ...['material.brick', 'texture.turn', 'texture.width'],
   ];
   expect(ids.filter((id) => !isTarget(id, tools))).toEqual([]);
   expect(['tool.addCar', 'object.size', 'x'].filter((id) => isTarget(id, tools))).toEqual([]);
@@ -55,8 +57,15 @@ it('knows what is on the screen and behind what it hides', () => {
   expect(reveal('tool.smoothLook')).toEqual(['panel.properties']);
   expect(reveal('tool.save')).toEqual(['menu.file']);
   expect(reveal('object.size.x')).toEqual(['panel.properties']);
+  expect(reveal('texture.turn')).toEqual(['panel.properties']);
   expect(reveal('tool.mirrorEffect')).toEqual(['tool.addEffect', 'panel.properties']);
   expect(reveal('effect.1.level')).toEqual(['effect.1.settings', 'panel.properties']);
+  expect(reveal('color.ready.navy')).toEqual(['panel.properties']);
+  expect(reveal('material.gold')).toEqual(['panel.properties']);
+  expect(reveal('tool.mixColor')).toEqual(['panel.properties']);
+  expect(reveal('color.mix')).toEqual(['tool.mixColor', 'panel.properties']);
+  expect(reveal('materials.glow')).toEqual(['level.switch']);
+  expect(reveal('materials.glow', { level: 'advanced' })).toEqual(['panel.properties']);
   expect(reveal('print.export')).toEqual(['menuItem.printCheck', 'menu.file']);
   expect(reveal('viewport.canvas')).toEqual([]);
 });

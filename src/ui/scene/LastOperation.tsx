@@ -9,7 +9,8 @@ import { useUi } from '../state/store';
 import { anySeed } from '../tools/formTools';
 import { watchLinks } from '../tools/links';
 import { attempt } from '../tools/runTool';
-import { adjustableChoices, adjustableValues, type AdjustableChoice } from './adjustable';
+import { adjustableChoices, adjustableValues } from './adjustable';
+import { ChoiceRow } from './ChoiceRow';
 import { useSessionValue } from './useSessionValue';
 
 const readAdjustable = (session: CoreSession) => session.history().adjustable;
@@ -34,7 +35,7 @@ export function LastOperation({ session }: { session: CoreSession }) {
   const choices = command ? adjustableChoices(command, faces, settings.level) : [];
   if (!command || values.length + choices.length === 0) {
     return (
-      <p className="text-soft">
+      <p className="text-small text-soft">
         {t(command ? 'panel.lastOperation.nothing' : 'panel.lastOperation.empty')}
       </p>
     );
@@ -88,42 +89,17 @@ export function LastOperation({ session }: { session: CoreSession }) {
         );
       })}
       {choices.map((adjustable) => (
-        <ChoiceField key={adjustable.id} {...{ session, adjustable }} />
+        <ChoiceRow
+          key={adjustable.id}
+          choice={adjustable}
+          tutorialId={`lastOperation.${adjustable.id}`}
+          onChange={(value) => {
+            attempt(() => {
+              watchLinks(session, () => session.adjustLast(adjustable.with(value)));
+            });
+          }}
+        />
       ))}
     </div>
-  );
-}
-
-function ChoiceField({
-  session,
-  adjustable,
-}: {
-  session: CoreSession;
-  adjustable: AdjustableChoice;
-}) {
-  const { t } = useTranslation();
-  return (
-    <label className="flex items-center justify-between gap-3">
-      <span className="text-soft">{t(adjustable.label)}</span>
-      <select
-        data-tutorial-id={`lastOperation.${adjustable.id}`}
-        value={adjustable.value}
-        onChange={(event) => {
-          const { value } = event.currentTarget;
-          attempt(() => {
-            watchLinks(session, () => session.adjustLast(adjustable.with(value)));
-          });
-          // Otherwise the next letter would search the list instead of choosing a tool.
-          event.currentTarget.blur();
-        }}
-        className="field w-36 shrink-0"
-      >
-        {adjustable.choices.map(({ value, text }) => (
-          <option key={value} value={value}>
-            {t(text)}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }

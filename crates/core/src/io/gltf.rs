@@ -7,20 +7,24 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use glam::{DMat3, DMat4, DQuat, DVec3};
+use glam::{DAffine2, DMat3, DMat4, DQuat, DVec2, DVec3};
 use serde::Deserialize;
 use serde::de::{Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
 
-use super::draft::{Draft, MAX_MATERIALS, MAX_OBJECTS, MeshBuilder, bake};
+use super::draft::{Draft, MAX_MATERIALS, MAX_OBJECTS, MeshBuilder, NO_PLACE, bake};
 use super::finish::{Finish, PLAIN_MATERIAL, from_light, glow, sent_out, to_light, within};
+use super::pictures::{Ground, Outgoing, Way, is_upright, rough_and_metallic};
 use super::problem::{FilePart, ImportError, Loss};
 use super::space::{Rest, Space, Unit, UpAxis, split, to_f32, to_f64};
 use super::{ExportOptions, Format, Model, base64, for_each_face};
+use crate::document::ImageId;
 use crate::error::CoreError;
+use crate::image::{Image, ImageFormat};
 use crate::material::MaterialLook;
-use crate::mesh::MeshData;
+use crate::mesh::{Bounds, MeshData};
 use crate::render::curved_normals;
+use crate::texture::{Maps, Texture, WHITE_PICTURE};
 use crate::triangulate::triangulate;
 
 pub(super) const FORMAT: Format = Format {
@@ -45,28 +49,53 @@ const UNSIGNED_INT: u32 = 5125;
 const TRIANGLES: u32 = 4;
 const VERTEX_BUFFER: u32 = 34962;
 const INDEX_BUFFER: u32 = 34963;
+const LINEAR: u32 = 9729;
+const LINEAR_MIPMAP_LINEAR: u32 = 9987;
+const REPEAT: u32 = 10497;
 
 const TRANSMISSION: &str = "KHR_materials_transmission";
 const STRENGTH: &str = "KHR_materials_emissive_strength";
+const TEXTURE_TRANSFORM: &str = "KHR_texture_transform";
 
 // ---------------------------------------------------------------------------------- writing
 
 fn write(model: &Model, space: &Space, _: &ExportOptions) -> Result<Vec<u8>, CoreError> {
     let mut data = BinaryData::default();
+    let sheets = model.finishes.iter();
+    let sheets = sheets.map(|finish| Sheets::of(&finish.look?, &model.images));
+    let sheets: Vec<_> = sheets.collect();
+    let mut pictures = BTreeMap::new();
+    for sheet in sheets.iter().flatten().flat_map(Sheets::all) {
+        if !pictures.contains_key(&sheet)
+            && let Some(file) = sheet.file(&model.images)
+        {
+            pictures.insert(sheet, file);
+        }
+    }
+    let covers = Covers::new(&model.finishes, &sheets, &pictures);
     let mut shapes = BTreeMap::new();
     let mut meshes: Vec<Value> = Vec::new();
     let mut mesh_numbers = BTreeMap::new();
     let mut nodes = Vec::with_capacity(model.pieces.len());
     for piece in &model.pieces {
-        // Copies in other colours have the same numbers under another name.
+        // Copies in other colours have the same numbers under another name, unless pictures lie
+        // on them in different ways.
+        let covered = covers.of(&piece.finishes);
         let shape = shapes
-            .entry(piece.mesh_id)
-            .or_insert_with(|| data.add_shape(&Vertices::new(piece.mesh, space)));
+            .entry((piece.mesh_id, covered))
+            .or_insert_with_key(|key| {
+                let slots: Vec<_> = key.1.iter().map(|&number| covers.get(number)).collect();
+                data.add_shape(&Vertices::new(piece.mesh, space, &slots))
+            });
         let key = (piece.mesh_id, &piece.finishes);
         let mesh = *mesh_numbers.entry(key).or_insert_with(|| {
+            let mut attributes = json!({ "POSITION": shape.positions, "NORMAL": shape.normals });
+            if let Some(places) = shape.places {
+                attributes["TEXCOORD_0"] = places.into();
+            }
             let primitive = |&(slot, indices): &(usize, usize)| {
                 json!({
-                    "attributes": { "POSITION": shape.positions, "NORMAL": shape.normals },
+                    "attributes": attributes,
                     "indices": indices,
                     "material": piece.finishes.get(slot).copied().unwrap_or(0),
                     "mode": TRIANGLES,
@@ -87,17 +116,46 @@ fn write(model: &Model, space: &Space, _: &ExportOptions) -> Result<Vec<u8>, Cor
             "scale": scale.to_array(),
         }));
     }
+    // A picture without holes is the same one, whatever would be behind it.
+    let mut files: Vec<&Outgoing> = vec![];
+    let mut numbers = BTreeMap::new();
+    for (&sheet, file) in &pictures {
+        let known = files.iter().position(|it| it.bytes == file.bytes);
+        let number = known.unwrap_or_else(|| {
+            files.push(file);
+            files.len() - 1
+        });
+        numbers.insert(sheet, number);
+    }
+    let images: Vec<_> = files
+        .iter()
+        .map(|it| json!({ "bufferView": data.add_file(&it.bytes), "mimeType": it.kind }))
+        .collect();
+    let materials: Vec<_> = (model.finishes.iter().zip(&sheets))
+        .map(|(finish, sheets)| material(finish, sheets.as_ref(), &numbers))
+        .collect();
     let mut root = json!({
         "asset": { "version": "2.0", "generator": "Polyfinch" },
         "scene": 0,
         "scenes": [{ "nodes": (0..nodes.len()).collect::<Vec<_>>() }],
         "nodes": nodes,
         "meshes": meshes,
-        "materials": model.finishes.iter().map(material).collect::<Vec<_>>(),
+        "materials": materials,
         "accessors": data.accessors,
         "bufferViews": data.views,
         "buffers": [{ "byteLength": data.bytes.len() }],
     });
+    if !images.is_empty() {
+        let texture = |source: usize| json!({ "source": source, "sampler": 0 });
+        root["textures"] = (0..images.len()).map(texture).collect();
+        root["images"] = images.into();
+        root["samplers"] = json!([{
+            "magFilter": LINEAR,
+            "minFilter": LINEAR_MIPMAP_LINEAR,
+            "wrapS": REPEAT,
+            "wrapT": REPEAT,
+        }]);
+    }
     let looks = || model.finishes.iter().filter_map(|finish| finish.look);
     let extensions = [
         (STRENGTH, looks().any(|look| look.glow > 1.0)),
@@ -111,7 +169,142 @@ fn write(model: &Model, space: &Space, _: &ExportOptions) -> Result<Vec<u8>, Cor
     container(root.to_string().into_bytes(), data.bytes)
 }
 
-fn material(finish: &Finish) -> Value {
+/// One of the pictures in the file.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Sheet {
+    AsItIs(ImageId, Ground),
+    Upright(ImageId, Ground),
+    /// How rough something is, and where it is metal.
+    Both(Option<ImageId>, Option<ImageId>),
+}
+
+impl Sheet {
+    /// `None` if it would have to be changed and nobody can read it.
+    fn file<'a>(self, images: &BTreeMap<ImageId, &'a Image>) -> Option<Outgoing<'a>> {
+        let find = |id: ImageId| images.get(&id).copied();
+        match self {
+            Self::AsItIs(id, ground) => find(id).map(|it| Outgoing::of(it, ground)),
+            Self::Upright(id, ground) => find(id).map(|it| Outgoing::upright(it, ground)),
+            Self::Both(roughness, metallic) => {
+                let [roughness, metallic] = [roughness, metallic].map(|id| id.and_then(find));
+                rough_and_metallic(roughness, metallic).map(Outgoing::png)
+            }
+        }
+    }
+}
+
+/// Those that a material shows.
+struct Sheets {
+    colors: Sheet,
+    both: Option<Sheet>,
+    bumps: Option<Sheet>,
+    glow: Option<Sheet>,
+}
+
+impl Sheets {
+    fn of(look: &MaterialLook, images: &BTreeMap<ImageId, &Image>) -> Option<Self> {
+        let texture = look.texture?;
+        let Maps {
+            roughness,
+            metallic,
+            bumps,
+            glow,
+        } = texture.maps;
+        let is_alone = texture.maps == Maps::default();
+        let sheet = |id: ImageId, ground| {
+            let image = images.get(&id);
+            // Nothing shines through a JPEG.
+            let ground = match image.map(|it| it.format()) {
+                Some(ImageFormat::Jpeg) => Ground::White,
+                _ => ground,
+            };
+            match is_alone || image.is_none_or(|it| is_upright(it)) {
+                true => Sheet::AsItIs(id, ground),
+                false => Sheet::Upright(id, ground),
+            }
+        };
+        let numbers = |id| sheet(id, Ground::Nothing);
+        Some(Self {
+            colors: sheet(texture.image, Ground::White),
+            both: match (roughness, metallic) {
+                (None, None) => None,
+                (Some(one), Some(other)) if one == other => Some(numbers(one)),
+                // Whatever a picture says about metal, there is none.
+                (Some(one), None) if look.metallic == 0.0 => Some(numbers(one)),
+                (roughness, metallic) => Some(Sheet::Both(roughness, metallic)),
+            },
+            bumps: bumps.map(numbers),
+            glow: glow.map(|id| sheet(id, Ground::Black)),
+        })
+    }
+
+    fn all(&self) -> impl Iterator<Item = Sheet> + use<> {
+        let maps = [self.both, self.bumps, self.glow];
+        std::iter::once(self.colors).chain(maps.into_iter().flatten())
+    }
+}
+
+/// How a picture lies on a surface. The standard knows only one place for every corner, so the size
+/// and everything else goes into these places.
+#[derive(Clone, Copy, PartialEq)]
+struct Cover {
+    /// Whichever picture that is.
+    texture: Texture,
+    way: Way,
+}
+
+impl Cover {
+    /// From the left and from above.
+    fn place(&self, place: [f32; 2]) -> [f32; 2] {
+        let [u, v] = self.texture.place_in_picture(place);
+        self.way.stored([u, 1.0 - v])
+    }
+}
+
+/// The ways in which pictures lie on the surfaces of a model, each once.
+struct Covers {
+    list: Vec<Cover>,
+    /// For every finish.
+    numbers: Vec<Option<usize>>,
+}
+
+impl Covers {
+    fn new(
+        finishes: &[Finish],
+        sheets: &[Option<Sheets>],
+        pictures: &BTreeMap<Sheet, Outgoing>,
+    ) -> Self {
+        let mut list = vec![];
+        let number = |(finish, sheets): (&Finish, &Option<Sheets>)| {
+            let cover = Cover {
+                way: pictures.get(&sheets.as_ref()?.colors)?.way,
+                texture: Texture {
+                    image: ImageId(0),
+                    maps: Maps::default(),
+                    ..finish.look?.texture?
+                },
+            };
+            Some(list.iter().position(|it| *it == cover).unwrap_or_else(|| {
+                list.push(cover);
+                list.len() - 1
+            }))
+        };
+        let numbers = finishes.iter().zip(sheets).map(number).collect();
+        Self { list, numbers }
+    }
+
+    /// For the finish of every slot.
+    fn of(&self, finishes: &[usize]) -> Vec<Option<usize>> {
+        let number = |&finish: &usize| self.numbers.get(finish).copied().flatten();
+        finishes.iter().map(number).collect()
+    }
+
+    fn get(&self, number: Option<usize>) -> Option<Cover> {
+        self.list.get(number?).copied()
+    }
+}
+
+fn material(finish: &Finish, sheets: Option<&Sheets>, textures: &BTreeMap<Sheet, usize>) -> Value {
     let Some(look) = finish.look else {
         return json!({
             "name": finish.name,
@@ -133,6 +326,21 @@ fn material(finish: &Finish) -> Value {
         },
         "doubleSided": true,
     });
+    if let Some(sheets) = sheets {
+        let info = |sheet: Option<Sheet>| Some(json!({ "index": textures.get(&sheet?)? }));
+        if let Some(colors) = info(Some(sheets.colors)) {
+            material["pbrMetallicRoughness"]["baseColorTexture"] = colors;
+        }
+        if let Some(both) = info(sheets.both) {
+            material["pbrMetallicRoughness"]["metallicRoughnessTexture"] = both;
+        }
+        if let Some(bumps) = info(sheets.bumps) {
+            material["normalTexture"] = bumps;
+        }
+        if let Some(glow) = info(sheets.glow) {
+            material["emissiveTexture"] = glow;
+        }
+    }
     let mut extensions = serde_json::Map::new();
     if look.glow > 0.0 {
         // The numbers for the light end at 1; an extension makes it brighter.
@@ -161,7 +369,7 @@ fn short(value: f32) -> f64 {
 
 fn container(mut json: Vec<u8>, binary: Vec<u8>) -> Result<Vec<u8>, CoreError> {
     json.resize(json.len().next_multiple_of(4), b' ');
-    // Every number in it has 4 bytes, so its end is aligned already.
+    // Whatever is in it ends at a multiple of 4.
     let size = 12 + 8 + json.len() as u64 + 8 + binary.len() as u64;
     let size = u32::try_from(size).map_err(|_| CoreError::ExportTooLarge)?;
     let mut bytes = Vec::with_capacity(size as usize);
@@ -176,7 +384,7 @@ fn container(mut json: Vec<u8>, binary: Vec<u8>) -> Result<Vec<u8>, CoreError> {
     Ok(bytes)
 }
 
-/// The bytes of all meshes and the JSON that describes them.
+/// The bytes of all meshes and pictures, and the JSON that describes them.
 #[derive(Default)]
 struct BinaryData {
     bytes: Vec<u8>,
@@ -188,38 +396,47 @@ struct BinaryData {
 struct Stored {
     positions: usize,
     normals: usize,
+    /// Where they are in a picture.
+    places: Option<usize>,
     /// For every slot that has faces: which one it is, and its triangles.
     indices: Vec<(usize, usize)>,
 }
 
 impl BinaryData {
     fn add_shape(&mut self, vertices: &Vertices) -> Stored {
-        let positions = self.add_vectors(&vertices.positions, true);
-        let normals = self.add_vectors(&vertices.normals, false);
+        // The standard asks for the bounds of positions, exactly as they are stored.
+        let positions = self.add_vectors(&vertices.positions, Bounds::of(&vertices.positions));
+        let normals = self.add_vectors(&vertices.normals, None);
+        let has_places = !vertices.places.is_empty();
+        let places = has_places.then(|| self.add_vectors(&vertices.places, None));
         let slots = vertices.indices.iter().enumerate();
         let used = slots.filter(|(_, indices)| !indices.is_empty());
         let indices = used.map(|(slot, indices)| (slot, self.add_indices(indices)));
         Stored {
             positions,
             normals,
+            places,
             indices: indices.collect(),
         }
     }
 
-    fn add_vectors(&mut self, vectors: &[[f32; 3]], with_bounds: bool) -> usize {
+    fn add_vectors<const W: usize>(
+        &mut self,
+        vectors: &[[f32; W]],
+        bounds: Option<Bounds>,
+    ) -> usize {
         let start = self.bytes.len();
         for value in vectors.iter().flatten() {
             self.bytes.extend_from_slice(&value.to_le_bytes());
         }
-        let view = self.add_view(start, VERTEX_BUFFER);
+        let view = self.add_view(start, Some(VERTEX_BUFFER));
         let mut accessor = json!({
             "bufferView": view,
             "componentType": FLOAT,
             "count": vectors.len(),
-            "type": "VEC3",
+            "type": format!("VEC{W}"),
         });
-        // The standard asks for the bounds of positions, exactly as they are stored.
-        if let Some(bounds) = crate::mesh::Bounds::of(vectors).filter(|_| with_bounds) {
+        if let Some(bounds) = bounds {
             accessor["min"] = json!(bounds.min.map(f64::from));
             accessor["max"] = json!(bounds.max.map(f64::from));
         }
@@ -232,7 +449,7 @@ impl BinaryData {
         for index in indices {
             self.bytes.extend_from_slice(&index.to_le_bytes());
         }
-        let view = self.add_view(start, INDEX_BUFFER);
+        let view = self.add_view(start, Some(INDEX_BUFFER));
         self.accessors.push(json!({
             "bufferView": view,
             "componentType": UNSIGNED_INT,
@@ -242,30 +459,46 @@ impl BinaryData {
         self.accessors.len() - 1
     }
 
-    fn add_view(&mut self, start: usize, target: u32) -> usize {
-        self.views.push(json!({
+    /// The view that has a whole file.
+    fn add_file(&mut self, file: &[u8]) -> usize {
+        let start = self.bytes.len();
+        self.bytes.extend_from_slice(file);
+        let view = self.add_view(start, None);
+        // The numbers of a shape could follow, and they must begin at a multiple of 4.
+        self.bytes.resize(self.bytes.len().next_multiple_of(4), 0);
+        view
+    }
+
+    fn add_view(&mut self, start: usize, target: Option<u32>) -> usize {
+        let mut view = json!({
             "buffer": 0,
             "byteOffset": start,
             "byteLength": self.bytes.len() - start,
-            "target": target,
-        }));
+        });
+        if let Some(target) = target {
+            view["target"] = target.into();
+        }
+        self.views.push(view);
         self.views.len() - 1
     }
 }
 
 /// glTF stores one normal per vertex, so a point needs a vertex for every direction in which its
-/// faces look.
+/// faces look, and for every place that it has in a picture.
 #[derive(Default)]
 struct Vertices {
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
+    /// From the left and from above. Empty if the mesh has none.
+    places: Vec<[f32; 2]>,
     /// The triangles of each slot.
     indices: Vec<Vec<u32>>,
 }
 
 impl Vertices {
-    /// Looks like the viewer: the same normals, and cut into the same triangles.
-    fn new(mesh: &MeshData, space: &Space) -> Self {
+    /// Looks like the viewer: the same normals, and cut into the same triangles. `covers` are for
+    /// the slots of the mesh.
+    fn new(mesh: &MeshData, space: &Space, covers: &[Option<Cover>]) -> Self {
         /// Beyond this a vertex is stored again instead of searched for: at the tip of a cone
         /// thousands of faces may meet.
         const MAX_SEARCH: usize = 8;
@@ -284,21 +517,33 @@ impl Vertices {
         let mut number = 0;
         for_each_face(mesh, |face, positions, normal| {
             own.clear();
+            let slot = usize::from(mesh.slot(number));
+            let cover = covers.get(slot).copied().flatten();
             for (&point, &position) in face.iter().zip(positions) {
                 let curved = curved.as_ref().and_then(|all| all.get(corner));
+                let place = mesh.uvs().get(corner).map(|&place| match cover {
+                    Some(cover) => cover.place(place),
+                    None => [place[0], 1.0 - place[1]],
+                });
                 corner += 1;
                 let shown = to_f64(*curved.unwrap_or(&normal));
                 let turned = to_f32(space.direction_to_file(shown));
                 let newest = latest.get(point as usize).copied().flatten();
                 let before = |&vertex: &u32| previous.get(vertex as usize).copied().flatten();
+                let is_same = |&vertex: &u32| {
+                    let vertex = vertex as usize;
+                    vertices.normals.get(vertex) == Some(&turned)
+                        && vertices.places.get(vertex) == place.as_ref()
+                };
                 let found = std::iter::successors(newest, before)
                     .take(MAX_SEARCH)
-                    .find(|&vertex| vertices.normals.get(vertex as usize) == Some(&turned));
+                    .find(is_same);
                 own.push(found.unwrap_or_else(|| {
                     let vertex = vertices.positions.len() as u32;
                     let position = to_f32(space.point_to_file(to_f64(position)));
                     vertices.positions.push(position);
                     vertices.normals.push(turned);
+                    vertices.places.extend(place);
                     previous.push(newest);
                     if let Some(latest) = latest.get_mut(point as usize) {
                         *latest = Some(vertex);
@@ -306,7 +551,7 @@ impl Vertices {
                     vertex
                 }));
             }
-            let indices = vertices.indices.get_mut(usize::from(mesh.slot(number)));
+            let indices = vertices.indices.get_mut(slot);
             number += 1;
             let Some(indices) = indices else {
                 return;
@@ -501,7 +746,9 @@ struct Root<'a> {
     #[serde(default)]
     materials: List<Material>,
     #[serde(default)]
-    images: List<IgnoredAny>,
+    textures: List<Value>,
+    #[serde(default, borrow)]
+    images: List<Picture<'a>>,
     #[serde(default)]
     skins: List<IgnoredAny>,
     #[serde(default)]
@@ -515,8 +762,16 @@ struct Asset {
     version: String,
 }
 
-/// The parts of a material that a single colour can have. Pictures are only noticed: what they
-/// belong to is wrong without them.
+/// A file inside the file, or the name of one beside it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Picture<'a> {
+    #[serde(borrow)]
+    uri: Option<Cow<'a, str>>,
+    buffer_view: Option<u32>,
+}
+
+/// The parts of a material that ours can have too. For the textures see [`Shown::of`].
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Material {
@@ -524,7 +779,10 @@ struct Material {
     pbr_metallic_roughness: Option<Metallic>,
     #[serde(default)]
     emissive_factor: Factor,
-    emissive_texture: Option<IgnoredAny>,
+    #[serde(default)]
+    emissive_texture: Value,
+    #[serde(default)]
+    normal_texture: Value,
     alpha_mode: Option<String>,
     extensions: Option<Extensions>,
 }
@@ -535,10 +793,13 @@ struct Metallic {
     #[serde(default)]
     base_color_factor: Factor,
     #[serde(default)]
+    base_color_texture: Value,
+    #[serde(default)]
     metallic_factor: Factor,
     #[serde(default)]
     roughness_factor: Factor,
-    metallic_roughness_texture: Option<IgnoredAny>,
+    #[serde(default)]
+    metallic_roughness_texture: Value,
 }
 
 #[derive(Default, Deserialize)]
@@ -571,6 +832,8 @@ struct Strength {
 struct Glossy {
     #[serde(default)]
     diffuse_factor: Factor,
+    #[serde(default)]
+    diffuse_texture: Value,
     #[serde(default)]
     glossiness_factor: Factor,
     specular_glossiness_texture: Option<IgnoredAny>,
@@ -645,12 +908,72 @@ impl<'de> Deserialize<'de> for Factor {
     }
 }
 
+/// Which picture a surface shows, and where. As with [`Factor`], whatever makes no sense counts as
+/// left out.
+#[derive(Clone, Copy)]
+struct Shown {
+    texture: u32,
+    /// Each corner can have two places in the file; this one counts.
+    set: u32,
+    /// From that place to the one in the picture. In both a part of it is counted from the left
+    /// and from above.
+    placing: DAffine2,
+}
+
+impl Shown {
+    /// In the same place, whichever picture that is.
+    fn lies_like(&self, other: &Self) -> bool {
+        (self.set, self.placing) == (other.set, other.placing)
+    }
+
+    fn of(value: &Value) -> Option<Self> {
+        let number = |value: &Value| value.as_u64().and_then(|it| u32::try_from(it).ok());
+        let transform = &value["extensions"][TEXTURE_TRANSFORM];
+        let pair = |name: &str, usual: f64| {
+            let part = |at: usize| transform[name][at].as_f64().unwrap_or(usual);
+            DVec2::new(part(0), part(1))
+        };
+        // The standard turns the places to the left. They count from above, so for the numbers it
+        // is a turn to the right.
+        let turn = transform["rotation"].as_f64().unwrap_or(0.0);
+        let set = number(&transform["texCoord"]).or_else(|| number(&value["texCoord"]));
+        Some(Self {
+            texture: number(&value["index"])?,
+            set: set.unwrap_or(0),
+            placing: DAffine2::from_scale_angle_translation(
+                pair("scale", 1.0),
+                -turn,
+                pair("offset", 0.0),
+            ),
+        })
+    }
+}
+
 impl Material {
     fn is_plain(&self) -> bool {
         self.name.as_deref() == Some(PLAIN_MATERIAL)
     }
 
-    fn look(&self) -> MaterialLook {
+    /// For its colours, for roughness and metal, for bumps and for its own light.
+    fn textures(&self) -> [&Value; 4] {
+        let glossy = self.extensions.as_ref().and_then(|it| it.glossy.as_ref());
+        let metallic = self.pbr_metallic_roughness.as_ref();
+        let [colors, both] = match (glossy, metallic) {
+            (Some(glossy), _) => [&glossy.diffuse_texture, &Value::Null],
+            (None, Some(it)) => [&it.base_color_texture, &it.metallic_roughness_texture],
+            (None, None) => [&Value::Null; 2],
+        };
+        [colors, both, &self.normal_texture, &self.emissive_texture]
+    }
+
+    /// The first of them says where all of them lie.
+    fn shown(&self) -> Option<Shown> {
+        self.textures().into_iter().find_map(Shown::of)
+    }
+
+    /// Without its pictures. Those that nobody can show are only noticed: what they belong to is
+    /// wrong without them.
+    fn look(&self, has_both: bool, has_glow: bool) -> MaterialLook {
         let usual = MaterialLook::default();
         let no_metal = Metallic::default();
         let metallic = self.pbr_metallic_roughness.as_ref().unwrap_or(&no_metal);
@@ -658,9 +981,10 @@ impl Material {
         let extensions = self.extensions.as_ref().unwrap_or(&no_extensions);
         // What the standard says for numbers that are left out would be metal wherever a picture
         // says that it is none.
-        let (mut metal, mut roughness) = match metallic.metallic_roughness_texture {
-            Some(_) => (usual.metallic, usual.roughness),
-            None => {
+        let is_missing = !has_both && !metallic.metallic_roughness_texture.is_null();
+        let (mut metal, mut roughness) = match is_missing {
+            true => (usual.metallic, usual.roughness),
+            false => {
                 let [metal] = metallic.metallic_factor.or([1.0]);
                 let [roughness] = metallic.roughness_factor.or([1.0]);
                 (metal as f32, roughness as f32)
@@ -687,9 +1011,9 @@ impl Material {
         let strength = extensions.strength.as_ref();
         let [strength] = strength.map_or([1.0], |it| it.emissive_strength.or([1.0]));
         // A picture says where the light is; without it everything would shine.
-        let light = match self.emissive_texture {
-            Some(_) => [0.0; 3],
-            None => self.emissive_factor.or([0.0; 3]),
+        let light = match !has_glow && !self.emissive_texture.is_null() {
+            true => [0.0; 3],
+            false => self.emissive_factor.or([0.0; 3]),
         };
         let (glow, glow_color) = glow(light.map(|part| part * strength), color);
         MaterialLook {
@@ -699,6 +1023,7 @@ impl Material {
             glow,
             glow_color,
             transparency: (1.0 - solid) as f32,
+            texture: None,
         }
     }
 }
@@ -743,6 +1068,10 @@ struct Primitive {
 struct Attributes {
     #[serde(rename = "POSITION")]
     position: Option<u32>,
+    #[serde(rename = "TEXCOORD_0")]
+    places: Option<u32>,
+    #[serde(rename = "TEXCOORD_1")]
+    more_places: Option<u32>,
     #[serde(rename = "COLOR_0")]
     color: Option<u32>,
 }
@@ -811,6 +1140,28 @@ impl Root<'_> {
         Ok(())
     }
 
+    /// The numbers that say where a part is in the picture of its material, and what is to be done
+    /// with them. Without a picture they are taken as they are.
+    fn places(&self, part: &Primitive) -> Option<(u32, DAffine2)> {
+        let material = part.material.and_then(|it| self.materials.get(it as usize));
+        let shown = material.and_then(Material::shown);
+        let Attributes {
+            places,
+            more_places,
+            ..
+        } = part.attributes;
+        match shown {
+            None => Some((places?, DAffine2::IDENTITY)),
+            Some(Shown {
+                set: 0, placing, ..
+            }) => Some((places?, placing)),
+            Some(Shown {
+                set: 1, placing, ..
+            }) => Some((more_places?, placing)),
+            Some(_) => None,
+        }
+    }
+
     /// About how many there are, without looking at anything but the numbers.
     fn triangle_count(&self) -> usize {
         let primitives = self.meshes.iter().flat_map(|mesh| &mesh.primitives);
@@ -836,7 +1187,6 @@ impl Root<'_> {
         let primitives = self.meshes.iter().flat_map(|mesh| &mesh.primitives);
         let colored = primitives.filter(|primitive| primitive.attributes.color.is_some());
         draft.lose(Loss::Materials, colored.count());
-        draft.lose(Loss::Textures, self.images.total);
         draft.lose(Loss::Skins, self.skins.total);
         draft.lose(Loss::Animations, self.animations.total);
         // Every primitive of a mesh lists the same shapes.
@@ -1045,7 +1395,11 @@ impl File<'_> {
         };
         let accessor = self.root.accessors.get(index as usize);
         let accessor = accessor.ok_or(damaged.clone())?;
-        let kind = if W == 1 { "SCALAR" } else { "VEC3" };
+        let kind = match W {
+            1 => "SCALAR",
+            2 => "VEC2",
+            _ => "VEC3",
+        };
         let component = Component::new(accessor.component_type)
             .filter(|_| accessor.kind == kind)
             .ok_or(damaged.clone())?;
@@ -1102,7 +1456,7 @@ impl File<'_> {
                 (0..=3, _) => draft.lose(Loss::LooseParts, 1),
                 (4..=6, Some(position)) => {
                     builder.paint(Some(look));
-                    self.add_triangles(&mut builder, draft, mode, position, primitive.indices)?;
+                    self.add_triangles(&mut builder, draft, mode, position, primitive)?;
                 }
                 (4..=6, None) => {}
                 _ => return Err(damaged),
@@ -1114,14 +1468,66 @@ impl File<'_> {
     }
 
     /// The number that a material has in the draft. A wrong one is no reason to refuse a file: the
-    /// shape is still there.
-    fn material(&self, number: u32, draft: &mut Draft) -> Option<u32> {
+    /// shape is still there. `images` are the pictures that were wanted so far.
+    fn material(
+        &self,
+        number: u32,
+        images: Option<&mut BTreeMap<u32, Option<ImageId>>>,
+        draft: &mut Draft,
+    ) -> Option<u32> {
         let material = self.root.materials.get(number as usize);
         let material = material.filter(|material| !material.is_plain())?;
+        let mut found = [None; 4];
+        if let (Some(images), Some(first)) = (images, material.shown()) {
+            for (value, image) in material.textures().into_iter().zip(&mut found) {
+                let shown = Shown::of(value).filter(|shown| shown.lies_like(&first));
+                let source = shown.and_then(|shown| {
+                    let texture = self.root.textures.get(shown.texture as usize)?;
+                    u32::try_from(texture["source"].as_u64()?).ok()
+                });
+                *image = source.and_then(|source| {
+                    let known = images.entry(source);
+                    *known.or_insert_with(|| self.picture(source, draft))
+                });
+            }
+        }
+        let [colors, both, bumps, glow] = found;
+        let maps = Maps {
+            roughness: both,
+            metallic: both,
+            bumps,
+            glow,
+        };
+        let image = match colors {
+            None if maps != Maps::default() => draft.add_picture(WHITE_PICTURE),
+            colors => colors,
+        };
+        // The places come from the file as they are, from one side of the picture to the other.
+        let texture = image.map(|image| Texture {
+            image,
+            size: [1.0; 2],
+            turn: 0.0,
+            shift: [0.5; 2],
+            maps,
+        });
         draft.add_material(
             material.name.as_deref().unwrap_or_default(),
-            material.look(),
+            MaterialLook {
+                texture,
+                ..material.look(both.is_some(), glow.is_some())
+            },
         )
+    }
+
+    /// `None` if it is damaged or in a file of its own.
+    fn picture(&self, source: u32, draft: &mut Draft) -> Option<ImageId> {
+        let picture = self.root.images.get(source as usize)?;
+        let Some(uri) = picture.uri.as_deref() else {
+            let (bytes, _) = self.view(picture.buffer_view?).ok()?;
+            return draft.add_picture(bytes);
+        };
+        let (_, text) = uri.strip_prefix("data:")?.split_once(";base64,")?;
+        draft.add_picture(&base64::decode(text.as_bytes())?)
     }
 
     fn add_triangles(
@@ -1130,17 +1536,21 @@ impl File<'_> {
         draft: &mut Draft,
         mode: u32,
         position: u32,
-        indices: Option<u32>,
+        primitive: &Primitive,
     ) -> Result<(), ImportError> {
         let damaged = |index: u32| ImportError::Damaged {
             part: FilePart::Accessor,
             index: index as usize,
         };
         let positions = self.numbers::<3>(position)?;
-        let indices = match indices {
+        let indices = match primitive.indices {
             Some(index) => Some((index, self.numbers::<1>(index)?)),
             None => None,
         };
+        // Damaged ones are no reason to refuse a file: the shape is still there.
+        let shown = self.root.places(primitive);
+        let shown =
+            shown.and_then(|(index, placing)| Some((self.numbers::<2>(index).ok()?, placing)));
         let corner_count = indices.as_ref().map_or(positions.count, |(_, i)| i.count);
         let triangle_count = if mode == TRIANGLES {
             corner_count / 3
@@ -1159,6 +1569,7 @@ impl File<'_> {
                 _ => [triangle + 1, triangle + 2, 0],
             };
             let mut face = [0; 3];
+            builder.places.clear();
             for (point, corner) in face.iter_mut().zip(corners) {
                 let vertex = match &indices {
                     Some((index, numbers)) => numbers
@@ -1174,6 +1585,12 @@ impl File<'_> {
                 }
                 // Programs repeat a point for every normal and texture seam around it.
                 *point = builder.merged_point(place);
+                if let Some((shown, placing)) = &shown {
+                    let place = shown.get(vertex);
+                    let place = place.map(|place| placing.transform_point2(place.into()));
+                    let place = place.map(|place| [place.x as f32, (1.0 - place.y) as f32]);
+                    builder.places.push(place.unwrap_or(NO_PLACE));
+                }
             }
             builder.face(&face);
         }
@@ -1233,6 +1650,8 @@ impl File<'_> {
                 }
             }
         }
+        let shown = meshes.images.values().flatten().count();
+        draft.lose(Loss::Textures, self.root.images.total - shown);
         Ok(())
     }
 
@@ -1296,8 +1715,11 @@ struct Meshes {
     twins: Vec<Twins>,
     /// Which of these each mesh of the file belongs to.
     numbers: Vec<usize>,
-    /// The number in the draft of each material that something has.
-    materials: BTreeMap<u32, Option<u32>>,
+    /// The number in the draft of each material that something has, with its picture and without:
+    /// a part that does not say where it is in the picture cannot show it.
+    materials: BTreeMap<(u32, bool), Option<u32>>,
+    /// The same for the pictures on them.
+    images: BTreeMap<u32, Option<ImageId>>,
     /// By number of the twins and whether they are mirrored.
     added: BTreeMap<(usize, bool), Option<u32>>,
 }
@@ -1306,7 +1728,12 @@ impl Meshes {
     fn new(root: &Root, draft: &mut Draft) -> Self {
         let mut alike: BTreeMap<Vec<_>, Vec<usize>> = BTreeMap::new();
         for (number, mesh) in root.meshes.iter().enumerate() {
-            let faces = |part: &Primitive| (part.attributes.position, part.indices, part.mode);
+            let faces = |part: &Primitive| {
+                let places = root.places(part);
+                let places = places
+                    .map(|(index, placing)| (index, placing.to_cols_array().map(f64::to_bits)));
+                (part.attributes.position, part.indices, part.mode, places)
+            };
             let faces = mesh.primitives.iter().map(faces).collect();
             alike.entry(faces).or_default().push(number);
         }
@@ -1361,10 +1788,11 @@ impl Meshes {
         let mut palette = Vec::with_capacity(read.looks.len());
         for &part in &read.looks {
             let part = own.primitives.get(part as usize);
-            let material = part.and_then(|part| part.material);
-            palette.push(material.and_then(|number| {
-                let known = self.materials.entry(number);
-                *known.or_insert_with(|| file.material(number, draft))
+            palette.push(part.and_then(|part| {
+                let has_places = file.root.places(part).is_some();
+                let known = self.materials.entry((part.material?, has_places));
+                let images = has_places.then_some(&mut self.images);
+                *known.or_insert_with_key(|key| file.material(key.0, images, draft))
             }));
         }
 
@@ -1420,17 +1848,22 @@ pub(super) fn sample_text() -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::import;
+    use std::collections::BTreeSet;
+
+    use super::super::pictures::{pixels, see_through};
     use super::super::tests::{
         export_options, flag, import_options, looks, open, painted_cubes, short_names,
     };
+    use super::super::{for_each_triangle, import};
     use super::*;
     use crate::command::Command;
-    use crate::document::{Document, ObjectInfo};
-    use crate::material::{Color, Paint};
+    use crate::document::{Document, ObjectId, ObjectInfo};
+    use crate::examples::PIXEL;
+    use crate::material::{Color, LookChange, Paint};
     use crate::mesh::Look;
     use crate::render::face_normal;
     use crate::shapes::Shape;
+    use crate::texture::{MapKind, TextureAdjustment, TextureChange};
     use crate::transform::Transform;
 
     /// The sample after a change to its JSON.
@@ -1532,7 +1965,7 @@ mod tests {
         for mesh in [flag(), cone, smooth, marked] {
             let shown = crate::render::RenderBuffers::from_mesh(&mesh);
             let space = Space::new(Unit::Metre, UpAxis::Z);
-            let written = Vertices::new(&mesh, &space);
+            let written = Vertices::new(&mesh, &space, &[]);
             let corners = |indices: &[u32], positions: &[f32], normals: &[f32]| -> Vec<Vec<f32>> {
                 let vertex = |&index: &u32| {
                     let range = index as usize * 3..index as usize * 3 + 3;
@@ -1561,7 +1994,7 @@ mod tests {
         let mesh = shape.mesh().unwrap();
         let count = |mesh: &MeshData| {
             let space = Space::new(Unit::Metre, UpAxis::Z);
-            Vertices::new(mesh, &space).positions.len()
+            Vertices::new(mesh, &space, &[]).positions.len()
         };
         let smooth = mesh.with_smooth(vec![true; 14]).unwrap();
         // One for the side and one for the lid; without sharp rims one for both.
@@ -1579,12 +2012,452 @@ mod tests {
         };
         let space = Space::new(Unit::Metre, UpAxis::Y);
         let count = |shape: Shape| {
-            Vertices::new(&shape.mesh().unwrap(), &space)
+            Vertices::new(&shape.mesh().unwrap(), &space, &[])
                 .positions
                 .len()
         };
         assert_eq!(count(grid), 11 * 11);
         assert_eq!(count(Shape::Cube { size: 1.0 }), 24);
+    }
+
+    #[test]
+    fn places_in_a_picture_go_through_the_file() {
+        // The nose has a part of the picture of its own.
+        let flag = flag();
+        let place = |point: u32, face: usize| {
+            let [x, y, z] = flag.points()[point as usize];
+            [x / 8.0 + y / 4.0 + face as f32, z / 8.0]
+        };
+        let faces = flag.faces().enumerate();
+        let uvs = faces.flat_map(|(number, face)| face.iter().map(move |&at| place(at, number)));
+        let mesh = flag.clone().with_uvs(uvs.collect()).unwrap();
+        let mut document = Document::default();
+        document.add_mesh_object("a", mesh.clone(), Transform::at([0.0; 3]));
+        let bytes = document.export(&export_options("gltf")).unwrap();
+        let (json, _) = json_and_binary(&bytes);
+        let attributes = &json["meshes"][0]["primitives"][0]["attributes"];
+        let number = attributes["TEXCOORD_0"].as_u64().unwrap() as usize;
+        assert_eq!(json["accessors"][number]["type"], "VEC2");
+        assert!(json["accessors"][number].get("min").is_none());
+
+        let (document, _) = open(&bytes, "gltf");
+        let id = document.object_ids().next().unwrap();
+        let back = document.mesh_of(id).unwrap();
+        assert_eq!(back.face_count(), 4);
+        for (number, face) in back.faces().enumerate() {
+            let is_nose = face.iter().any(|&at| back.points()[at as usize][1] != 0.0);
+            for (&at, [u, v]) in face.iter().zip(back.uvs_of(number)) {
+                let [x, y, z] = back.points()[at as usize];
+                let expected = [x / 8.0 + y / 4.0 + f32::from(is_nose), z / 8.0];
+                let gap = (u - expected[0]).abs() + (v - expected[1]).abs();
+                assert!(gap < 1e-6, "{u} {v} is not {expected:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn places_count_from_above_and_wrong_ones_are_left_out() {
+        let uvs = |accessor: Value| {
+            let bytes = changed(|json| {
+                json["accessors"].as_array_mut().unwrap().push(accessor);
+                json["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_0"] = 2.into();
+            });
+            let (document, _) = open(&bytes, "gltf");
+            let id = document.object_ids().next().unwrap();
+            document.mesh_of(id).unwrap().uvs().to_vec()
+        };
+        let of = |kind: &str, count: u32| json!({ "bufferView": 0, "componentType": 5126, "count": count, "type": kind });
+        assert_eq!(uvs(of("VEC2", 3)), [[0.0, 1.0], [0.0, 0.0], [0.0, 1.0]]);
+        assert!(uvs(of("VEC3", 3)).is_empty());
+        assert!(uvs(of("VEC2", 30)).is_empty());
+    }
+
+    /// The place of the middle of a triangle and of one of its corners, in tenths of a millimetre.
+    type Corner = [[i64; 3]; 2];
+
+    /// For every corner of every triangle the file of the picture there and which part of it.
+    fn shown(document: &Document) -> BTreeMap<Corner, (Vec<u8>, [f32; 2])> {
+        let mut all = BTreeMap::new();
+        for id in document.object_ids() {
+            let place = super::super::placing(&document.object(id).unwrap().transform);
+            let mesh = document.mesh_of(id).unwrap();
+            let palette = document.palette_of(id).unwrap();
+            for_each_triangle(mesh, |face, triangle| {
+                let material = palette.material(mesh.slot(face));
+                let look = material.map(|id| document.material(id).unwrap().look);
+                let Some(texture) = look.and_then(|look| look.texture) else {
+                    return;
+                };
+                let file = document.image(texture.image).unwrap().bytes();
+                let corners = triangle.map(|point| place(mesh.points()[point as usize]));
+                let middle = corners.iter().sum::<DVec3>() / 3.0;
+                for (point, corner) in triangle.into_iter().zip(corners) {
+                    let points = mesh.faces().nth(face).unwrap();
+                    let at = points.iter().position(|&it| it == point).unwrap();
+                    let part = texture.place_in_picture(mesh.uvs_of(face)[at]);
+                    let key = [middle, corner].map(|it| (it * 1e4).round().to_array());
+                    let key = key.map(|it| it.map(|value| value as i64));
+                    all.insert(key, (file.to_vec(), part));
+                }
+            });
+        }
+        all
+    }
+
+    fn assert_shown(actual: &Document, expected: &Document, file: &[u8]) {
+        let (actual, expected) = (shown(actual), shown(expected));
+        assert!(!expected.is_empty());
+        assert!(actual.keys().eq(expected.keys()));
+        for ((found, part), (_, wanted)) in actual.values().zip(expected.values()) {
+            assert!(found == file);
+            let gap = (part[0] - wanted[0]).abs() + (part[1] - wanted[1]).abs();
+            assert!(gap < 1e-4, "{part:?} is not {wanted:?}");
+        }
+    }
+
+    fn run(document: &mut Document, command: Command) {
+        command.apply(document).unwrap();
+    }
+
+    fn adjusted(objects: Vec<ObjectId>, change: TextureAdjustment) -> Command {
+        Command::PaintObjects {
+            objects,
+            paint: Paint::Change(LookChange {
+                texture: Some(TextureChange::Adjust(change)),
+                ..LookChange::default()
+            }),
+        }
+    }
+
+    #[test]
+    fn a_picture_goes_through_the_file() {
+        // All over the second cube, and smaller on the first one but for a side without a material.
+        let mut document = painted_cubes();
+        let ids: Vec<_> = document.object_ids().collect();
+        let textured = |id| Command::TextureObjects {
+            objects: vec![id],
+            data: PIXEL.into(),
+            map: None,
+        };
+        run(&mut document, textured(ids[1]));
+        let blue = document.palette_of(ids[1]).unwrap().material(0).unwrap();
+        let look = document.material(blue).unwrap().look;
+        let texture = Texture {
+            size: [0.5, 0.2],
+            turn: 0.3,
+            shift: [0.1, -0.7],
+            ..look.texture.unwrap()
+        };
+        let red = document.palette_of(ids[0]).unwrap().material(0).unwrap();
+        let look = MaterialLook {
+            texture: Some(texture),
+            ..document.material(red).unwrap().look
+        };
+        run(
+            &mut document,
+            Command::SetMaterial {
+                material: red,
+                look,
+            },
+        );
+        let bytes = document.export(&export_options("gltf")).unwrap();
+        let (json, binary) = json_and_binary(&bytes);
+        assert_eq!(json["images"].as_array().unwrap().len(), 1);
+        assert_eq!(json["images"][0]["mimeType"], "image/png");
+        let view = json["images"][0]["bufferView"].as_u64().unwrap() as usize;
+        let view = &json["bufferViews"][view];
+        let start = view["byteOffset"].as_u64().unwrap() as usize;
+        assert_eq!(view["byteLength"], PIXEL.len());
+        assert!(view.get("target").is_none());
+        assert_eq!(&binary[start..start + PIXEL.len()], PIXEL);
+        for view in json["bufferViews"].as_array().unwrap() {
+            assert_eq!(view["byteOffset"].as_u64().unwrap() % 4, 0);
+        }
+
+        let (back, warnings) = open(&bytes, "gltf");
+        assert_eq!(warnings, []);
+        assert_eq!(back.images().count(), 1);
+        assert_shown(&back, &document, PIXEL);
+        // Once more: now the places are those of the file.
+        let again = back.export(&export_options("gltf")).unwrap();
+        assert_shown(&open(&again, "gltf").0, &document, PIXEL);
+    }
+
+    #[test]
+    fn copies_share_their_places_if_the_picture_lies_on_them_alike() {
+        let mut document = Document::with_starting_cube().unwrap();
+        let first = document.object_ids().next().unwrap();
+        run(
+            &mut document,
+            Command::TextureObjects {
+                objects: vec![first],
+                data: PIXEL.into(),
+                map: None,
+            },
+        );
+        for number in [1.0, 2.0] {
+            run(
+                &mut document,
+                Command::DuplicateObjects {
+                    objects: vec![first],
+                    offset: [0.0, 5.0 * number, 0.0],
+                    linked: true,
+                },
+            );
+        }
+        let last = document.object_ids().last().unwrap();
+        let half = TextureAdjustment {
+            width: Some(0.5),
+            ..TextureAdjustment::default()
+        };
+        run(&mut document, adjusted(vec![last], half));
+        let bytes = document.export(&export_options("gltf")).unwrap();
+        let (json, _) = json_and_binary(&bytes);
+        let count = |name: &str| json[name].as_array().unwrap().len();
+        // Positions, normals, places and triangles, for two shapes.
+        assert_eq!((count("meshes"), count("accessors")), (2, 8));
+        assert_eq!((count("images"), count("textures")), (1, 1));
+        let (back, warnings) = open(&bytes, "gltf");
+        assert_eq!(warnings, []);
+        let meshes = back.object_ids().map(|id| back.object(id).unwrap().mesh);
+        assert_eq!(meshes.collect::<BTreeSet<_>>().len(), 2);
+        assert_shown(&back, &document, PIXEL);
+    }
+
+    #[test]
+    fn a_logo_without_a_background_gets_a_white_one() {
+        // Programs that read the file would show black there.
+        let logo = see_through(1, &[[200, 0, 0, 255], [0; 4]]);
+        let mut document = Document::with_starting_cube().unwrap();
+        let first = document.object_ids().next().unwrap();
+        run(
+            &mut document,
+            Command::TextureObjects {
+                objects: vec![first],
+                data: logo[..].into(),
+                map: None,
+            },
+        );
+        let bytes = document.export(&export_options("gltf")).unwrap();
+        let (back, _) = open(&bytes, "gltf");
+        let (_, image) = document.images().next().unwrap();
+        let solid = Outgoing::of(image, Ground::White).bytes;
+        assert_ne!(*solid, *logo);
+        assert_shown(&back, &document, &solid);
+    }
+
+    #[test]
+    fn holes_in_the_further_pictures_change_nothing() {
+        let holes = [[200, 90, 30, 255], [200, 90, 30, 0]];
+        let covered = |alpha: u8, maps: &[Option<MapKind>]| {
+            let picture = see_through(1, &holes.map(|[r, g, b, a]| [r, g, b, a.max(alpha)]));
+            let mut document = Document::with_starting_cube().unwrap();
+            let cube = document.object_ids().next().unwrap();
+            for &map in maps {
+                let command = Command::TextureObjects {
+                    objects: vec![cube],
+                    data: picture[..].into(),
+                    map,
+                };
+                run(&mut document, command);
+            }
+            let bytes = document.export(&export_options("gltf")).unwrap();
+            let (json, _) = json_and_binary(&bytes);
+            let count = json["images"].as_array().unwrap().len();
+            let (back, _) = open(&bytes, "gltf");
+            let look = back.materials().next().unwrap().1.look;
+            let Texture { image, maps, .. } = look.texture.unwrap();
+            let shown = [Some(image), maps.bumps, maps.roughness, maps.glow];
+            let shown = shown.map(|id| pixels(back.image(id?).unwrap().bytes()).1.into());
+            (count, shown)
+        };
+        let all = [
+            None,
+            Some(MapKind::Bumps),
+            Some(MapKind::Roughness),
+            Some(MapKind::Glow),
+        ];
+        let (count, shown) = covered(0, &all);
+        let after = |second: [u8; 3]| Some([[200, 90, 30], second].concat());
+        let numbers = after([200, 90, 30]);
+        let expected = [after([255; 3]), numbers.clone(), numbers, after([0; 3])];
+        assert_eq!((count, shown), (3, expected));
+        // Without holes it is one picture, which stands there once.
+        assert_eq!(covered(255, &all).0, 1);
+    }
+
+    #[test]
+    fn further_pictures_go_through_the_file() {
+        let mut document = Document::with_starting_cube().unwrap();
+        let cube = document.object_ids().next().unwrap();
+        let picture = |color: [u8; 3]| {
+            let [red, green, blue] = color;
+            see_through(1, &[[red, green, blue, 255]])
+        };
+        let colors = picture([200, 0, 0]);
+        let [bumps, glow] = [picture([128, 128, 255]), picture([0, 90, 0])];
+        let pictures = [
+            (&colors, None),
+            (&picture([30; 3]), Some(MapKind::Roughness)),
+            (&picture([60; 3]), Some(MapKind::Metallic)),
+            (&bumps, Some(MapKind::Bumps)),
+            (&glow, Some(MapKind::Glow)),
+        ];
+        for (data, map) in pictures {
+            run(
+                &mut document,
+                Command::TextureObjects {
+                    objects: vec![cube],
+                    data: data[..].into(),
+                    map,
+                },
+            );
+        }
+        let bytes = document.export(&export_options("gltf")).unwrap();
+        let (json, _) = json_and_binary(&bytes);
+        // How rough it is and where it is metal are one of them.
+        assert_eq!(json["images"].as_array().unwrap().len(), 4);
+        let material = json["materials"].as_array().unwrap().iter();
+        let mut material = material.filter(|it| it.get("normalTexture").is_some());
+        let material = material.next().unwrap();
+        assert_eq!(material["emissiveFactor"], json!([1.0, 1.0, 1.0]));
+
+        let (back, warnings) = open(&bytes, "gltf");
+        assert_eq!(warnings, []);
+        assert_shown(&back, &document, &colors);
+        let (_, found) = back.materials().next().unwrap();
+        let look = found.look;
+        assert_eq!((look.roughness, look.metallic, look.glow), (1.0, 1.0, 1.0));
+        let maps = look.texture.unwrap().maps;
+        let file = |id: Option<ImageId>| back.image(id.unwrap()).unwrap().bytes().to_vec();
+        assert_eq!((file(maps.bumps), file(maps.glow)), (bumps, glow));
+        assert_eq!(maps.roughness, maps.metallic);
+        assert_eq!(pixels(&file(maps.roughness)).1, [255, 30, 60]);
+        // Once more nothing has to be put together.
+        let again = back.export(&export_options("gltf")).unwrap();
+        let (again, _) = open(&again, "gltf");
+        let shown = |document: &Document| -> BTreeSet<Vec<u8>> {
+            let images = document.images().map(|(_, image)| image.bytes().to_vec());
+            images.collect()
+        };
+        assert_eq!(shown(&again), shown(&back));
+    }
+
+    #[test]
+    fn bumps_alone_are_understood() {
+        let inside = |bytes: &[u8]| json!({ "uri": format!("data:image/png;base64,{}", base64::encode(bytes)) });
+        let read = |place: Value| {
+            let bytes = changed(|json| {
+                json["accessors"].as_array_mut().unwrap().push(
+                    json!({ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC2" }),
+                );
+                json["images"] = json!([inside(PIXEL), inside(WHITE_PICTURE)]);
+                json["textures"] = json!([{ "source": 0 }, { "source": 1 }]);
+                json["materials"] = json!([{
+                    "pbrMetallicRoughness": {
+                        "metallicFactor": 0.25,
+                        "metallicRoughnessTexture": place,
+                    },
+                    "normalTexture": { "index": 0 },
+                }]);
+                let part = &mut json["meshes"][0]["primitives"][0];
+                part["attributes"]["TEXCOORD_0"] = 2.into();
+                part["material"] = 0.into();
+            });
+            let (document, warnings) = open(&bytes, "gltf");
+            let (_, material) = document.materials().next().unwrap();
+            let look = material.look;
+            let maps = look.texture.unwrap().maps;
+            assert!(maps.glow.is_none());
+            let found = (look.metallic, maps.bumps.is_some(), maps.metallic.is_some());
+            (found, short_names(&warnings))
+        };
+        assert_eq!(read(json!({ "index": 1 })), ((0.25, true, true), vec![]));
+        // Pictures that lie elsewhere than the first one cannot be shown.
+        let elsewhere = json!({ "index": 0, "extensions": {
+            "KHR_texture_transform": { "scale": [2.0, 2.0] },
+        } });
+        let left_out = vec![("textures", 1)];
+        assert_eq!(read(elsewhere), ((0.25, false, true), left_out));
+    }
+
+    #[test]
+    fn pictures_of_other_programs_are_understood() {
+        let inside = |bytes: &[u8]| json!({ "uri": format!("data:image/png;base64,{}", base64::encode(bytes)) });
+        // Which part each corner shows, if there is a picture, and what got lost.
+        let read = |material: Value, image: Value, set: &str| {
+            let bytes = changed(|json| {
+                json["accessors"].as_array_mut().unwrap().push(
+                    json!({ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC2" }),
+                );
+                json["images"] = json!([image]);
+                json["textures"] = json!([{ "source": 0 }]);
+                json["materials"] = json!([material]);
+                let part = &mut json["meshes"][0]["primitives"][0];
+                part["attributes"][set] = 2.into();
+                part["material"] = 0.into();
+            });
+            let (document, warnings) = open(&bytes, "gltf");
+            let id = document.object_ids().next().unwrap();
+            let material = document.palette_of(id).unwrap().material(0).unwrap();
+            let texture = document.material(material).unwrap().look.texture;
+            let mesh = document.mesh_of(id).unwrap();
+            let parts = texture.map(|texture| {
+                let part = |&place: &[f32; 2]| texture.place_in_picture(place);
+                mesh.uvs().iter().map(part).collect::<Vec<_>>()
+            });
+            (parts, short_names(&warnings))
+        };
+        let of =
+            |texture: Value| json!({ "pbrMetallicRoughness": { "baseColorTexture": texture } });
+        let plain = || of(json!({ "index": 0 }));
+        let lost = (None, vec![("textures", 1)]);
+
+        // From above in the file: these are (0, 0), (0, 1) and (0, 0).
+        let expected = vec![[0.0, 1.0], [0.0, 0.0], [0.0, 1.0]];
+        let found = read(plain(), inside(PIXEL), "TEXCOORD_0");
+        assert_eq!(found, (Some(expected.clone()), vec![]));
+        let second = of(json!({ "index": 0, "texCoord": 1 }));
+        let found = read(second.clone(), inside(PIXEL), "TEXCOORD_1");
+        assert_eq!(found, (Some(expected.clone()), vec![]));
+        let old = json!({ "extensions": { "KHR_materials_pbrSpecularGlossiness": {
+            "diffuseTexture": { "index": 0 },
+        } } });
+        let found = read(old, inside(PIXEL), "TEXCOORD_0");
+        assert_eq!(found, (Some(expected), vec![]));
+
+        // The part itself does not say where it is.
+        assert_eq!(read(second, inside(PIXEL), "TEXCOORD_0"), lost);
+        assert_eq!(read(plain(), inside(PIXEL), "TEXCOORD_1"), lost);
+        assert_eq!(
+            read(of(json!({ "index": 7 })), inside(PIXEL), "TEXCOORD_0"),
+            lost
+        );
+        assert_eq!(read(of(json!([1])), inside(PIXEL), "TEXCOORD_0"), lost);
+        assert_eq!(read(plain(), inside(b"RIFF WEBP"), "TEXCOORD_0"), lost);
+        assert_eq!(read(plain(), json!({ "uri": "a.png" }), "TEXCOORD_0"), lost);
+        assert_eq!(
+            read(plain(), json!({ "bufferView": 9 }), "TEXCOORD_0"),
+            lost
+        );
+        assert_eq!(read(plain(), json!({}), "TEXCOORD_0"), lost);
+
+        // Twice as often, a quarter of a turn to the left, then a little to the right: the corner
+        // that was at (0, 1) from above goes to (3, 0), and all of them by a tenth.
+        let moved = of(json!({ "index": 0, "extensions": { TEXTURE_TRANSFORM: {
+            "offset": [0.1, 0.0], "rotation": std::f64::consts::FRAC_PI_2, "scale": [2.0, 3.0],
+        } } }));
+        let (parts, _) = read(moved, inside(PIXEL), "TEXCOORD_0");
+        for ([u, v], [x, y]) in parts
+            .unwrap()
+            .into_iter()
+            .zip([[0.1, 1.0], [3.1, 1.0], [0.1, 1.0]])
+        {
+            assert!(
+                (u - x).abs() + (v - y).abs() < 1e-5,
+                "{u} {v} is not {x} {y}"
+            );
+        }
     }
 
     #[test]
@@ -1838,6 +2711,7 @@ mod tests {
             glow: 5.0,
             glow_color: Some(Color([0, 255, 0])),
             transparency: 0.75,
+            texture: None,
         };
         assert_eq!(glass.1, expected);
         // Only what is blended is seen through.

@@ -18,7 +18,7 @@ fn painted_block() -> Session {
 }
 
 /// On which side of a cube of 1 m that stands on the ground a place lies.
-fn side_at([x, y, z]: [f32; 3]) -> Option<u16> {
+pub(super) fn side_at([x, y, z]: [f32; 3]) -> Option<u16> {
     let places = [x - 0.5, x + 0.5, y - 0.5, y + 0.5, z - 1.0, z];
     let side = places.iter().position(|place| place.abs() < 1e-4)?;
     let is_inside = x.abs() < 0.501 && y.abs() < 0.501 && (z - 0.5).abs() < 0.501;
@@ -26,7 +26,7 @@ fn side_at([x, y, z]: [f32; 3]) -> Option<u16> {
 }
 
 /// The side in which a whole face lies.
-fn side_of(mesh: &MeshData, face: &[u32]) -> Option<u16> {
+pub(super) fn side_of(mesh: &MeshData, face: &[u32]) -> Option<u16> {
     let side = side_at(middle(mesh, face))?;
     let mut corners = face.iter().map(|&point| mesh.points()[point as usize]);
     let is_there = |[x, y, z]: [f32; 3]| {
@@ -47,8 +47,11 @@ fn no_tool_forgets_the_material_of_a_face() {
         }
         carry_out(&mut session, tool);
         let name = session.history().undo.unwrap().name();
-        // One of them paints, and with the other one a side takes the place of the opposite one.
-        if matches!(name, "mesh.setMaterial" | "mesh.symmetrize") {
+        // Two of them paint, and with the other one a side takes the place of the opposite one.
+        if matches!(
+            name,
+            "mesh.setMaterial" | "mesh.setTexture" | "mesh.symmetrize"
+        ) {
             continue;
         }
         let document = session.document();

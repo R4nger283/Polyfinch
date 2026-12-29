@@ -34,11 +34,8 @@ export function MyShapes({ context }: { context: ToolContext }) {
   }, [session]);
   const sorted = useMemo(() => inOrder(shapes ?? [], i18n.language), [shapes, i18n.language]);
   return (
-    <section aria-labelledby="my-shapes" className="mt-3">
-      <h3 id="my-shapes" className="font-semibold">
-        {t('myShapes.title')}
-      </h3>
-      <p className="mt-0.5 text-small text-soft">
+    <section aria-label={t('shapeSections.mine')}>
+      <p className="mt-2 text-small text-soft">
         {t(shapes?.length === 0 ? 'myShapes.empty' : 'myShapes.hint')}
       </p>
       <ul className="mt-2 grid grid-cols-3 gap-2">

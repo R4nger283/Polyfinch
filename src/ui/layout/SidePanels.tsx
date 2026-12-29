@@ -7,7 +7,8 @@ import { PrintPanel } from '../printing/PrintPanel';
 import { EditProperties } from '../scene/EditProperties';
 import { HistoryList } from '../scene/HistoryList';
 import { LastOperation } from '../scene/LastOperation';
-import { ObjectProperties, SelectionSummary } from '../scene/ObjectProperties';
+import { SelectionSummary } from '../scene/ObjectProperties';
+import { ReadyProperties } from '../scene/ReadyProperties';
 import { SceneList } from '../scene/SceneList';
 import { sceneTree, selectedGroup } from '../scene/tree';
 import {
@@ -45,9 +46,15 @@ export function SidePanels({ session, context }: SidePanelsProps) {
   }, [editedId]);
   const historyIsOpen = useUi((state) => !state.closedPanels.includes('history'));
   const isCheckingPrint = useUi((state) => state.isCheckingPrint);
+  const isOpen = useUi((state) => state.sideIsOpen);
   return (
-    <aside aria-label={t('panel.label')} className="flex w-72 shrink-0 flex-col gap-2">
-      <div className="flex min-h-0 grow flex-col gap-2 overflow-y-auto">
+    // Hidden, not gone: what is open in it, and how far it was scrolled, is still there later.
+    <aside
+      aria-label={t('panel.label')}
+      hidden={!isOpen}
+      className="flex w-68 shrink-0 flex-col gap-1"
+    >
+      <div className="flex min-h-0 grow scrollbar-thin flex-col gap-1 overflow-y-auto">
         {isCheckingPrint && context && <PrintPanel context={context} />}
         <Panel
           id="scene"
@@ -71,8 +78,8 @@ export function SidePanels({ session, context }: SidePanelsProps) {
           {edited && editedObject && (
             <EditProperties {...{ session, edited, context }} object={editedObject} />
           )}
-          {only && !edited && selected.length === 1 && (
-            <ObjectProperties {...{ session, context }} object={only} />
+          {!edited && selected.length <= 1 && (
+            <ReadyProperties {...{ session, context, objects }} selected={only ?? null} />
           )}
           {selected.length > 1 && (
             <SelectionSummary
@@ -95,7 +102,7 @@ export function SidePanels({ session, context }: SidePanelsProps) {
         )}
       </div>
       {/* Always in sight: this is where a drag is put right afterwards. */}
-      <div className="max-h-1/2 shrink-0 overflow-y-auto">
+      <div className="max-h-1/2 shrink-0 scrollbar-thin overflow-y-auto">
         <Panel
           id="lastOperation"
           nameKey="panel.lastOperation.name"

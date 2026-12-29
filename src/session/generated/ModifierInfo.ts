@@ -12,6 +12,10 @@ export type ModifierInfo = { modifier: Modifier, enabled: boolean,
  */
 inputMin: [number, number, number], inputMax: [number, number, number], 
 /**
+ * How many triangles that mesh has.
+ */
+inputTriangles: number, 
+/**
  * Why it does nothing at the moment, although it is switched on.
  */
 problem: ModifierProblem | null, };

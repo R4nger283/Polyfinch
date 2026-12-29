@@ -16,11 +16,13 @@ interface ChoiceSwitchProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   hintSide?: 'top' | 'bottom';
+  /** The pictures say enough; the words are in the hint. */
+  iconsOnly?: boolean;
 }
 
-/** Two choices in one button: both words stay visible, a press anywhere swaps them. */
+/** Two choices in one button: both stay visible, a press anywhere swaps them. */
 export function ChoiceSwitch(props: ChoiceSwitchProps) {
-  const { off, on, checked } = props;
+  const { off, on, checked, iconsOnly } = props;
   return (
     <Hint title={props.label} description={props.description} side={props.hintSide}>
       <button
@@ -36,11 +38,11 @@ export function ChoiceSwitch(props: ChoiceSwitchProps) {
       >
         <span className="segment" data-chosen={!checked}>
           {off.icon}
-          {off.label}
+          {!iconsOnly && off.label}
         </span>
         <span className="segment" data-chosen={checked}>
           {on.icon}
-          {on.label}
+          {!iconsOnly && on.label}
         </span>
       </button>
     </Hint>

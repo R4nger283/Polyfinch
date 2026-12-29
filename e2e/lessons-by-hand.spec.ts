@@ -322,6 +322,114 @@ for (const size of [
       await picture(app, '06-end');
     });
 
+    test('the lamp', async ({ app }) => {
+      const at = (number: number) => reach(app, '07', number, 11);
+      /** Places on the side that faces the eye. */
+      const [shade, foot] = [
+        [0.053, -0.078, 0.36],
+        [0.04, -0.058, 0.022],
+      ] as const;
+      const [stem, bulb] = [
+        [0.0107, -0.0157, 0.102],
+        [0.0217, -0.0317, 0.207],
+      ] as const;
+      await begin(app, '07-lamba');
+      await at(1);
+      await clickOn(app, shade);
+      await press(app, 'color.ready.yellow');
+      await at(2);
+      await press(app, 'tool.mixColor');
+      await picture(app, '07-02-mixer');
+      const square = (await byId(app, 'color.mix').boundingBox())!;
+      const position = { x: square.width * 0.8, y: square.height * 0.15 };
+      await byId(app, 'color.mix').click({ position });
+      await at(3);
+      await clickOn(app, foot);
+      await press(app, 'material.steel');
+      await expect(byId(app, 'tool.material')).toHaveAttribute('aria-pressed', 'true');
+      await at(4);
+      const copper = byId(app, 'material.copper');
+      await copper.scrollIntoViewIfNeeded();
+      const box = (await copper.boundingBox())!;
+      const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      await drag(app, from, await inSight(app, stem));
+      await at(5);
+      await clickOn(app, bulb);
+      await press(app, 'material.glowing');
+      await at(6);
+      await clickOn(app, shade);
+      await press(app, 'material.colouredGlass');
+      await at(7);
+      await clickOn(app, foot);
+      await press(app, 'mode.edit');
+      await at(8);
+      await clickOn(app, foot);
+      await at(9);
+      await press(app, 'color.ready.navy');
+      await at(10);
+      await press(app, 'mode.object');
+      await at(11);
+      await press(app, 'lesson.next');
+      await step(app, 'tamamladın');
+      await picture(app, '07-end');
+      expect((await getObjects(app)).map(({ materials }) => materials.length)).toEqual([
+        1, 2, 1, 1,
+      ]);
+    });
+
+    test('the hut', async ({ app }) => {
+      const at = (number: number) => reach(app, '08', number, 9);
+      /** Places on the sides that face the eye. */
+      const [wall, door, roof] = [
+        [0.75, -1, 0.7],
+        [0, -1.045, 0.6],
+        [0.7, -0.8, 1.84],
+      ] as const;
+      const [chimney, ground] = [
+        [0.6, 0.18, 2.25],
+        [1.3, -1.2, 0.12],
+      ] as const;
+      await begin(app, '08-kulube');
+      await at(1);
+      await clickOn(app, wall);
+      await press(app, 'material.brick');
+      await expect(byId(app, 'tool.material')).toHaveAttribute('aria-pressed', 'true');
+      await at(2);
+      /** Whoever has learned it here goes on like that. It selects nothing. */
+      const drop = async (surface: string, place: readonly [number, number, number]) => {
+        const button = byId(app, `material.${surface}`);
+        await button.scrollIntoViewIfNeeded();
+        const box = (await button.boundingBox())!;
+        const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        await drag(app, from, await inSight(app, place));
+      };
+      await drop('planks', door);
+      await at(3);
+      await clickOn(app, door);
+      await type(app, 'texture.turn', '90');
+      await at(4);
+      await drop('tiles', roof);
+      await at(5);
+      await clickOn(app, roof);
+      await press(app, 'color.ready.red');
+      await at(6);
+      await clickOn(app, chimney);
+      await press(app, 'material.brick');
+      await at(7);
+      await drop('concrete', ground);
+      await at(8);
+      await clickOn(app, ground);
+      await type(app, 'texture.width', '80 cm');
+      await at(9);
+      await press(app, 'lesson.next');
+      await step(app, 'tamamladın');
+      await picture(app, '08-end');
+      const patterns = await app.evaluate(() =>
+        window.__polyfinch!.session.materials().map(({ pattern }) => pattern),
+      );
+      expect(patterns).toEqual(['brick', 'planks', 'tiles', 'concrete']);
+    });
+
     test('the exercise with the pointer', async ({ app }) => {
       await begin(app, '03b-tabure');
       await picture(app, '03b-1');

@@ -10,6 +10,7 @@ export type ImportedMaterial = {
  */
 name?: string, 
 /**
- * What a surface with it looks like.
+ * What a surface with it looks like. `image` in its `texture` is one of the pictures that come
+ * along, counted from 0.
  */
 look: MaterialLook, };

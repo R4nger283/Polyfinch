@@ -122,3 +122,17 @@ test.describe('with the search field', () => {
     await expect(row(app, ids[0])).toHaveAttribute('aria-pressed', 'true');
   });
 });
+
+test('the bar of a long list does not lie over the eyes', async ({ app }) => {
+  const [first, second] = await manyCubes(app);
+  // In Linux it only comes when the mouse is there, or when the list moves.
+  await row(app, second).hover();
+  await app.mouse.wheel(0, 8);
+  await app.mouse.wheel(0, -8);
+  await expect(row(app, first)).toBeInViewport();
+  const eye = await byId(app, `scene.visible.${String(first)}`).boundingBox();
+  if (!eye) throw new Error('expected an eye');
+  await app.mouse.click(eye.x + eye.width - 5, eye.y + eye.height / 2);
+  const isVisible = async () => (await getObjects(app)).find(({ id }) => id === first)?.visible;
+  await expect.poll(isVisible).toBe(false);
+});

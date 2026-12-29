@@ -10,6 +10,7 @@ import { TipSettings } from '../tips/TipSettings';
 export function SettingsDialog() {
   const { t } = useTranslation();
   const settings = useUi((state) => state.settings);
+  const updatesByHand = useUi((state) => state.updatesByHand);
   const openDialog = useUi((state) => state.openDialog);
   return (
     <Dialog
@@ -64,7 +65,7 @@ export function SettingsDialog() {
         <Choices
           name="automaticUpdates"
           label={t('settings.updates.label')}
-          note={t('settings.updates.description')}
+          note={t(updatesByHand ? 'settings.updates.byHand' : 'settings.updates.description')}
           choices={[true, false].map((value) => ({
             value,
             text: t(value ? 'settings.updates.on' : 'settings.updates.off'),

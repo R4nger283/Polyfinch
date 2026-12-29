@@ -15,11 +15,11 @@ export function DropZone({ context }: { context: ToolContext | null }) {
     if (!context) return;
     return platform.onFileDrop({
       onHover: setIsOver,
-      onDrop(files) {
+      onDrop(files, place) {
         const { dialog, unsavedQuestion, dragging, jobs } = useUi.getState();
         // A question in front of the program comes first.
         if (dialog || unsavedQuestion || dragging || jobs.some(holdsUpWindow)) return;
-        void takeDroppedFiles(context, files);
+        void takeDroppedFiles(context, files, place);
       },
     });
   }, [context]);

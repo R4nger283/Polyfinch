@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use super::topology::Topology;
+use super::uvs::{Faces, Origin, Written, carry};
 use crate::error::CoreError;
 use crate::mesh::{EdgeLook, FaceLook, Look, MeshData, MeshError, look_in, sides};
 
@@ -11,7 +12,8 @@ use crate::mesh::{EdgeLook, FaceLook, Look, MeshData, MeshError, look_in, sides}
 ///
 /// Edges that are marked as sharp or soft stay so by themselves if both of their points stay. A
 /// tool has to say where its new points come from ([`Draft::add_copy`], [`Draft::add_point_on`]);
-/// with [`Draft::add_point`] the marks end there, and the edges go by their angle.
+/// with [`Draft::add_point`] the marks end there, and the edges go by their angle. From the same
+/// answers the new faces learn which part of a picture they show (`uvs.rs`).
 pub(crate) struct Draft<'a> {
     old: &'a Topology<'a>,
     points: Vec<[f32; 3]>,
@@ -23,18 +25,9 @@ pub(crate) struct Draft<'a> {
     alone: HashSet<u32>,
     /// Edges that look sharp or soft whatever their angle is, between points of the old mesh.
     looks: Vec<EdgeLook>,
-    /// Where the added points come from; empty if no edge has a look.
+    /// Where the added points come from; empty if no edge has a look and no face a picture.
     origins: Vec<Origin>,
-}
-
-/// Why an edge between new points may look like one of the old mesh.
-#[derive(Clone, Copy, PartialEq)]
-enum Origin {
-    /// Takes the place of an old point, or lies there a second time.
-    Copy(u32),
-    /// Cuts an old edge.
-    On([u32; 2]),
-    New,
+    has_origins: bool,
 }
 
 /// The new mesh, and what became of the numbers of the points.
@@ -57,6 +50,7 @@ impl<'a> Draft<'a> {
             edges: vec![],
             alone: (0..mesh.point_count() as u32).filter(is_alone).collect(),
             looks: mesh.edge_looks().to_vec(),
+            has_origins: !mesh.edge_looks().is_empty() || !mesh.uvs().is_empty(),
             origins: vec![],
         }
     }
@@ -77,9 +71,15 @@ impl<'a> Draft<'a> {
         self.points[point as usize] = to;
     }
 
-    /// For a place inside a face or beside the old mesh: its edges go by their angle.
+    /// For a place beside the old mesh: its edges go by their angle.
     pub fn add_point(&mut self, position: [f32; 3]) -> u32 {
         self.add_from(Origin::New, position)
+    }
+
+    /// For a place inside an old face, or above it: like [`Draft::add_point`], but faces around it
+    /// go on showing what that one does.
+    pub fn add_point_in(&mut self, face: u32, position: [f32; 3]) -> u32 {
+        self.add_from(Origin::In(face), position)
     }
 
     /// Stands for a point of the old mesh. An edge between two of them looks like the one between
@@ -96,7 +96,7 @@ impl<'a> Draft<'a> {
 
     fn add_from(&mut self, origin: Origin, position: [f32; 3]) -> u32 {
         self.points.push(position);
-        if !self.looks.is_empty() {
+        if self.has_origins {
             self.origins.push(origin);
         }
         self.points.len() as u32 - 1
@@ -135,10 +135,7 @@ impl<'a> Draft<'a> {
         for &point in self.looks.iter().flat_map(|(edge, _)| edge) {
             is_end[point as usize] = true;
         }
-        let origin = |point: u32| match (point as usize).checked_sub(old_count) {
-            None => Origin::Copy(point),
-            Some(added) => self.origins.get(added).copied().unwrap_or(Origin::New),
-        };
+        let origin = |point| self.origin(point);
         let look = |[a, b]: [u32; 2]| match (origin(a), origin(b)) {
             (Origin::Copy(a), Origin::Copy(b)) => {
                 let is_known = is_end[a as usize] && is_end[b as usize];
@@ -159,6 +156,29 @@ impl<'a> Draft<'a> {
         });
         let edges = faces.flat_map(sides);
         edges.filter_map(|edge| Some((edge, look(edge)?))).collect()
+    }
+
+    fn origin(&self, point: u32) -> Origin {
+        match (point as usize).checked_sub(self.old.mesh.point_count()) {
+            None => Origin::Copy(point),
+            Some(added) => self.origins.get(added).copied().unwrap_or(Origin::New),
+        }
+    }
+
+    /// Where the corners are in the picture that lay on the old mesh.
+    fn uvs(&self) -> Vec<[f32; 2]> {
+        if self.old.mesh.uvs().is_empty() {
+            return vec![];
+        }
+        let written = Written {
+            faces: Faces {
+                points: &self.points,
+                starts: &self.starts,
+                corners: &self.corners,
+            },
+            origin: |point| self.origin(point),
+        };
+        carry(self.old, &written)
     }
 
     pub fn face_count(&self) -> u32 {
@@ -216,6 +236,7 @@ impl<'a> Draft<'a> {
 
     pub fn finish(mut self) -> Result<Finished, CoreError> {
         let mut looks = self.edge_looks();
+        let uvs = self.uvs();
         let mut used = vec![false; self.points.len()];
         let edges = self.edges.as_flattened().iter();
         for &point in self.corners.iter().chain(edges).chain(&self.alone) {
@@ -248,7 +269,7 @@ impl<'a> Draft<'a> {
         for (edge, _) in &mut looks {
             *edge = edge.map(|point| number(&point));
         }
-        let mesh = mesh.with_edge_looks(looks)?;
+        let mesh = mesh.with_edge_looks(looks)?.with_uvs(uvs)?;
         Ok(Finished { mesh, points })
     }
 }

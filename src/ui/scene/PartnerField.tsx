@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { CoreSession, Modifier, ObjectId } from '../../session';
+import { Select } from '../components/Select';
 import { objectName } from './objectName';
 import { useSceneObjects } from './useSessionValue';
 
@@ -17,29 +18,28 @@ export function PartnerField(props: PartnerFieldProps) {
   const { session, object, modifier, tutorialId, onChange } = props;
   const { t } = useTranslation();
   const others = useSceneObjects(session).filter(({ id, image }) => id !== object && !image);
+  const partner = others.find(({ id }) => id === modifier.with);
   return (
-    <label className="flex items-center justify-between gap-3">
-      <span className="text-soft">{t('field.partner')}</span>
-      <select
-        data-tutorial-id={tutorialId}
-        value={modifier.with ?? ''}
-        onChange={(event) => {
-          const { value } = event.currentTarget;
+    <div className="flex items-center justify-between gap-3">
+      <span aria-hidden className="text-soft">
+        {t('field.partner')}
+      </span>
+      <Select
+        tutorialId={tutorialId}
+        label={t('field.partner')}
+        value={partner ? String(partner.id) : ''}
+        text={partner ? objectName(t, partner.name) : t('field.noPartner')}
+        choices={() => [
+          { value: '', text: t('field.noPartner') },
+          ...others.map(({ id, name }) => ({ value: String(id), text: objectName(t, name) })),
+        ]}
+        onChange={(value) => {
           const { kind, how } = modifier;
           const rest = { kind, ...(how && { how }) };
           onChange(value === '' ? rest : { ...rest, with: Number(value) });
-          // Otherwise the next letter would search the list instead of choosing a tool.
-          event.currentTarget.blur();
         }}
-        className="field w-36 shrink-0"
-      >
-        <option value="">{t('field.noPartner')}</option>
-        {others.map(({ id, name }) => (
-          <option key={id} value={id}>
-            {objectName(t, name)}
-          </option>
-        ))}
-      </select>
-    </label>
+        className="w-36 shrink-0"
+      />
+    </div>
   );
 }

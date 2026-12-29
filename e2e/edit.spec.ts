@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import type { CoreSession, EditInfo } from '../src/session';
 import {
   byId,
+  chooseFrom,
   colorDistance,
   execute,
   getCamera,
@@ -231,7 +232,7 @@ test.describe('shaping', () => {
     // Both are selected, so taking one of them pulls both.
     await dragTyped(app, [0.3, -0.5, 0.2], [0.6, -0.9, 0.2], '0,2');
     expect(await edited(app)).toMatchObject({ faces: 12, openEdges: 0, selected: 2 });
-    await byId(app, 'lastOperation.way').selectOption('each');
+    await chooseFrom(app, 'lastOperation.way', 'each');
     expect(await edited(app)).toMatchObject({ faces: 14, selected: 2 });
     await app.keyboard.press('Control+z');
     expect((await edited(app)).faces).toBe(6);
@@ -325,7 +326,7 @@ test.describe('models from a cube', () => {
     await clickAt(app, [0.1, 0.5, 1.5], ['Shift']);
     expect(await selected(app)).toBe(2);
     await byId(app, 'tool.merge').click();
-    await byId(app, 'lastOperation.at').selectOption('eachPiece');
+    await chooseFrom(app, 'lastOperation.at', 'eachPiece');
     expect(await edited(app)).toMatchObject({ points: 10, openEdges: 0 });
 
     // The door.

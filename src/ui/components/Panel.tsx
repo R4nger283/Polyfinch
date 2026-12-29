@@ -30,7 +30,7 @@ export function Panel({ id, nameKey, blenderKey, icon, children }: PanelProps) {
           onClick={() => {
             togglePanel(id);
           }}
-          className="flex min-h-10 w-full items-center gap-2 rounded-xl px-3 py-1.5 text-left text-body font-semibold hover:bg-raised"
+          className="flex min-h-8 w-full items-center gap-2 rounded-xl px-2 py-1 text-left text-body font-semibold hover:bg-raised"
         >
           <span className="text-soft">{icon}</span>
           <span className="grow">
@@ -46,7 +46,7 @@ export function Panel({ id, nameKey, blenderKey, icon, children }: PanelProps) {
           />
         </button>
       </h2>
-      <div id={`panel-${id}`} hidden={!open} className="px-3 pt-1 pb-3 text-body">
+      <div id={`panel-${id}`} hidden={!open} className="px-2 pt-0.5 pb-2 text-body">
         {children}
       </div>
     </section>

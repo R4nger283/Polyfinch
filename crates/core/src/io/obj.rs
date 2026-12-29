@@ -1,9 +1,10 @@
 //! OBJ: text with points and polygons that share them. The format has no units and no axes; most
 //! programs read it with Y up, and Blender writes metres.
 //!
-//! Lines: `v x y z` a point, `vn x y z` a normal, `f 1 2 3` a face by point numbers from 1 (or
-//! from -1 backwards), `f 1//4 2//4 3//5` one with the numbers of its normals, `o` and `g` begin an
-//! object or a group, `s 1` a curved surface and `s off` flat faces. `usemtl name` says which
+//! Lines: `v x y z` a point, `vn x y z` a normal, `vt u v` a place in a picture, `f 1 2 3` a face by
+//! point numbers from 1 (or from -1 backwards), `f 1/6/4 2/7/4 3/8/5` one with the numbers of its
+//! places and normals (`1//4` without a place), `o` and `g` begin an object or a group, `s 1` a
+//! curved surface and `s off` flat faces. `usemtl name` says which
 //! material the next faces have; what it looks like is in a second file (`mtl.rs`).
 
 use std::collections::{BTreeMap, HashMap};
@@ -12,7 +13,7 @@ use std::ops::Range;
 
 use glam::Vec3;
 
-use super::draft::{Draft, MAX_OBJECTS, MeshBuilder, NO_NORMAL};
+use super::draft::{Draft, MAX_OBJECTS, MeshBuilder, NO_NORMAL, NO_PLACE};
 use super::mtl::{self, Library};
 use super::problem::{FilePart, ImportError, Loss};
 use super::space::{Space, Unit, UpAxis, placing, to_f32};
@@ -57,7 +58,7 @@ fn write_text(
     }
     // Numbers go through the whole file, whatever object they belong to.
     let mut first_point = 1;
-    let mut normals: HashMap<[i32; 3], usize> = HashMap::new();
+    let mut known = Known::default();
     for piece in &model.pieces {
         writeln!(text, "o {}", safe_name(&piece.name))?;
         let place = placing(&piece.transform);
@@ -69,9 +70,18 @@ fn write_text(
             // The shortest text that gives the same f32 again.
             writeln!(text, "v {x} {y} {z}")?;
         }
-        first_point += write_faces(text, piece, points, first_point, &mut normals, &materials)?;
+        first_point += write_faces(text, piece, points, first_point, &mut known, &materials)?;
     }
     Ok(())
+}
+
+/// The numbers of what is in the file already.
+#[derive(Default)]
+struct Known {
+    /// By ten thousandths.
+    normals: HashMap<[i32; 3], usize>,
+    /// By the bits of the places in a picture.
+    places: HashMap<[u32; 2], usize>,
 }
 
 /// Answers how many points there were. `materials` are the names of all finishes, or nothing if
@@ -81,7 +91,7 @@ fn write_faces(
     piece: &Piece,
     points: Vec<[f32; 3]>,
     first_point: usize,
-    known: &mut HashMap<[i32; 3], usize>,
+    known: &mut Known,
     materials: &[String],
 ) -> Result<usize, std::fmt::Error> {
     // Without normals many programs would show edges as if they were round.
@@ -102,6 +112,7 @@ fn write_faces(
     let mut last_surface = 0;
     let mut positions = Vec::new();
     let mut numbers = Vec::new();
+    let mut places = Vec::new();
     for turn in 0..placed.face_count() {
         let sorted = by_material.as_ref().and_then(|faces| faces.get(turn));
         let index = sorted.copied().unwrap_or(turn);
@@ -124,13 +135,24 @@ fn write_faces(
             let rounded = curved
                 .unwrap_or(&flat)
                 .map(|value| (value * 1e4).round() as i32);
-            let next = known.len() + 1;
-            let number = *known.entry(rounded).or_insert(next);
+            let next = known.normals.len() + 1;
+            let number = *known.normals.entry(rounded).or_insert(next);
             if number == next {
                 let [x, y, z] = rounded.map(|value| f64::from(value) / 1e4);
                 writeln!(text, "vn {x} {y} {z}")?;
             }
             numbers.push(number);
+        }
+        places.clear();
+        for place in piece.mesh.uvs_of(index) {
+            let next = known.places.len() + 1;
+            let bits = place.map(f32::to_bits);
+            let number = *known.places.entry(bits).or_insert(next);
+            if number == next {
+                let [u, v] = place;
+                writeln!(text, "vt {u} {v}")?;
+            }
+            places.push(number);
         }
         let surface = surfaces.get(index).copied().unwrap_or(0);
         if surface != last_surface {
@@ -141,8 +163,12 @@ fn write_faces(
             }
         }
         text.push('f');
-        for (&point, normal) in face.iter().zip(&numbers) {
-            write!(text, " {}//{normal}", first_point + point as usize)?;
+        for (corner, (&point, normal)) in face.iter().zip(&numbers).enumerate() {
+            write!(text, " {}/", first_point + point as usize)?;
+            if let Some(place) = places.get(corner) {
+                write!(text, "{place}")?;
+            }
+            write!(text, "/{normal}")?;
         }
         text.push('\n');
     }
@@ -179,6 +205,9 @@ struct Contents<'a> {
     /// For every corner the number of its normal, counted from 1; 0 if there is none.
     corner_normals: Vec<u32>,
     normals: Vec<Vec3>,
+    /// The same for places in a picture. Ends at the last corner that has one.
+    corner_places: Vec<u32>,
+    places: Vec<[f32; 2]>,
     /// For every face the number of the curved surface that it belongs to; 0 if it is flat.
     surfaces: Vec<u32>,
     /// For every face the number of its material, counted from 1; 0 if there is none.
@@ -246,6 +275,8 @@ fn read(bytes: &[u8], draft: &mut Draft) -> Result<(), ImportError> {
             if builder.surface != 0 && !contents.normals.is_empty() {
                 builder.normals.extend(contents.normals_of(index));
             }
+            builder.places.clear();
+            builder.places.extend(contents.places_of(index));
             builder.face(&face_corners);
         }
         draft.add_standing(&String::from_utf8_lossy(name), builder)?;
@@ -306,12 +337,23 @@ fn parse<'a>(bytes: &'a [u8], draft: &mut Draft) -> Result<Contents<'a>, ImportE
                 };
                 contents.normals.push(normal.unwrap_or(NO_NORMAL));
             }
+            b"vt" => {
+                // The second number may be missing, a third one is for solid patterns.
+                let [u, v] = [words.next(), words.next().or(Some(&b"0"[..]))].map(parse_number);
+                let place = u.zip(v).map_or(NO_PLACE, |(u, v)| [u, v]);
+                contents.places.push(place);
+                Draft::check_point_count(contents.places.len())?;
+            }
             b"f" => {
                 let start = contents.starts.last().copied().unwrap_or(0) as usize;
                 for word in words {
                     let point = resolve(word, contents.points.len()).ok_or_else(bad_line)?;
+                    if let Some(place @ 1..) = resolve_extra(word, 1, contents.places.len()) {
+                        contents.corner_places.resize(contents.corners.len(), 0);
+                        contents.corner_places.push(place);
+                    }
                     contents.corners.push(point);
-                    let normal = resolve_normal(word, contents.normals.len());
+                    let normal = resolve_extra(word, 2, contents.normals.len());
                     contents.corner_normals.push(normal.unwrap_or(0));
                     if contents.corners.len() >= start + 3 {
                         draft.take_triangles(1)?;
@@ -324,6 +366,7 @@ fn parse<'a>(bytes: &'a [u8], draft: &mut Draft) -> Result<Contents<'a>, ImportE
                 } else if !continues {
                     contents.corners.truncate(start);
                     contents.corner_normals.truncate(start);
+                    contents.corner_places.truncate(start);
                     draft.lose(Loss::BrokenFaces, 1);
                 }
                 is_continued = continues;
@@ -359,7 +402,7 @@ fn parse<'a>(bytes: &'a [u8], draft: &mut Draft) -> Result<Contents<'a>, ImportE
             }
             b"l" | b"p" => contents.loose_parts += 1,
             b"curv" | b"curv2" | b"surf" => contents.curves += 1,
-            // Texture coordinates and whatever other programs add.
+            // Whatever other programs add.
             _ => {}
         }
     }
@@ -382,14 +425,15 @@ fn resolve(word: &[u8], point_count: usize) -> Option<u32> {
     u32::try_from(index).ok()
 }
 
-/// The number of the normal, counted from 1, from `7//3`, `7/1/3` or `7//-1`. Whatever makes no
-/// sense counts as no normal: they only say how the surface looks.
-fn resolve_normal(word: &[u8], normal_count: usize) -> Option<u32> {
-    let number = word.split(|&byte| byte == b'/').nth(2)?;
+/// What stands behind the number of a point: `7/1/3` has 1 for its place in a picture (part 1) and 3
+/// for its normal (part 2), and each may be missing or count backwards. Counted from 1. Whatever makes
+/// no sense counts as missing: it only says how the surface looks.
+fn resolve_extra(word: &[u8], part: usize, count: usize) -> Option<u32> {
+    let number = word.split(|&byte| byte == b'/').nth(part)?;
     let number: i64 = std::str::from_utf8(number).ok()?.parse().ok()?;
     let number = match number {
         0.. => number,
-        _ => number.checked_add(normal_count as i64 + 1)?,
+        _ => number.checked_add(count as i64 + 1)?,
     };
     u32::try_from(number).ok()
 }
@@ -422,6 +466,14 @@ impl<'a> Contents<'a> {
         numbers.map(|&number| {
             let normal = self.normals.get((number as usize).wrapping_sub(1));
             normal.copied().unwrap_or(NO_NORMAL)
+        })
+    }
+
+    fn places_of(&self, index: usize) -> impl Iterator<Item = [f32; 2]> {
+        let numbers = self.of_face(&self.corner_places, index).iter();
+        numbers.map(|&number| {
+            let place = self.places.get((number as usize).wrapping_sub(1));
+            place.copied().unwrap_or(NO_PLACE)
         })
     }
 
@@ -676,6 +728,41 @@ f 1//2 2//2 6//2
             let found = (count(&back, Look::Sharp), count(&back, Look::Soft));
             assert_eq!(found, (sharp, soft), "{looks:?}");
         }
+    }
+
+    #[test]
+    fn places_in_a_picture_go_through_the_file() {
+        let uvs: Vec<_> = (0..8).map(|corner| [corner as f32 / 8.0, 0.1]).collect();
+        let mesh = flag().with_uvs(uvs.clone()).unwrap();
+        let mut document = Document::default();
+        for name in ["a", "b"] {
+            document.add_mesh_object(name, mesh.clone(), Transform::at([1.0, 0.0, 0.0]));
+        }
+        let text = String::from_utf8(document.export(&export_options("obj")).unwrap()).unwrap();
+        // The second one has the same places.
+        assert_eq!(text.matches("\nvt ").count(), 8);
+        assert!(
+            text.contains("\nvt 0.5 0.1\nf 1/1/1 5/2/1 4/3/1 3/4/1 2/5/1\n"),
+            "{text}"
+        );
+        assert_eq!(read_mesh(&text).uvs(), uvs);
+    }
+
+    #[test]
+    fn places_may_be_missing_or_make_no_sense() {
+        let places = "vt 0.5\nvt 1 0.25 0\nvt x 1\nvt 1 1\n";
+        let uvs = |face: &str| {
+            let mesh = read_mesh(&format!("{SQUARE}{places}f {face}\n"));
+            mesh.uvs().to_vec()
+        };
+        assert_eq!(uvs("1/1 2/2 3/-1"), [[0.5, 0.0], [1.0, 0.25], [1.0, 1.0]]);
+        assert!(uvs("1 2 3").is_empty());
+        assert!(uvs("1/9 2/x 3//").is_empty());
+        // Without all of them the face is seen straight on: here from the front, in metres.
+        let guessed = uvs("1/1 2/3 3/4");
+        assert_eq!(guessed.len(), 3);
+        let [a, b, c] = [0, 1, 2].map(|corner| guessed[corner]);
+        assert_eq!([b[0] - a[0], c[1] - b[1]], [1.0, 1.0]);
     }
 
     #[test]

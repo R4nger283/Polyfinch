@@ -37,6 +37,12 @@ export const defaultSettings: AppSettings = {
 /** Draw in software, always: every computer then produces the same picture. */
 export const launchArgs = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 
+/** Opens a list of our own (`Select.tsx`) and chooses something. */
+export async function chooseFrom(page: Page, tutorialId: string, value: string): Promise<void> {
+  await byId(page, tutorialId).click();
+  await byId(page, `${tutorialId}.${value}`).click();
+}
+
 export const byId = (page: Page, tutorialId: string): Locator =>
   page.locator(`[data-tutorial-id="${tutorialId}"]`);
 
@@ -109,6 +115,14 @@ export async function pagePoint(page: Page, point: readonly number[]): Promise<P
  * Replacing one of its methods there makes the app see a full disk or a cancelled dialog.
  * Only with a development server, which serves every module under its own address.
  */
+/** The way a user does it: in the settings window, which it closes again. */
+export async function switchLanguage(page: Page, language: AppSettings['language']): Promise<void> {
+  await page.keyboard.press('F9');
+  await byId(page, `settings.language.${language}`).locator('..').click();
+  await page.keyboard.press('Escape');
+  await byId(page, 'dialog.settings').waitFor({ state: 'detached' });
+}
+
 export const getPlatform = (page: Page): Promise<JSHandle<Platform>> =>
   page.evaluateHandle("import('/src/platform/index.ts').then((module) => module.platform)");
 

@@ -13,17 +13,17 @@ export interface Shapes {
   /** The core has changed them. */
   change(ids: Iterable<MeshId>): void;
   /** Which of these are not here as the core has them now. */
-  missing(ids: Iterable<MeshId>, withLines: boolean): Set<MeshId>;
+  missing(ids: Iterable<MeshId>, wanted: Wanted): Set<MeshId>;
   /**
    * Brings them as they are now, or finishes the one that has been begun as it was then. False if
    * there is more to do at the time `until`, as of `performance.now()`. If only points have moved,
    * they are moved in what is drawn already; all other shapes wait for `settle`.
    */
-  bring(session: CoreSession, ids: Set<MeshId>, withLines: boolean, until: number): boolean;
+  bring(session: CoreSession, ids: Set<MeshId>, wanted: Wanted, until: number): boolean;
   /** What has been brought takes the place of the old. The shapes that are not in `keep` go. */
   settle(keep: ReadonlySet<MeshId>): void;
   /** What has been begun but is not one of these, or has changed since then, is given up. */
-  giveUpUnless(ids: ReadonlySet<MeshId>, withLines: boolean): void;
+  giveUpUnless(ids: ReadonlySet<MeshId>, wanted: Wanted): void;
   /** When a whole shape last needed room, as of `performance.now()`. */
   lastSent(): number;
   /** What is drawn. */
@@ -34,6 +34,14 @@ export interface Shapes {
   clear(): void;
 }
 
+/** What is needed besides the surfaces. */
+export interface Wanted {
+  /** Those around the faces, of all shapes. */
+  lines: boolean;
+  /** Shapes on which a picture lies. */
+  textured: ReadonlySet<MeshId>;
+}
+
 export interface Shape {
   surface: BufferGeometry;
   /** Around the faces; null if nobody has asked for them. */
@@ -41,6 +49,8 @@ export interface Shape {
 }
 
 interface OwnShape extends Shape {
+  /** Somebody has asked where its corners are in a picture; perhaps it does not know. */
+  withUvs: boolean;
   write(part: RenderPart): void;
   dispose(): void;
 }
@@ -50,6 +60,7 @@ interface Begun {
   session: CoreSession;
   id: MeshId;
   withLines: boolean;
+  withUvs: boolean;
   /** Once the core knows how much room it needs. */
   shape: OwnShape | null;
 }
@@ -85,13 +96,18 @@ export function createShapes(gl: GraphicsMemory): Shapes {
 
   const newest = (id: MeshId) => brought.get(id) ?? shown.get(id);
 
-  function begin(session: CoreSession, id: MeshId, withLines: boolean) {
+  /** Whether it has all that is wanted of it. */
+  const isEnough = (known: OwnShape, id: MeshId, { lines, textured }: Wanted) =>
+    (!lines || known.lines !== null) && (!textured.has(id) || known.withUvs);
+
+  function begin(session: CoreSession, id: MeshId, wanted: Wanted) {
     const known = newest(id);
-    const isKnown = known !== undefined && (!withLines || known.lines !== null);
-    const isThere = session.withMeshDrawing(id, { isKnown, withLines }, (part) => {
+    const isKnown = known !== undefined && isEnough(known, id, wanted);
+    const [withLines, withUvs] = [wanted.lines, wanted.textured.has(id)];
+    const isThere = session.withMeshDrawing(id, { isKnown, withLines, withUvs }, (part) => {
       known?.write(part);
     });
-    if (!isThere) begun = { session, id, withLines, shape: null };
+    if (!isThere) begun = { session, id, withLines, withUvs, shape: null };
     stale.delete(id);
   }
 
@@ -104,27 +120,27 @@ export function createShapes(gl: GraphicsMemory): Shapes {
     change(ids) {
       for (const id of ids) if (newest(id) || begun?.id === id) stale.add(id);
     },
-    missing(ids, withLines) {
+    missing(ids, wanted) {
       const isHere = (id: MeshId) => {
         const known = newest(id);
         if (!known || stale.has(id) || begun?.id === id) return false;
-        return !withLines || known.lines !== null;
+        return isEnough(known, id, wanted);
       };
       return new Set([...ids].filter((id) => !isHere(id)));
     },
-    bring(session, ids, withLines, until) {
+    bring(session, ids, wanted, until) {
       const isLate = () => performance.now() >= until;
       try {
         // The one that has been begun comes first.
         for (const id of begun ? [begun.id, ...ids] : ids) {
           if (!ids.has(id)) continue;
-          if (!begun) begin(session, id, withLines);
+          if (!begun) begin(session, id, wanted);
           while (begun) {
             const now: Begun = begun;
             const hasMore = session.withMoreOfMesh({
               room(room) {
                 lastSent = performance.now();
-                now.shape = createShape(gl, room, now.withLines);
+                now.shape = createShape(gl, room, now);
               },
               part(part) {
                 now.shape?.write(part);
@@ -155,10 +171,11 @@ export function createShapes(gl: GraphicsMemory): Shapes {
       for (const id of shown.keys()) if (!keep.has(id)) drop(shown, id);
       for (const id of stale) if (!keep.has(id)) stale.delete(id);
     },
-    giveUpUnless(ids, withLines) {
+    giveUpUnless(ids, { lines, textured }) {
       if (!begun) return;
-      const { id } = begun;
-      if (!ids.has(id) || stale.has(id) || (withLines && !begun.withLines)) giveUp();
+      const { id, withLines, withUvs } = begun;
+      const lacks = (lines && !withLines) || (textured.has(id) && !withUvs);
+      if (!ids.has(id) || stale.has(id) || lacks) giveUp();
     },
     lastSent: () => lastSent,
     get: (id) => shown.get(id),
@@ -187,7 +204,11 @@ function attribute(buffer: WebGLBuffer, type: number, itemSize: number, count: n
   return own as unknown as BufferAttribute;
 }
 
-function createShape(gl: GraphicsMemory, room: RenderRoom, withLines: boolean): OwnShape {
+function createShape(
+  gl: GraphicsMemory,
+  room: RenderRoom,
+  { withLines, withUvs }: Pick<Begun, 'withLines' | 'withUvs'>,
+): OwnShape {
   // Not where Three.js puts the buffers that it draws with: it remembers what is in place there.
   const place = gl.COPY_WRITE_BUFFER;
   const create = (count: number, firstPlace: number = place) => {
@@ -221,6 +242,7 @@ function createShape(gl: GraphicsMemory, room: RenderRoom, withLines: boolean): 
 
   const { vertices, indices, lineEnds } = room;
   const slots = room.slots > 0 ? create(room.slots) : null;
+  const uvs = room.uvs > 0 ? create(room.uvs) : null;
   const positions = create(3 * vertices);
   const normals = create(3 * vertices);
   const triangles = createIndices(indices);
@@ -231,6 +253,7 @@ function createShape(gl: GraphicsMemory, room: RenderRoom, withLines: boolean): 
   surface.setAttribute('position', position);
   surface.setAttribute('normal', attribute(normals, gl.FLOAT, 3, vertices));
   if (slots) surface.setAttribute('slot', attribute(slots, gl.FLOAT, 1, vertices));
+  if (uvs) surface.setAttribute('uv', attribute(uvs, gl.FLOAT, 2, vertices));
   surface.setIndex(attribute(triangles, gl.UNSIGNED_INT, 1, indices));
   const lines = pairs && new BufferGeometry();
   lines?.setAttribute('position', position);
@@ -239,6 +262,7 @@ function createShape(gl: GraphicsMemory, room: RenderRoom, withLines: boolean): 
   return {
     surface,
     lines,
+    withUvs,
     write(part) {
       let [vertex, index, lineEnd] = [0, 0, 0];
       for (let run = 0; run < part.runs.length; run += 6) {
@@ -248,6 +272,7 @@ function createShape(gl: GraphicsMemory, room: RenderRoom, withLines: boolean): 
         put(positions, 3 * atVertex, part.positions, 3 * vertex, 3 * newVertices);
         put(normals, 3 * atVertex, part.normals, 3 * vertex, 3 * newVertices);
         if (part.slots.length > 0) put(slots, atVertex, part.slots, vertex, newVertices);
+        if (part.uvs.length > 0) put(uvs, 2 * atVertex, part.uvs, 2 * vertex, 2 * newVertices);
         put(triangles, atIndex, part.indices, index, newIndices);
         put(pairs, atLineEnd, part.lines, lineEnd, newLineEnds);
         vertex += newVertices;
@@ -259,7 +284,8 @@ function createShape(gl: GraphicsMemory, room: RenderRoom, withLines: boolean): 
       surface.dispose();
       lines?.dispose();
       // Three.js knows only those with which it has drawn.
-      for (const buffer of [positions, normals, slots, triangles, pairs]) gl.deleteBuffer(buffer);
+      const all = [positions, normals, slots, uvs, triangles, pairs];
+      for (const buffer of all) gl.deleteBuffer(buffer);
     },
   };
 }

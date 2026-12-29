@@ -48,8 +48,11 @@ export interface SaveOptions {
 export interface FileDropListener {
   /** Files are being held over the window (true), or no longer (false, also after a drop). */
   onHover(isOver: boolean): void;
-  /** Look at the names first, then call `readFile` for the ones the app can use. */
-  onDrop(files: FileRef[]): void;
+  /**
+   * Look at the names first, then call `readFile` for the ones the app can use. `place` is where
+   * they were let go, in CSS pixels of the window.
+   */
+  onDrop(files: FileRef[], place: { x: number; y: number }): void;
 }
 
 export interface RecentFile {
@@ -236,8 +239,24 @@ export type UpdateSearch =
         | 'notInstalled';
     };
 
+/** What is known before a search; the names are a contract with `src-tauri/src/updates.rs`. */
+export interface UpdateState {
+  /** Nothing is installed when the program closes: the system would ask for a password then. */
+  byHand: boolean;
+  /** Was to be installed when the program ended, and is not there. */
+  missed: MissedUpdate | null;
+}
+
+export interface MissedUpdate {
+  version: string;
+  /** Nothing is broken: the user has closed the window that asks for the password. */
+  noPassword: boolean;
+}
+
 /** Newer versions of the program. The only thing that ever uses the network. */
 export interface Updates {
+  /** Ask once, at the start: a missed version is told only once. Never rejects. */
+  state(): Promise<UpdateState>;
   /** Looks for a newer version and downloads it, which may take minutes. Never rejects. */
   search(): Promise<UpdateSearch>;
   /** What happens to a version that is ready; `whenClosed` until something else is said. */

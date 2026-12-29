@@ -5,6 +5,8 @@ import { createSession, type Command } from '../session';
 import { createShapes } from './shapes';
 import { graphicsMemory } from './testing';
 
+const nowhere = new Set<never>();
+
 beforeAll(() => {
   const file = new URL('../../crates/core-wasm/pkg/polyfinch_core_bg.wasm', import.meta.url);
   initSync({ module: readFileSync(file) });
@@ -31,8 +33,9 @@ it('shows in the end what the core would give at once', async () => {
     run({ name: 'object.setSmooth', params: { objects: [id], smooth } });
     shapes.change([shapeId]);
     let turns = 1;
-    const ids = shapes.missing([shapeId], true);
-    while (!shapes.bring(session, ids, true, 0)) turns += 1;
+    const wanted = { lines: true, textured: nowhere };
+    const ids = shapes.missing([shapeId], wanted);
+    while (!shapes.bring(session, ids, wanted, 0)) turns += 1;
     expect(turns).toBeGreaterThan(3);
     shapes.settle(new Set([shapeId]));
 
@@ -54,4 +57,41 @@ it('shows in the end what the core would give at once', async () => {
     });
     expect(card.buffers.size).toBe(4);
   }
+});
+
+/** The start of a PNG of 2 x 2 pixels; the core reads no further. */
+const PICTURE = Uint8Array.of(
+  ...[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52],
+  ...[0, 0, 0, 2, 0, 0, 0, 2, 8, 6, 0, 0, 0, 0x72, 0xb6, 0x0d, 0x24],
+);
+
+it('gets the places in a picture only where one is shown', async () => {
+  const session = await createSession();
+  const [cube] = session.objects();
+  if (!cube) throw new Error('expected an object');
+  session.setTexture(PICTURE, { objects: [cube.id] });
+  const shapeId = session.objects()[0]?.shapeId ?? -1;
+
+  const card = graphicsMemory();
+  const shapes = createShapes(card.gl);
+  const bring = (textured: ReadonlySet<number>) => {
+    const wanted = { lines: false, textured };
+    const ids = shapes.missing([shapeId], wanted);
+    const { size } = ids;
+    while (!shapes.bring(session, ids, wanted, Infinity));
+    shapes.settle(new Set([shapeId]));
+    return { size, seen: card.readAll(shapes.get(shapeId)!.surface) };
+  };
+  expect(bring(new Set()).seen.uv).toBeUndefined();
+  const { size, seen } = bring(new Set([shapeId]));
+  expect(size).toBe(1);
+  // Each side of the cube has the picture once: its corners are half a side from the middle.
+  const { uv = [], position = [] } = seen;
+  expect(uv.length / 2).toBe(position.length / 3);
+  // Each side has the middle of the picture in its own middle.
+  const across = position.filter((_, at) => at % 3 === 0);
+  const half = Math.max(...across.map(Math.abs));
+  for (const place of uv) expect(Math.abs(place)).toBeCloseTo(half, 5);
+  // Whoever wants fewer keeps what is there.
+  expect(bring(new Set()).size).toBe(0);
 });

@@ -128,4 +128,12 @@ describe('quantities', () => {
     expect(count('tr').parse('12')).toBe(12);
     expect(count('tr').parse('1,5')).toBeNull();
   });
+
+  it('takes a separator in a whole number for that of the thousands', () => {
+    const read = (texts: string[]) => texts.map((text) => count('tr').parse(text));
+    expect(read(['5.000', '5,000', ' 1.250.000 ', '20 000', '5000'])).toEqual([
+      5000, 5000, 1_250_000, 20_000, 5000,
+    ]);
+    expect(read(['5.00', '1.234,567', '12345.678', '5.000.0'])).toEqual([5, null, null, null]);
+  });
 });

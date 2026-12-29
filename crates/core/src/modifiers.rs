@@ -960,6 +960,8 @@ impl ModifierProblem {
 pub(crate) struct StepReport {
     /// The box around what it gets.
     pub input: Bounds,
+    /// How many triangles it gets.
+    pub triangles: u32,
     pub problem: Option<ModifierProblem>,
 }
 
@@ -1175,6 +1177,7 @@ impl Made {
             };
             steps.push(StepReport {
                 input: mesh.bounds().unwrap_or_default(),
+                triangles: mesh.triangle_count() as u32,
                 problem: result.as_ref().err().copied(),
             });
             if let Ok(Some(new)) = result {
@@ -1200,6 +1203,7 @@ impl Made {
     pub fn nothing_yet(source: &Arc<MeshData>, stack: &Stack) -> Self {
         let step = StepReport {
             input: source.bounds().unwrap_or_default(),
+            triangles: source.triangle_count() as u32,
             problem: None,
         };
         Self {

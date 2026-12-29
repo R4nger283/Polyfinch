@@ -468,6 +468,21 @@ describe('progress', () => {
   });
 });
 
+it('shows what things are made of when a step says so, also on the way back into a lesson', async () => {
+  const shiny = step('parlat', { type: 'command', name: 'object.add' }, [
+    { name: 'object.add', params: { shape: { kind: 'cube', size: 1 }, position: [3, 0, 0] } },
+    { ui: 'view.materials', params: {} },
+  ]);
+  const bench = await running(shiny, read);
+  expect(bench.materialsShown.times).toBe(0);
+  expect(bench.tutorial.doStep()).toBe(true);
+  expect(bench.materialsShown.times).toBe(1);
+  // Metal that was given yesterday would look like paint today.
+  const later = await createBench([lessonOf([shiny, read])], bench.saved.at(-1));
+  await later.tutorial.start('x', 'whereLeft');
+  expect(later.materialsShown.times).toBe(1);
+});
+
 it('begins with a look from which the top of things can be seen', async () => {
   const bench = await createBench([lessonOf([add])]);
   bench.camera.viewFrom('front');
@@ -512,7 +527,7 @@ it('does not begin when the user keeps the open document', async () => {
   const before = session.objects();
   const tutorial = createTutorial({
     ...{ session, lessons: [lessonOf([add])], progress: null, print: fakePrint(session) },
-    saveProgress: () => undefined,
+    ...{ saveProgress: () => undefined, showMaterials: () => undefined },
     openScene: () => Promise.resolve(false),
     now: () => 0,
   });

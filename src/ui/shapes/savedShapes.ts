@@ -12,6 +12,8 @@ import { sceneTree, selectedGroup } from '../scene/tree';
 import { useUi } from '../state/store';
 import type { ToolContext } from '../tools/registry';
 import { refusePictures, requireSelection } from '../tools/selected';
+import { addFromFile } from './addFromFile';
+import { readyParts, type PartSection } from './library';
 
 /** What the user keeps to add it to any project. */
 export interface SavedShape {
@@ -24,20 +26,33 @@ export interface SavedShape {
   readonly isUnreadable?: boolean;
 }
 
+/** What the window can show below the tools; `mine` are the shapes that the user keeps. */
+export type ShapeSection = PartSection | 'mine';
+export const shapeSections: readonly ShapeSection[] = [
+  ...(Object.keys(readyParts) as PartSection[]),
+  'mine',
+];
+
 interface SavedShapes {
   /** In no particular order. Null until the folder was read for the first time. */
   shapes: readonly SavedShape[] | null;
   /** The ticket of the shape whose name is being typed. */
   naming: string | null;
+  /** The one that is shown; the window opens again where it was left. */
+  section: ShapeSection;
 }
 
-export const useSavedShapes = create<SavedShapes>()(() => ({ shapes: null, naming: null }));
+export const useSavedShapes = create<SavedShapes>()(() => ({
+  shapes: null,
+  naming: null,
+  section: 'home',
+}));
 
 const known = () => useSavedShapes.getState().shapes ?? [];
 
 /** Opens the window with the shapes, where the user can go on typing the name of one of them. */
 export function openShapes(naming: string | null = null): void {
-  useSavedShapes.setState({ naming });
+  useSavedShapes.setState(naming === null ? { naming } : { naming, section: 'mine' });
   useUi.getState().openPopover('shapes');
 }
 
@@ -134,31 +149,15 @@ function nameOf(session: CoreSession, objects: readonly ObjectId[]): string {
   return name ? objectName(i18next.t, name) : i18next.t('myShapes.unnamed');
 }
 
-let isAdding = false;
-
-/** Adds it where the user is looking, or beside whatever already stands there. */
-export async function addShape(context: ToolContext, { file, name }: SavedShape): Promise<void> {
-  const { session, viewport } = context;
-  // Many people click twice.
-  if (isAdding) return;
-  isAdding = true;
-  try {
-    const { bytes: packed } = await platform.readFile(file);
-    const bytes = await withJob('importing', name, (control) =>
-      session.jobs.loosen(packed, control),
-    );
-    const [x, y] = viewport.getCamera().target;
-    session.addSaved(bytes, name, [x, y]);
-    viewport.bringIntoView();
-    useUi.getState().openPopover(null);
-  } catch (error) {
+export function addShape(context: ToolContext, { file, name }: SavedShape): Promise<void> {
+  const read = async () => (await platform.readFile(file)).bytes;
+  return addFromFile(context, name, read, (error) => {
     const text = error instanceof CoreError ? error.messageKey : '';
     if (text.startsWith('error.file.')) change(file.id, { isUnreadable: true });
-    if (damaged.has(text)) useUi.getState().notify({ kind: 'shapeDamaged', name });
-    else showProblem(error);
-  } finally {
-    isAdding = false;
-  }
+    if (!damaged.has(text)) return false;
+    useUi.getState().notify({ kind: 'shapeDamaged', name });
+    return true;
+  });
 }
 
 /** Their texts speak of a backup and of choosing another file; here neither is possible. */

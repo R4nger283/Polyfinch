@@ -8,10 +8,12 @@ interface Stage {
   /** Null without a 3D view; then nothing happens to the view. */
   view: LessonCamera | null;
   print: LessonPrint;
+  showMaterials: () => void;
 }
 
 /** Does one thing of an `auto` list. */
-export function act(action: AutoAction, { session, view, print }: Stage, aliases: Aliases): void {
+export function act(action: AutoAction, stage: Stage, aliases: Aliases): void {
+  const { session, view, print } = stage;
   if ('name' in action) {
     const { name, params } = action;
     // Lessons are played on the real core in `lessons.test.ts`, which would refuse a wrong one.
@@ -24,6 +26,10 @@ export function act(action: AutoAction, { session, view, print }: Stage, aliases
   }
   if (action.ui === 'print.check') {
     print.open();
+    return;
+  }
+  if (action.ui === 'view.materials') {
+    stage.showMaterials();
     return;
   }
   if (!view) return;

@@ -13,12 +13,15 @@ import type {
   Platform,
   RecentFile,
   UpdateSearch,
+  UpdateState,
 } from './types';
 
 export const SETTINGS_KEY = 'polyfinch.settings';
 export const PROGRESS_KEY = 'polyfinch.progress';
 /** Plays the server with the newer versions: what a search finds, as JSON (`UpdateSearch`). */
 export const UPDATE_KEY = 'polyfinch.update';
+/** Plays the shell of an installed program, as JSON (`UpdateState`). */
+export const UPDATE_STATE_KEY = 'polyfinch.updateState';
 /** Plays the folder of the kept shapes. */
 const SHAPES = 'shapes/';
 const MAX_RECENT_FILES = 20;
@@ -63,6 +66,7 @@ export function createBrowserPlatform(
   const settings = createTextStore(getStorage, SETTINGS_KEY);
   const progress = createTextStore(getStorage, PROGRESS_KEY);
   const update = createTextStore(getStorage, UPDATE_KEY);
+  const updateState = createTextStore(getStorage, UPDATE_STATE_KEY);
   let hasUnsavedWork = false;
   /** Only of this page: a browser has no file that outlives it. */
   const logLines: string[] = [];
@@ -160,9 +164,9 @@ export function createBrowserPlatform(
         onHover: (isOver) => {
           listener.onHover(isOver);
         },
-        onDrop: (picked) => {
+        onDrop: (picked, place) => {
           void Promise.all(picked.map(takeIn)).then((files) => {
-            listener.onDrop(files);
+            listener.onDrop(files, place);
           });
         },
       }),
@@ -211,6 +215,12 @@ export function createBrowserPlatform(
     // A page cannot close itself, so the answer is all there is.
     requestClose: () => closeListeners.ask(),
     updates: {
+      state: async () => {
+        const state = await updateState.read();
+        return state === null
+          ? { byHand: false, missed: null }
+          : (JSON.parse(state) as UpdateState);
+      },
       search: async () => {
         const found = await update.read();
         return found === null ? { kind: 'notInstalled' } : (JSON.parse(found) as UpdateSearch);
@@ -261,7 +271,9 @@ function download(name: string, bytes: Uint8Array<ArrayBuffer>): void {
   }, 10_000);
 }
 
-type DropListener = Pick<FileDropListener, 'onHover'> & { onDrop(files: PickedFile[]): void };
+type DropListener = Pick<FileDropListener, 'onHover'> & {
+  onDrop(files: PickedFile[], place: { x: number; y: number }): void;
+};
 
 /** The desktop app gets drops from the shell instead, because only that one knows the paths. */
 function listenForDrops(listener: DropListener): () => void {
@@ -281,7 +293,7 @@ function listenForDrops(listener: DropListener): () => void {
     if (!event.dataTransfer || !hasFiles(event)) return;
     event.preventDefault();
     listener.onHover(false);
-    listener.onDrop([...event.dataTransfer.files]);
+    listener.onDrop([...event.dataTransfer.files], { x: event.clientX, y: event.clientY });
   };
   window.addEventListener('dragenter', onDragEnter);
   window.addEventListener('dragleave', onDragLeave);

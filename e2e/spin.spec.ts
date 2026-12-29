@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { EditInfo } from '../src/session';
-import { byId, execute, getEditInfo, getObjects, settle } from './app';
+import { byId, chooseFrom, execute, getEditInfo, getObjects, settle } from './app';
 import { expect, test } from './test';
 
 async function edited(app: Page): Promise<EditInfo> {
@@ -106,8 +106,8 @@ test.describe('pulling around an axis', () => {
     expect(bent).toMatchObject({ faces: 6 + 3 * 8, openEdges: 0, selected: 1 });
     expect(bent.middle).toEqual(near([0.5, 0, 1.5]));
     // Around another axis it would only turn within itself: that is said, and nothing is lost.
-    await expect(byId(app, 'lastOperation.axis')).toHaveValue('y');
-    await byId(app, 'lastOperation.axis').selectOption('z');
+    await expect(byId(app, 'lastOperation.axis')).toHaveAttribute('data-value', 'y');
+    await chooseFrom(app, 'lastOperation.axis', 'z');
     await expect(app.getByRole('status')).toContainText('kendi içinde dönerdi');
     expect((await edited(app)).faces).toBe(6 + 3 * 8);
     await app.keyboard.press('Control+z');
@@ -139,11 +139,11 @@ test.describe('leaning', () => {
     expect(await leans()).toEqual(near([-0.5, -0.5, 0, 0.5 + Math.tan(Math.PI / 12), 0.5, 1]));
     await fill(app, 'angle', '45');
     expect(await leans()).toEqual(near([-0.5, -0.5, 0, 1.5, 0.5, 1]));
-    await byId(app, 'lastOperation.along').selectOption('y');
+    await chooseFrom(app, 'lastOperation.along', 'y');
     expect(await leans()).toEqual(near([-0.5, -0.5, 0, 0.5, 1.5, 1]));
     // The one that is taken changes places with the other.
-    await byId(app, 'lastOperation.up').selectOption('y');
-    await expect(byId(app, 'lastOperation.along')).toHaveValue('z');
+    await chooseFrom(app, 'lastOperation.up', 'y');
+    await expect(byId(app, 'lastOperation.along')).toHaveAttribute('data-value', 'z');
     expect(await leans()).toEqual(near([-0.5, -0.5, 0, 0.5, 0.5, 2]));
     await fill(app, 'angle', '90');
     await expect(app.getByRole('status')).toContainText('89 derece');
@@ -161,7 +161,7 @@ test.describe('leaning', () => {
     await app.keyboard.press('Control+a');
     await byId(app, 'tool.shear').click();
     await settle(app);
-    await expect(byId(app, 'lastOperation.up')).toHaveValue('y');
+    await expect(byId(app, 'lastOperation.up')).toHaveAttribute('data-value', 'y');
     const { boundsMin, boundsMax } = await edited(app);
     expect(boundsMin).toEqual(near([2.5, -0.5, 0]));
     expect(boundsMax).toEqual(near([3.5 + Math.tan(Math.PI / 12), 0.5, 0]));

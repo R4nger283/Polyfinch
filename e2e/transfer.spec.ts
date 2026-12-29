@@ -194,6 +194,23 @@ test('an import can be taken back at once', async ({ app }) => {
   expect(await getObjects(app)).toHaveLength(1);
 });
 
+test('another project is added to this one as one step', async ({ app }) => {
+  // A lamp of four parts.
+  const lamp = await readFile('lessons/07-lamba/start.polyfinch');
+  await importFile(app, 'lamba.polyfinch', lamp);
+  await expect(app.getByRole('status')).toHaveText('Eklendi: lamba');
+  const objects = await getObjects(app);
+  expect(objects.map(({ selected }) => selected)).toEqual([false, true, true, true, true]);
+  const lowest = objects.slice(1).map(({ boundsMin }) => boundsMin[2]);
+  expect(Math.min(...lowest)).toBeCloseTo(0);
+  await undo(app);
+  expect(await getObjects(app)).toHaveLength(1);
+
+  await importFile(app, 'yarim.polyfinch', lamp.subarray(0, 2000));
+  await expect(app.getByRole('status')).toContainText('bozuk');
+  expect(await getObjects(app)).toHaveLength(1);
+});
+
 test('files are dropped anywhere on the window', async ({ app }) => {
   const file = await exportAs(app, 'program.gltf');
   await drop(app, 'kutu.glb', file);

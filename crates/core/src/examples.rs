@@ -18,6 +18,7 @@ use crate::shapes::Shape;
 use crate::surfaces::{Footing, Side};
 use crate::text::{Text, TextAlign};
 use crate::transform::Transform;
+use crate::unwrap::Layout;
 
 const CUBE: Shape = Shape::Cube { size: 1.0 };
 
@@ -65,6 +66,7 @@ pub(crate) fn import_command(count: usize) -> Result<Command, CoreError> {
         meshes: vec![cone.mesh()?],
         objects: (0..count).map(object).collect(),
         materials: vec![tiles],
+        images: vec![],
         group: (count > 1).then(|| "Roofs".into()),
     })
 }
@@ -163,6 +165,7 @@ const RED: MaterialLook = MaterialLook {
     glow: 0.0,
     glow_color: None,
     transparency: 0.0,
+    texture: None,
 };
 
 const GOLD: MaterialLook = MaterialLook {
@@ -187,7 +190,7 @@ pub(crate) fn before(command: &Command, ids: [ObjectId; 5]) -> Vec<Command> {
     };
     let top = || select(Elements::Faces(vec![1]));
     match command {
-        Command::SetImageLook { .. } => vec![image_command()],
+        Command::SetImageLook { .. } | Command::ImagesToPlanes { .. } => vec![image_command()],
         Command::SetText { .. } => vec![text_command()],
         Command::FillGap { .. } => vec![
             start,
@@ -331,6 +334,10 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
             mirrored: None,
             locked: Some(true),
         },
+        Command::ImagesToPlanes {
+            // The same.
+            objects: vec![ObjectId(group.0 + 3)],
+        },
         Command::DuplicateObjects {
             objects: vec![seat, back],
             offset: [0.0, 3.0, 0.0],
@@ -470,6 +477,15 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
         Command::PaintObjects {
             objects: vec![seat, back],
             paint: Paint::Material(red),
+        },
+        Command::TextureObjects {
+            objects: vec![table, seat],
+            data: ImageBytes::from(PIXEL),
+            map: None,
+        },
+        Command::UnwrapObjects {
+            objects: vec![table, seat],
+            layout: Layout::Square,
         },
         Command::RepairObjects {
             objects: vec![table],
@@ -730,6 +746,11 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
         Command::SetFacesSmooth { smooth: true },
         Command::PaintFaces {
             paint: Paint::Look(RED),
+            faces: None,
+        },
+        Command::TextureFaces {
+            data: ImageBytes::from(PIXEL),
+            map: None,
             faces: None,
         },
         Command::MarkSharp { sharp: true },

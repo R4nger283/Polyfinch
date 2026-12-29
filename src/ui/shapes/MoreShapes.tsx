@@ -1,6 +1,7 @@
 import { Portal, Root, Trigger } from '@radix-ui/react-dialog';
-import { useRef } from 'react';
+import { useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Segments } from '../components/Choices';
 import { Hint } from '../components/Hint';
 import { PopoverWindow, useClosedWithButton } from '../components/Popover';
 import { useUi } from '../state/store';
@@ -9,7 +10,8 @@ import { ToolButton } from '../tools/ToolButton';
 import { taughtAs, toolText } from '../tools/toolText';
 import { useShortcutText } from '../tools/useShortcutText';
 import { MyShapes } from './MyShapes';
-import { openShapes } from './savedShapes';
+import { ReadyParts } from './ReadyParts';
+import { openShapes, shapeSections, useSavedShapes } from './savedShapes';
 
 interface MoreShapesProps {
   tool: ToolDefinition;
@@ -69,10 +71,38 @@ export function MoreShapes({ tool, context }: MoreShapesProps) {
                 />
               ))}
             </div>
-            {context && <MyShapes context={context} />}
+            {context && <Sections context={context} />}
           </PopoverWindow>
         </div>
       </Portal>
     </Root>
+  );
+}
+
+function Sections({ context }: { context: ToolContext }) {
+  const { t } = useTranslation();
+  const section = useSavedShapes((state) => state.section);
+  const heading = useId();
+  return (
+    <>
+      <h3 id={heading} className="mt-3 font-semibold">
+        {t('shapeSections.title')}
+      </h3>
+      <div role="radiogroup" aria-labelledby={heading} className="mt-1.5 flex">
+        <Segments
+          tutorialId="shapeSections"
+          value={section}
+          choices={shapeSections.map((value) => ({ value, text: t(`shapeSections.${value}`) }))}
+          onChange={(value) => {
+            useSavedShapes.setState({ section: value });
+          }}
+        />
+      </div>
+      {section === 'mine' ? (
+        <MyShapes context={context} />
+      ) : (
+        <ReadyParts context={context} section={section} />
+      )}
+    </>
   );
 }

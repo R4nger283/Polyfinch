@@ -91,6 +91,49 @@ fn objects_have_the_colours_of_the_drawing() {
     assert_eq!(colours(&fade), (expected, vec![("colours", 1)]));
 }
 
+#[test]
+fn what_shines_through_makes_a_third_colour() {
+    let seen = |content: &str| {
+        let (colours, warnings) = colours(content);
+        assert_eq!(warnings, []);
+        let areas = taken(content).into_iter().map(|it| it.area.round());
+        let colours = colours.into_iter().map(Option::unwrap);
+        colours.zip(areas).collect::<Vec<_>>()
+    };
+    let all = |seen: &[(&str, f64)]| -> Vec<(String, f64)> {
+        let seen = seen.iter();
+        seen.map(|&(colour, area)| (colour.to_owned(), area))
+            .collect()
+    };
+    let rect = |x: u32, fill: &str| format!("<rect x='{x}' width='192' height='96' {fill}/>");
+    let red = "fill='red' fill-opacity='0.4'";
+    // As on white paper.
+    assert_eq!(seen(&rect(0, red)), all(&[("#ff9999", 2.0)]));
+    let on_blue = rect(96, "fill='blue'") + &rect(0, red);
+    assert_eq!(
+        seen(&on_blue),
+        all(&[("#0000ff", 1.0), ("#ff9999", 1.0), ("#660099", 1.0)])
+    );
+    // Twice the same is darker where both are.
+    let twice = rect(0, red) + &rect(96, red);
+    assert_eq!(seen(&twice), all(&[("#ff9999", 2.0), ("#ff5c5c", 1.0)]));
+    // In a group they hide each other first.
+    let group = rect(0, "fill='red'") + &rect(96, "fill='blue'");
+    let group = format!("<g opacity='0.4'>{group}</g>");
+    assert_eq!(seen(&group), all(&[("#ff9999", 1.0), ("#9999ff", 2.0)]));
+    let line = "<path d='M0 48H192' stroke='black' stroke-opacity='0.4' stroke-width='96'/>";
+    assert_eq!(seen(line), all(&[("#999999", 2.0)]));
+    // Nobody sees this one, and nobody knows what is behind a pattern.
+    let gone = "<linearGradient id='a'><stop offset='0' stop-color='red' stop-opacity='0'/>\
+                <stop offset='1' stop-color='red' stop-opacity='0'/></linearGradient>";
+    let gone = format!(
+        "{gone}{}{}",
+        rect(0, "fill='lime'"),
+        rect(0, "fill='url(#a)'")
+    );
+    assert_eq!(seen(&gone), all(&[("#00ff00", 2.0)]));
+}
+
 fn refused(file: &str) -> ImportError {
     match import(file.as_bytes(), &import_options("svg")) {
         Err(CoreError::Import(error)) => error,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { EditInfo, Modifier, ObjectInfo } from '../../session';
+import type { EditInfo, MaterialLook, Modifier, ObjectInfo, Texture } from '../../session';
 import type { CameraState } from '../../viewport';
 import type { Facts } from '../types';
 import { checks, passes, type CheckContext } from './index';
@@ -34,7 +34,14 @@ function box(id: number, size: Vec3, position: Vec3, extra: Partial<ObjectInfo> 
 }
 const camera: CameraState = { target: [0, 0, 0], distance: 6, yaw: 0, pitch: 0.5, flat: false };
 const facts = (change: Partial<Facts> = {}): Facts => ({
-  ...{ objects: [], edit: null, history: { done: 0, undone: 0 }, camera, overview: null },
+  ...{
+    objects: [],
+    materials: [],
+    edit: null,
+    history: { done: 0, undone: 0 },
+    camera,
+    overview: null,
+  },
   ...{ print: null, ...change },
 });
 
@@ -132,7 +139,7 @@ describe('checks of effects, texts and holes', () => {
   it('object.effects counts those that are switched on', () => {
     const effect = (modifier: Modifier, enabled = true) => ({
       ...{ modifier, enabled, problem: null },
-      ...{ inputMin: table.localMin, inputMax: table.localMax },
+      ...{ inputMin: table.localMin, inputMax: table.localMax, inputTriangles: 12 },
     });
     const mirror: Modifier = { kind: 'mirror' };
     const modifiers = [
@@ -142,6 +149,37 @@ describe('checks of effects, texts and holes', () => {
     expect(measure('object.effects', facts(), { target: { ...table, modifiers } })).toMatchObject({
       ...{ mirror: 2, thicken: 0, smoothSurface: 0 },
     });
+  });
+
+  it('object.look knows metal, light and glass, and what was painted in this step', () => {
+    const paint: MaterialLook = {
+      ...{ color: '#d2433c', metallic: 0, roughness: 0.5, glow: 0, transparency: 0 },
+    };
+    const texture: Texture = { image: 1, size: [1, 1], turn: 0, shift: [0, 0] };
+    const looks = [
+      paint,
+      { ...paint, metallic: 1 },
+      { ...paint, glow: 1.2, transparency: 0.4 },
+      { ...paint, texture },
+    ];
+    const materials = looks.map((look, index) => ({
+      ...{ id: index + 1, look, objects: 1, pattern: null },
+      name: { key: 'material.color', custom: null, number: index + 1 },
+    }));
+    const lookOf = (slots: (number | null)[], before: (number | null)[] = slots) => {
+      const target = { ...table, materials: slots };
+      const old = facts({ materials, objects: [{ ...table, materials: before }] });
+      return measure('object.look', facts({ materials }), { target, before: old });
+    };
+    const numbers = { metallic: 0, glow: 0, transparency: 0 };
+    const plain = { painted: false, pictured: false, kinds: 1, ...numbers };
+    expect(lookOf([])).toEqual({ ...plain, changed: false });
+    expect(lookOf([1], [])).toEqual({ ...plain, painted: true, changed: true });
+    expect(lookOf([4], [])).toEqual({ ...plain, painted: true, pictured: true, changed: true });
+    // One face of metal, the others as they were.
+    expect(lookOf([null, 2])).toMatchObject({ painted: true, kinds: 2, metallic: 1 });
+    expect(lookOf([1, 3])).toMatchObject({ kinds: 2, glow: 1.2, transparency: 0.4 });
+    expect(lookOf([], [1])).toEqual({ ...plain, changed: true });
   });
 
   it('object.text notices other words, whatever they are', () => {

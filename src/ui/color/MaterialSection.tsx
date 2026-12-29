@@ -1,7 +1,15 @@
 import { Trash2 } from 'lucide-react';
-import { useId } from 'react';
+import { useId, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Command, CoreSession, LookChange, MaterialInfo, MaterialLook } from '../../session';
+import type {
+  Command,
+  CoreSession,
+  LookChange,
+  MaterialInfo,
+  MaterialLook,
+  Paint,
+  Pattern,
+} from '../../session';
 import { Hint } from '../components/Hint';
 import { TextField } from '../components/ValueField';
 import { percent } from '../i18n/numbers';
@@ -11,9 +19,10 @@ import type { ToolContext } from '../tools/registry';
 import { attempt } from '../tools/runTool';
 import { hasAlready, materialName, readyOne } from './materials';
 import { changeOf, readyMaterials } from './readyMaterials';
+import { patternPicture, readyPatterns } from './readyPatterns';
 import { samplePicture } from './samples';
 import { showMaterials } from './showMaterials';
-import { PaintButton, PaintHeading, usePointed } from './Swatch';
+import { PaintButton, PaintHeading, ReadyPaints, usePointed, useSteady } from './Swatch';
 
 interface MaterialSectionProps {
   session: CoreSession;
@@ -22,10 +31,14 @@ interface MaterialSectionProps {
   looks: readonly (MaterialLook | null)[];
   /** The material that all of them have, if there is one. */
   only: MaterialInfo | null;
+  /** The ready pattern that all of them show, if there is one. */
+  pattern: Pattern | null;
   /** Gives the selected things another look in some way. */
   change: (change: LookChange) => Command;
   /** Makes them of a ready material. */
   become: (look: LookChange) => Command;
+  /** Paints them with something whose picture may take a while. `name` is what it is called. */
+  onPaint: (paint: Paint, name: string) => void;
   /** Whether that means everything that has this material. */
   isEverywhere: boolean;
   onEverywhere: (isEverywhere: boolean) => void;
@@ -41,45 +54,59 @@ const sliders = [
 
 /** What the selected things are made of: a ready material, and for whoever wants it its numbers. */
 export function MaterialSection(props: MaterialSectionProps) {
-  const { session, context, looks, only, change, become } = props;
+  const { session, context, looks, only, pattern, change, become, onPaint } = props;
   const { t } = useTranslation();
   const isAdvanced = useUi((state) => state.settings.level) === 'advanced';
   const language = useUi((state) => state.settings.language);
   const [first] = looks.filter((look) => look !== null);
   const ready = first && readyOne(first);
   const isAll = ready && looks.every((look) => look && hasAlready(look, changeOf(ready)));
+  const known = pattern ?? (isAll ? ready.key : null);
+  const shown = known && t(`material.${known}`);
   const [pointed, follow] = usePointed();
+  const all = useMemo(
+    () => [
+      ...readyMaterials.map((material) => ({
+        id: material.key,
+        name: t(`material.${material.key}`),
+        tutorialId: `material.${material.key}`,
+        paint: { change: changeOf(material) },
+        sample: { picture: samplePicture(material.key) },
+      })),
+      ...readyPatterns.map((it) => ({
+        id: it,
+        name: t(`material.${it}`),
+        tutorialId: `material.${it}`,
+        paint: { pattern: it },
+        sample: { picture: patternPicture(it) },
+      })),
+    ],
+    [t],
+  );
+  const press = useSteady((id: string) => {
+    showMaterials();
+    const chosen = readyPatterns.find((it) => it === id);
+    // Pressed again it gets back its own colours and its real size.
+    if (chosen) onPaint({ pattern: chosen }, t(`material.${chosen}`));
+    const material = readyMaterials.find(({ key }) => key === id);
+    // They have it already; perhaps it could not be seen.
+    if (!material || (isAll && ready.key === id)) return;
+    attempt(() => {
+      session.execute(become(changeOf(material)));
+    });
+  });
   return (
     <section aria-label={t('materials.title')} className="flex flex-col gap-2">
-      <PaintHeading
-        title={t('materials.title')}
-        named={pointed ?? (isAll ? t(`material.${ready.key}`) : null)}
+      <PaintHeading title={t('materials.title')} named={pointed ?? shown} />
+      <ReadyPaints
+        isMaterial
+        {...{ context }}
+        label={t('materials.readyOnes')}
+        paints={all}
+        chosen={known}
+        onPress={press}
+        onPoint={follow}
       />
-      <div role="group" aria-label={t('materials.readyOnes')} className="grid grid-cols-8">
-        {readyMaterials.map((material) => (
-          <PaintButton
-            key={material.key}
-            isMaterial
-            {...{ context }}
-            name={t(`material.${material.key}`)}
-            isOn={isAll === true && ready.key === material.key}
-            paint={{ change: changeOf(material) }}
-            tutorialId={`material.${material.key}`}
-            onPress={() => {
-              showMaterials();
-              // They have it already; perhaps it could not be seen.
-              if (isAll && ready.key === material.key) return;
-              attempt(() => {
-                session.execute(become(changeOf(material)));
-              });
-            }}
-            onPoint={follow(t(`material.${material.key}`))}
-            className="swatch"
-          >
-            <img src={samplePicture(material.key)} alt="" draggable={false} />
-          </PaintButton>
-        ))}
-      </div>
       {!isAdvanced && <p className="text-small text-soft">{t('materials.pullHelp')}</p>}
       {isAdvanced && (
         <>

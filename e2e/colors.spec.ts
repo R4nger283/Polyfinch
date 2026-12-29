@@ -1,40 +1,21 @@
 import type { Page } from '@playwright/test';
 import {
   byId,
-  colorDistance,
   execute,
   getEditInfo,
   getObjects,
   pagePoint,
   settle,
   undo,
-  viewColors,
   viewFrom,
   type Color,
 } from './app';
+import { shows } from './looks';
 import { expect, test } from './test';
 
 const RED: Color = [210, 67, 60];
 const BLUE: Color = [61, 134, 216];
 
-/** The light makes a colour brighter or darker, but not another one. */
-const isShadeOf = (seen: Color, wanted: Color) => {
-  const [a, b] = [seen, wanted].map((color) => {
-    const most = Math.max(...color, 1);
-    return color.map((channel) => (255 * channel) / most) as Color;
-  });
-  return colorDistance(a!, b!) < 40;
-};
-/** Whether the place on the model has this colour on the screen. */
-async function shows(app: Page, point: readonly number[], wanted: Color): Promise<boolean> {
-  await settle(app);
-  const box = await byId(app, 'viewport.canvas').boundingBox();
-  if (!box) throw new Error('expected the 3D view');
-  const { x, y } = await pagePoint(app, point);
-  const place = { x: (x - box.x) / box.width, y: (y - box.y) / box.height };
-  const [seen] = await viewColors(app, [place]);
-  return seen !== undefined && isShadeOf(seen, wanted);
-}
 const materialsOf = async (app: Page) => (await getObjects(app)).map(({ materials }) => materials);
 const select = (app: Page, ...objects: number[]) =>
   execute(app, { name: 'selection.set', params: { objects } });

@@ -90,6 +90,12 @@ fn every_effect_tells_what_it_gets() {
         widths.collect::<Vec<_>>()
     };
     assert_eq!(widths(&session), [(-0.5, 0.5), (-0.5, 3.5)]);
+    let triangles = |session: &Session| {
+        let info = &session.document().object_infos().unwrap()[0];
+        let steps = info.modifiers.iter();
+        steps.map(|it| it.input_triangles).collect::<Vec<_>>()
+    };
+    assert_eq!(triangles(&session), [12, 24]);
 
     // Its own values say nothing about what it gets, nor does whether it is switched on.
     let set = |index, offset| Command::SetModifier {
@@ -108,6 +114,7 @@ fn every_effect_tells_what_it_gets() {
     };
     run(&mut session, switch(1, false));
     assert_eq!(widths(&session), [(-0.5, 0.5), (-0.5, 5.5)]);
+    assert_eq!(triangles(&session), [12, 24]);
     run(&mut session, switch(0, false));
     assert_eq!(widths(&session), [(-0.5, 0.5), (-0.5, 0.5)]);
     run(&mut session, switch(1, true));

@@ -1,10 +1,7 @@
 import {
   BoxGeometry,
   Color,
-  CustomBlending,
   Mesh,
-  OneFactor,
-  OneMinusSrcAlphaFactor,
   Scene,
   ShaderMaterial,
   SphereGeometry,
@@ -13,7 +10,7 @@ import {
 
 import type { Bounds } from './camera';
 import { drawAlone } from './portrait';
-import { SHINE_SHADER, type RoomLight } from './shine';
+import { drawAsGlass, SHINE_SHADER, type RoomLight } from './shine';
 
 /** What a material looks like. The colours are written as "#rrggbb". */
 export interface SampleLook {
@@ -47,24 +44,26 @@ const FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
-function createMaterial(look: SampleLook, light: RoomLight): ShaderMaterial {
+/** All that belong together; the first one draws the others. */
+function createMaterials(
+  look: SampleLook,
+  light: RoomLight,
+): [ShaderMaterial, ...ShaderMaterial[]] {
   const glow = new Color(look.glowColor ?? look.color).multiplyScalar(look.glow);
-  const material = new ShaderMaterial({
-    uniforms: {
-      ...light.uniforms,
-      look: { value: { ...look, color: new Color(look.color), glow } },
-    },
-    vertexShader: VERTEX_SHADER,
-    fragmentShader: FRAGMENT_SHADER,
-  });
-  if (look.transparency > 0) {
-    material.defines = { SEEN_THROUGH: true };
-    material.transparent = true;
-    material.blending = CustomBlending;
-    material.blendSrc = OneFactor;
-    material.blendDst = OneMinusSrcAlphaFactor;
-  }
-  return material;
+  const uniforms = {
+    ...light.uniforms,
+    look: { value: { ...look, color: new Color(look.color), glow } },
+  };
+  const create = (defines: Record<string, boolean>) =>
+    new ShaderMaterial({
+      ...{ uniforms, defines },
+      ...{ vertexShader: VERTEX_SHADER, fragmentShader: FRAGMENT_SHADER },
+    });
+  if (look.transparency === 0) return [create({})];
+  const glass = create({ SEEN_THROUGH: true });
+  const dye = create({ SEEN_THROUGH: true, ONLY_DYE: true });
+  drawAsGlass(glass, dye);
+  return [glass, dye];
 }
 
 /** Not all of the ball: the room that is left around a model is too much for a small picture. */
@@ -87,13 +86,13 @@ export interface Sampler {
 export function createSampler(renderer: WebGLRenderer, light: RoomLight): Sampler {
   const ball = new SphereGeometry(1, 64, 48);
   const box = new BoxGeometry(0.75, 0.75, 0.75);
-  const insideMaterial = createMaterial(inside, light);
+  const [insideMaterial] = createMaterials(inside, light);
   // All of them live until the end: Three.js forgets a program that no material uses.
   const materials: ShaderMaterial[] = [];
   return {
     draw(look, side) {
-      const material = createMaterial(look, light);
-      materials.push(material);
+      const [material, ...more] = createMaterials(look, light);
+      materials.push(material, ...more);
       const scene = new Scene();
       scene.add(new Mesh(ball, material));
       if (material.transparent) scene.add(new Mesh(box, insideMaterial));

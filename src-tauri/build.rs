@@ -56,6 +56,7 @@ fn main() {
         "watch_window",
         "answer_close",
         "set_window_title",
+        "read_update_state",
         "search_update",
         "plan_update",
     ]);

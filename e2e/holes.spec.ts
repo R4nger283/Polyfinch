@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { byId, execute, getObjects, pagePoint, settle, undo } from './app';
+import { byId, chooseFrom, execute, getObjects, pagePoint, settle, undo } from './app';
 import { expect, test } from './test';
 
 const row = (app: Page, id: number) => byId(app, `scene.object.${String(id)}`);
@@ -120,11 +120,11 @@ test.describe('with everything on the screen', () => {
     // The larger one has the effect now, and is what is selected.
     expect(await get(app, cube)).toMatchObject({ selected: true, size: [1, 1, 1] });
     expect(await get(app, rod)).toMatchObject({ role: 'tool', selected: false, seen: false });
-    await expect(byId(app, 'effect.1.partner')).toHaveValue(String(rod));
+    await expect(byId(app, 'effect.1.partner')).toHaveAttribute('data-value', String(rod));
 
-    await byId(app, 'effect.1.how').selectOption('join');
+    await chooseFrom(app, 'effect.1.how', 'join');
     expect((await get(app, cube)).size[2]).toBeCloseTo(2, 3);
-    await byId(app, 'effect.1.how').selectOption('overlap');
+    await chooseFrom(app, 'effect.1.how', 'overlap');
     expect((await get(app, cube)).size[0]).toBeCloseTo(0.4, 2);
 
     await execute(app, { name: 'object.delete', params: { objects: [rod] } });
@@ -143,10 +143,10 @@ test.describe('with everything on the screen', () => {
       await row(app, id).click();
       await byId(app, 'tool.addEffect').click();
       await byId(app, 'menuItem.combineEffect').click();
-      await byId(app, 'effect.1.partner').selectOption(String(other));
+      await chooseFrom(app, 'effect.1.partner', String(other));
     }
     await expect(status(app)).toContainText('zaten bu nesneye bağlı');
-    await expect(byId(app, 'effect.1.partner')).toHaveValue('');
+    await expect(byId(app, 'effect.1.partner')).toHaveAttribute('data-value', '');
     expect((await get(app, cube)).faceCount).toBeGreaterThan(30);
   });
 });

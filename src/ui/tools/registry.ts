@@ -14,6 +14,7 @@ import {
   Link2,
   Link2Off,
   MouseRight,
+  PanelRight,
   Repeat,
   Save,
   SaveAll,
@@ -120,6 +121,8 @@ export interface ToolDefinition {
     | 'selectWay'
     | 'hidden'
     | 'camera'
+    /** At the end of the bar at the top. */
+    | 'window'
     | 'app'
     /** Points, edges or faces. */
     | 'kind'
@@ -136,6 +139,9 @@ export interface ToolDefinition {
     | 'effects'
     | 'effect'
     | 'color'
+    | 'picture'
+    /** With a reference picture. */
+    | 'card'
     | 'surface'
     | 'cleanup'
     | 'form'
@@ -569,6 +575,22 @@ export const tools: readonly ToolDefinition[] = [
       const { flatView, changeView, notify } = useUi.getState();
       if (viewport.isCutOpen()) notify({ kind: 'viewHeld' });
       else changeView({ flatView: !flatView });
+    },
+  },
+
+  {
+    id: 'sidePanels',
+    command: null,
+    icon: PanelRight,
+    shortcut: { code: 'F7', shift: true },
+    i18nKey: 'tool.sidePanels',
+    tutorialId: 'tool.sidePanels',
+    level: 'basic',
+    group: 'window',
+    isOn: ({ sideIsOpen }) => sideIsOpen,
+    run() {
+      const { sideIsOpen, openSide } = useUi.getState();
+      openSide(!sideIsOpen);
     },
   },
 

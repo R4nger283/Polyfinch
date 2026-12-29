@@ -1,9 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { initSync } from '../../crates/core-wasm/pkg/polyfinch_core.js';
-import { createSession, type Command, type CoreError } from '../session';
+import {
+  createSession,
+  JobCancelled,
+  type Command,
+  type CoreError,
+  type CoreSession,
+  type JobControl,
+} from '../session';
 import { DEFAULT_CAMERA, project, viewFrom } from './camera';
 import { bringPaint } from './painter';
+import type { CarryOut } from './types';
 import type { Vec3 } from './vectors';
 
 beforeAll(() => {
@@ -31,10 +39,40 @@ async function setUp() {
   }
   const [first = 0] = session.objects().map(({ id }) => id);
   const onProblem = vi.fn<(error: CoreError) => void>();
-  const bring = () =>
-    bringPaint({ session, size, onProblem, camera: () => camera, isThrough: () => false }, RED);
+  const carryOut = vi.fn<CarryOut>();
+  const bring = (painting: CoreSession = session) =>
+    bringPaint(
+      { size, onProblem, camera: () => camera, isThrough: () => false, session: painting },
+      RED,
+      carryOut,
+    );
   const painted = () => session.objects().map(({ materials }) => materials.length);
-  return { session, run, first, bring, painted, onProblem };
+  return { session, run, first, bring, painted, onProblem, carryOut };
+}
+
+/** A session where every surface takes until `done` to be laid out flat. */
+function slowly(session: CoreSession) {
+  let done: () => void = () => undefined;
+  let asked: JobControl = {};
+  const slow: CoreSession = {
+    ...session,
+    prepare: (_, control = {}) =>
+      new Promise((resolve, reject) => {
+        done = resolve;
+        asked = control;
+        control.signal?.addEventListener('abort', () => {
+          reject(new JobCancelled());
+        });
+      }),
+  };
+  return {
+    slow,
+    done: () => {
+      done();
+    },
+    asked: () => asked,
+    settle: () => new Promise((resolve) => setTimeout(resolve)),
+  };
 }
 
 describe('bringPaint', () => {
@@ -73,6 +111,65 @@ describe('bringPaint', () => {
     expect(session.revision).toBeGreaterThanOrEqual(revision);
     // Nothing is left open: the next command is not refused.
     session.execute({ name: 'selection.set', params: { objects: [] } });
+  });
+
+  it('waits for a surface that has to be laid out flat first', async () => {
+    const { session, bring, painted, onProblem, carryOut } = await setUp();
+    const onCube = at([-1, 0, 1]);
+    const { slow, done, asked, settle } = slowly(session);
+    const drag = bring(slow);
+    drag.move(onCube, none);
+    expect(painted()).toEqual([0, 0]);
+    expect(drag.stands()).toBe(true);
+    done();
+    await settle();
+    expect(painted()).toEqual([1, 0]);
+    // The other one is not ready when the hand leaves it.
+    drag.move(at([1, 0, 1]), none);
+    expect(painted()).toEqual([0, 0]);
+    drag.move({ x: 1, y: 1 }, none);
+    expect(asked().signal?.aborted).toBe(true);
+    await settle();
+    expect(painted()).toEqual([0, 0]);
+    expect(drag.stands()).toBe(false);
+    expect(onProblem).not.toHaveBeenCalled();
+    expect(carryOut).not.toHaveBeenCalled();
+  });
+
+  it('hands over what is not ready when the button is let go', async () => {
+    const { session, bring, painted, onProblem, carryOut } = await setUp();
+    const { slow, done, asked, settle } = slowly(session);
+    const letGo = () => {
+      const drag = bring(slow);
+      drag.move(at([-1, 0, 1]), none);
+      asked().onProgress?.(0.5);
+      drag.finish(none);
+      const [command, rest] = carryOut.mock.lastCall!;
+      const control = { signal: new AbortController(), onProgress: vi.fn() };
+      const ready = rest({ signal: control.signal.signal, onProgress: control.onProgress });
+      return { command, ready, ...control };
+    };
+    const first = letGo();
+    // It goes on where it was, and is not begun anew.
+    expect(first.onProgress).toHaveBeenLastCalledWith(0.5);
+    asked().onProgress?.(0.75);
+    expect(first.onProgress).toHaveBeenLastCalledWith(0.75);
+    done();
+    await first.ready;
+    await settle();
+    // Whoever has it now does it, as one step.
+    expect(painted()).toEqual([0, 0]);
+    session.execute(first.command);
+    expect(painted()).toEqual([1, 0]);
+    session.undo();
+    expect(painted()).toEqual([0, 0]);
+
+    const second = letGo();
+    second.signal.abort();
+    await expect(second.ready).rejects.toThrow(JobCancelled);
+    await settle();
+    expect(painted()).toEqual([0, 0]);
+    expect(onProblem).not.toHaveBeenCalled();
   });
 
   it('means one face in the middle of editing, or all selected ones', async () => {

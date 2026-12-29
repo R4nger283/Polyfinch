@@ -6,7 +6,7 @@ import { tools, visibleTools, type ToolContext, type ToolDefinition } from '../t
 import { ToolButton } from '../tools/ToolButton';
 import { useEditing } from '../tools/useEditing';
 
-const row = { side: 'right', iconSize: 20, className: 'tool-row' } as const;
+const row = { side: 'right', iconSize: 18, className: 'tool-row' } as const;
 
 export function Toolbar({ context }: { context: ToolContext | null }) {
   const { t } = useTranslation();
@@ -17,7 +17,13 @@ export function Toolbar({ context }: { context: ToolContext | null }) {
     shown.filter((tool) => tool.group === group && tool.isInToolbar !== false);
   const tiles = (group: ToolDefinition['group']) =>
     of(group).map((tool) => (
-      <ToolButton key={tool.id} {...{ tool, context }} side="right" className="tool-tile" />
+      <ToolButton
+        key={tool.id}
+        {...{ tool, context }}
+        iconSize={22}
+        side="right"
+        className="tool-tile"
+      />
     ));
   const rows = (group: ToolDefinition['group']) =>
     of(group).map((tool) => <ToolButton key={tool.id} {...{ tool, context }} {...row} />);
@@ -25,11 +31,11 @@ export function Toolbar({ context }: { context: ToolContext | null }) {
     <nav
       aria-label={t('toolbar.label')}
       data-tutorial-id="toolbar"
-      className={`flex shrink-0 scrollbar-thin flex-col overflow-y-auto rounded-xl bg-panel py-2 ${
+      className={`flex shrink-0 scrollbar-thin flex-col overflow-y-auto rounded-xl bg-panel py-1.5 ${
         // Many tools: side by side, so that all of them fit into the smallest window. A narrower
         // bar breaks more names into two lines and gets too tall; a wider one pushes the switches
         // above the 3D view into a second row, where they cover the model.
-        isEditing ? 'dense-tiles w-46 gap-2 px-1' : 'snug-bar w-38 px-1'
+        isEditing ? 'dense-tiles w-46 gap-2 px-1' : 'snug-bar w-33 px-1'
       }`}
     >
       {isEditing ? (
@@ -72,7 +78,7 @@ function Group({ name, more, children }: { name: string; more?: ReactNode; child
   return (
     <section aria-label={name} className="flex flex-col gap-1">
       <div className="flex items-center justify-between">
-        <h2 aria-hidden className="px-1 text-small font-semibold whitespace-nowrap text-soft">
+        <h2 aria-hidden className="pl-1 text-small font-semibold whitespace-nowrap text-soft">
           {name}
         </h2>
         {more}

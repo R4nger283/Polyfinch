@@ -1,4 +1,5 @@
-import type { Modifier, ObjectInfo } from '../../session';
+import type { MaterialLook, Modifier, ObjectInfo } from '../../session';
+import type { Facts } from '../types';
 import { defineCheck, distance, type Check, type CheckContext } from './check.ts';
 
 type Effect = Modifier['kind'];
@@ -16,6 +17,12 @@ const shared = (axis: 0 | 1 | 2, one: ObjectInfo, other: ObjectInfo): number =>
   Math.max(one.boundsMin[axis], other.boundsMin[axis]);
 const touches = (one: ObjectInfo, other: ObjectInfo): boolean =>
   ([0, 1, 2] as const).every((axis) => shared(axis, one, other) > 0);
+
+/** In how many ways the faces of an object are painted, each of them once; null is plain. */
+function looksOf({ materials: used }: ObjectInfo, { materials }: Facts): (MaterialLook | null)[] {
+  if (used.length === 0) return [null];
+  return [...new Set(used)].map((id) => materials.find((it) => it.id === id)?.look ?? null);
+}
 
 /** For checks that are about one object: nothing to measure without it. */
 const ofTarget =
@@ -101,6 +108,29 @@ export const sceneChecks = {
       const countOf = (kind: Effect) => active.filter(({ modifier }) => modifier.kind === kind);
       const counts = effects.map((kind) => [kind, countOf(kind).length]);
       return Object.fromEntries(counts) as Record<Effect, number>;
+    }),
+  ),
+  /**
+   * What it is painted with. `painted`: something of it is not plain. `pictured`: a picture or a
+   * pattern lies on something of it. `kinds`: in how many ways, and plain is one of them.
+   * `metallic`, `glow` and `transparency`: the most that any part has.
+   */
+  'object.look': defineCheck(
+    'target',
+    ['painted', 'pictured', 'kinds', 'metallic', 'glow', 'transparency', 'changed'],
+    ofTarget((target, { now, before }) => {
+      const looks = looksOf(target, now);
+      const most = (part: 'metallic' | 'glow' | 'transparency') =>
+        Math.max(...looks.map((look) => look?.[part] ?? 0));
+      const old = before.objects.find(({ id }) => id === target.id);
+      const was = old ? looksOf(old, before) : looks;
+      return {
+        painted: looks.some((look) => look !== null),
+        pictured: looks.some((look) => look?.texture !== undefined),
+        kinds: looks.length,
+        ...{ metallic: most('metallic'), glow: most('glow'), transparency: most('transparency') },
+        changed: JSON.stringify(was) !== JSON.stringify(looks),
+      };
     }),
   ),
   /**

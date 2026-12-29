@@ -26,6 +26,7 @@ mod spin;
 mod split;
 mod triangles;
 mod unsubdivide;
+mod uvs;
 mod weld;
 
 use std::collections::HashSet;

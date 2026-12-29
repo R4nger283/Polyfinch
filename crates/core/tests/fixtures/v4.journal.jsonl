@@ -1,0 +1,7 @@
+
+{"n":0,"do":"new","journal":4,"app":"0.4.0","document":{"lastId":2,"selection":[],"objects":[{"id":2,"name":{"key":"shape.cube","custom":null,"number":1},"transform":{"position":[0.0,0.0,0.0],"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0]},"visible":true,"data":1,"group":null,"follows":null}],"removedObjects":[],"groups":[],"removedGroups":[],"data":[{"id":1,"kind":"mesh","content":{"corners":24,"faces":6,"points":8},"buffer":"AAAAvwAAAL8AAAAAAAAAPwAAAL8AAAAAAAAAPwAAAD8AAAAAAAAAvwAAAD8AAAAAAAAAvwAAAL8AAIA/AAAAPwAAAL8AAIA/AAAAPwAAAD8AAIA/AAAAvwAAAD8AAIA/AAAAAAQAAAAIAAAADAAAABAAAAAUAAAAGAAAAAAAAAADAAAAAgAAAAEAAAAEAAAABQAAAAYAAAAHAAAAAAAAAAEAAAAFAAAABAAAAAEAAAACAAAABgAAAAUAAAACAAAAAwAAAAcAAAAGAAAAAwAAAAAAAAAEAAAABwAAAA=="}],"removedData":[]}}
+{"n":1,"do":"execute","command":{"name":"object.import","params":{"meshes":[{"points":[[0.0,0.0,0.0],[2.0,0.0,0.0],[2.0,1.0,0.0],[0.0,1.0,0.0],[0.0,0.0,1.0]],"faces":[[0,1,2,3],[0,4,1]],"uvs":[[0.0,0.0],[1.0,0.0],[1.0,0.5],[0.0,0.5],[0.25,-0.5],[0.25,1.75],[2.5,-0.5]]}],"objects":[{"name":"Sail","mesh":0,"transform":{"position":[0.0,3.0,0.0],"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0]}}]}}}
+{"n":2,"do":"execute","command":{"name":"edit.start","params":{"object":4,"kind":"faces"}}}
+{"n":3,"do":"execute","command":{"name":"edit.select","params":{"elements":{"faces":[0]},"how":"replace"}}}
+{"n":4,"do":"execute","command":{"name":"mesh.subdivide","params":{"cuts":1}}}
+{"n":5,"do":"saved","file":"parts-7b96190379919e28"}

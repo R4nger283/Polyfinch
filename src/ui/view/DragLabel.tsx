@@ -10,6 +10,7 @@ import {
 } from '../i18n/numbers';
 import type { Settings } from '../state/settings';
 import { useUi } from '../state/store';
+import { Lines } from './LineParts';
 
 const letters = ['X', 'Y', 'Z'] as const;
 
@@ -30,10 +31,10 @@ export function DragLabel({ viewport }: { viewport: Viewport }) {
   return (
     <>
       {drag.dock && (
-        <svg aria-hidden data-tutorial-id="viewport.dock" className="dock-mark">
+        <Lines data-tutorial-id="viewport.dock" className="dock-mark">
           <circle cx={drag.dock.x} cy={drag.dock.y} r={7} />
           <circle cx={drag.dock.x} cy={drag.dock.y} r={7} />
-        </svg>
+        </Lines>
       )}
       <output
         data-tutorial-id="viewport.measure"

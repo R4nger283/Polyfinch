@@ -10,6 +10,7 @@ use super::combine::{self, Combining, Flaw, Other};
 use super::draft::Draft;
 use super::mirror::moves_mirror;
 use super::space::{Space, exact};
+use super::uvs::{Faces, plain, uvs_or_plain};
 use super::{Outcome, Work, check_range};
 use crate::document::{Document, ObjectId};
 use crate::error::CoreError;
@@ -222,6 +223,8 @@ struct Parts {
     edges: Vec<[u32; 2]>,
     face_looks: Vec<FaceLook>,
     looks: Vec<EdgeLook>,
+    /// Empty until one of them has a picture.
+    uvs: Vec<[f32; 2]>,
 }
 
 impl Parts {
@@ -234,6 +237,17 @@ impl Parts {
         let small = |count: usize| u32::try_from(count).map_err(|_| MeshError::TooLarge);
         small(self.points.len() + mesh.point_count())?;
         small(self.corners.len() + mesh.corner_count())?;
+        if !self.uvs.is_empty() || !mesh.uvs().is_empty() {
+            if self.uvs.is_empty() && !self.corners.is_empty() {
+                let so_far = Faces {
+                    points: &self.points,
+                    starts: &self.starts,
+                    corners: &self.corners,
+                };
+                self.uvs = plain(so_far);
+            }
+            self.uvs.extend_from_slice(&uvs_or_plain(mesh));
+        }
         let (first_point, first_corner) = (small(self.points.len())?, small(self.corners.len())?);
         self.points
             .extend(mesh.points().iter().map(|&point| place(point)));
@@ -263,7 +277,8 @@ impl Parts {
         MeshData::new(self.points, self.starts, self.corners)?
             .with_loose_edges(self.edges)?
             .with_face_looks(self.face_looks)?
-            .with_edge_looks(self.looks)
+            .with_edge_looks(self.looks)?
+            .with_uvs(self.uvs)
     }
 }
 

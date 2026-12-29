@@ -2,8 +2,9 @@
 import type { LookChange } from "./LookChange";
 import type { MaterialId } from "./MaterialId";
 import type { MaterialLook } from "./MaterialLook";
+import type { Pattern } from "./Pattern";
 
 /**
  * What something is painted with.
  */
-export type Paint = "plain" | { "material": MaterialId } | { "look": MaterialLook } | { "change": LookChange };
+export type Paint = "plain" | { "material": MaterialId } | { "look": MaterialLook } | { "change": LookChange } | { "pattern": Pattern };

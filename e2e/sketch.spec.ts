@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
-import { byId, getCamera, getObjects, pagePoint, settle, viewFrom } from './app';
+import { byId, chooseFrom, getCamera, getObjects, pagePoint, settle, viewFrom } from './app';
 import { expect, test } from './test';
 
 type Place = readonly [number, number, number];
@@ -122,7 +122,7 @@ test('one half becomes a vase, solid or hollow', async ({ app }) => {
   expect(vase.boundsMin[2]).toBe(0);
 
   await expect(byId(app, 'lastOperation.wall')).toHaveCount(0);
-  await byId(app, 'lastOperation.inside').selectOption('hollow');
+  await chooseFrom(app, 'lastOperation.inside', 'hollow');
   await settle(app);
   await expect(byId(app, 'lastOperation.wall')).toHaveValue('5 cm');
   near((await drawing(app)).size, [1.2, 1.2, 1.2]);
@@ -208,6 +208,20 @@ test('draws on a face, and says why a line without an area is nothing', async ({
   const made = await drawing(app);
   near(made.boundsMin, [-0.3, -0.6, 0.3]);
   near(made.boundsMax, [0.3, -0.5, 0.8]);
+});
+
+test('a line that jumps is painted whole', async ({ app, browserName }) => {
+  await byId(app, 'tool.sketch').click();
+  await settle(app);
+  const color = () => byId(app, 'viewport.sketchBack').evaluate((it: SVGElement) => it.style.color);
+  const seen: string[] = [];
+  for (const step of STEPS.slice(0, 3)) {
+    await clickAt(app, step);
+    seen.push(await color());
+  }
+  // No picture shows it here: taking one has WebKit paint everything. So this asks for the reason.
+  if (browserName === 'webkit') expect(new Set(seen).size).toBe(3);
+  else expect(seen).toEqual(['', '', '']);
 });
 
 test('the pencil is only for whole objects', async ({ app }) => {

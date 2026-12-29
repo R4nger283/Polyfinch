@@ -3,6 +3,7 @@
  * Nothing else in the program knows about this folder.
  */
 import type { CoreSession } from '../session';
+import { showMaterials } from '../ui/color/showMaterials';
 import { beginPrint } from '../ui/printing/newPrint';
 import { usePrintCheck } from '../ui/printing/printCheck';
 import { rowsOf, verdictOf } from '../ui/printing/rows';
@@ -52,6 +53,9 @@ export function openTutorial(options: OpenTutorialOptions): Tutorial {
       options.saveProgress(contents);
     },
     now: () => performance.now(),
+    showMaterials() {
+      showMaterials();
+    },
     async openScene(lesson) {
       const isOpen = await openSceneOf(lesson);
       // Lessons are written for the window of a new user: with the measuring tool, for example, a

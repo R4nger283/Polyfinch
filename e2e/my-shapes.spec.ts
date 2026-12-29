@@ -11,6 +11,12 @@ const selectAll = async (app: Page) => {
 const shapes = (app: Page) => byId(app, 'myShapes.add');
 const nameField = (app: Page) => byId(app, 'myShapes.name');
 
+/** After the start the window shows what comes with the program. */
+async function openMine(app: Page) {
+  await byId(app, 'tool.moreShapes').click();
+  await app.getByText('Şekillerim', { exact: true }).click();
+}
+
 /** Keeps everything in the scene as one shape of this name. */
 async function keep(app: Page, name: string) {
   await selectAll(app);
@@ -41,7 +47,7 @@ const opacity = (picture: ReturnType<typeof byId>) =>
 test('a shape that was kept is there in every project and comes with one click', async ({
   app,
 }) => {
-  await byId(app, 'tool.moreShapes').click();
+  await openMine(app);
   await expect(byId(app, 'popover.shapes')).toContainText('Yine kullanmak istediğin bir nesneyi');
   // It is not dead: it says what is missing.
   await expect(byId(app, 'myShapes.keep')).toHaveAttribute('aria-disabled', 'true');
@@ -57,7 +63,7 @@ test('a shape that was kept is there in every project and comes with one click',
   await expect(shapes(app)).toHaveText(['Masa ayağı']);
 
   await restart(app);
-  await byId(app, 'tool.moreShapes').click();
+  await openMine(app);
   await expect(shapes(app)).toHaveText(['Masa ayağı']);
   await expect(shapes(app).locator('img')).toBeVisible();
   expect(await opacity(shapes(app).locator('img'))).toEqual([255, 0]);
@@ -151,7 +157,7 @@ test('deletes a shape only after a question', async ({ app }) => {
   await expect(shapes(app)).toHaveText(['Vida']);
 
   await restart(app);
-  await byId(app, 'tool.moreShapes').click();
+  await openMine(app);
   await expect(shapes(app)).toHaveText(['Vida']);
 });
 
@@ -178,6 +184,9 @@ test('works with the keyboard alone', async ({ app }) => {
     await app.keyboard.press('Tab');
     await expect(byId(app, id)).toBeFocused();
   }
+  // The window opens where it was left.
+  await app.keyboard.press('Tab');
+  await expect(byId(app, 'shapeSections.mine')).toBeFocused();
   await app.keyboard.press('Tab');
   await expect(byId(app, 'myShapes.keep')).toBeFocused();
   await app.keyboard.press('Tab');

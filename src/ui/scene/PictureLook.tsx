@@ -5,16 +5,19 @@ import { Segments } from '../components/Choices';
 import { ValueField } from '../components/ValueField';
 import { percent } from '../i18n/numbers';
 import { useUi } from '../state/store';
+import type { ToolContext } from '../tools/registry';
 import { attempt } from '../tools/runTool';
+import { ToolGroup } from '../tools/ToolGroup';
 
 interface PictureLookProps {
   session: CoreSession;
+  context: ToolContext | null;
   object: ObjectId;
   look: ImageLook;
 }
 
 /** How a reference picture is shown; it has this instead of a surface and a center point. */
-export function PictureLook({ session, object, look }: PictureLookProps) {
+export function PictureLook({ session, context, object, look }: PictureLookProps) {
   const { t } = useTranslation();
   const language = useUi((state) => state.settings.language);
   const depthLabel = useId();
@@ -84,6 +87,7 @@ export function PictureLook({ session, object, look }: PictureLookProps) {
         {t('picture.locked')}
       </Check>
       <p className="text-small text-soft">{t('picture.lockedNote')}</p>
+      <ToolGroup title={null} group="card" context={context} />
     </section>
   );
 }

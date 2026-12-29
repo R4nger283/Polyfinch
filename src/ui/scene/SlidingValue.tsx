@@ -10,7 +10,8 @@ interface SlidingValueProps {
   label: string;
   value: number;
   quantity: Quantity;
-  range: { min: number; max: number; step: number };
+  /** Without one there is only the field. */
+  range?: { min: number; max: number; step: number } | undefined;
   tutorialId: string;
   /** What gives the model this value. */
   set: (value: number) => Command;
@@ -37,31 +38,33 @@ export function SlidingValue(props: SlidingValueProps) {
           />
         </span>
       </div>
-      <Slider
-        {...{ label, value, range }}
-        text={`${quantity.format(value)} ${quantity.unit}`}
-        tutorialId={`${tutorialId}.slider`}
-        onSlide={(next) => {
-          before.current ??= value;
-          attempt(() => {
-            // Back where it was there is nothing to do.
-            if (next === before.current) session.cancel();
-            else session.preview(set(next));
-          });
-        }}
-        onSettle={() => {
-          before.current = null;
-          attempt(() => {
-            session.commit();
-          });
-        }}
-        onCancel={() => {
-          before.current = null;
-          attempt(() => {
-            session.cancel();
-          });
-        }}
-      />
+      {range && (
+        <Slider
+          {...{ label, value, range }}
+          text={`${quantity.format(value)} ${quantity.unit}`}
+          tutorialId={`${tutorialId}.slider`}
+          onSlide={(next) => {
+            before.current ??= value;
+            attempt(() => {
+              // Back where it was there is nothing to do.
+              if (next === before.current) session.cancel();
+              else session.preview(set(next));
+            });
+          }}
+          onSettle={() => {
+            before.current = null;
+            attempt(() => {
+              session.commit();
+            });
+          }}
+          onCancel={() => {
+            before.current = null;
+            attempt(() => {
+              session.cancel();
+            });
+          }}
+        />
+      )}
     </div>
   );
 }

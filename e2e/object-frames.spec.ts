@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test';
 import {
   byId,
+  chooseFrom,
   execute,
   getEditInfo,
   getObjects,
@@ -157,14 +158,14 @@ test('several objects turn each around its own center point, or together', async
   expect(places).toEqual([near([0, 0, 0], 5), near([-2, 0, 0], 5)]);
 
   // The panel tells how it was done, and changing it there does it again in that way.
-  await expect(byId(app, 'lastOperation.around')).toHaveValue('origins');
-  await expect(byId(app, 'lastOperation.axes')).toHaveValue('world');
-  await byId(app, 'lastOperation.around').selectOption('middle');
+  await expect(byId(app, 'lastOperation.around')).toHaveAttribute('data-value', 'origins');
+  await expect(byId(app, 'lastOperation.axes')).toHaveAttribute('data-value', 'world');
+  await chooseFrom(app, 'lastOperation.around', 'middle');
   await settle(app);
   const moved = await object(app, 1);
   expect(moved.transform.position[0]).toBeGreaterThan(-1.5);
-  await byId(app, 'lastOperation.axes').selectOption('one');
-  await expect(byId(app, 'lastOperation.axes')).toHaveValue('one');
+  await chooseFrom(app, 'lastOperation.axes', 'one');
+  await expect(byId(app, 'lastOperation.axes')).toHaveAttribute('data-value', 'one');
   await app.keyboard.press('Control+z');
   expect((await object(app, 1)).transform.position).toEqual([-2, 0, 0]);
 });
@@ -259,9 +260,9 @@ test('a transform is fixed: the object looks the same and stands straight', asyn
   expect([...after.boundsMin, ...after.boundsMax]).toEqual(near([...boundsMin, ...boundsMax], 4));
 
   // The panel can take back a part of it, or add the position.
-  await expect(byId(app, 'lastOperation.position')).toHaveValue('no');
-  await byId(app, 'lastOperation.position').selectOption('yes');
-  await expect(byId(app, 'lastOperation.position')).toHaveValue('yes');
+  await expect(byId(app, 'lastOperation.position')).toHaveAttribute('data-value', 'no');
+  await chooseFrom(app, 'lastOperation.position', 'yes');
+  await expect(byId(app, 'lastOperation.position')).toHaveAttribute('data-value', 'yes');
   await app.keyboard.press('Control+z');
   expect((await object(app)).transform.rotation[2]).toBeCloseTo(Math.sin(sixth / 2), 5);
 });
@@ -270,13 +271,13 @@ test('fixing can be adjusted until nothing is left of it, and back', async ({ ap
   await turnedCube(app);
   await byId(app, 'tool.applyTransform').first().click();
   const rotation = byId(app, 'lastOperation.rotation');
-  await rotation.selectOption('no');
+  await chooseFrom(app, 'lastOperation.rotation', 'no');
   await settle(app);
   // The size was never changed. The list stays as it was put.
-  await expect(rotation).toHaveValue('no');
+  await expect(rotation).toHaveAttribute('data-value', 'no');
   expect((await object(app)).transform.rotation[2]).toBeCloseTo(Math.sin(sixth / 2), 5);
-  await rotation.selectOption('yes');
-  await expect(rotation).toHaveValue('yes');
+  await chooseFrom(app, 'lastOperation.rotation', 'yes');
+  await expect(rotation).toHaveAttribute('data-value', 'yes');
   expect((await object(app)).transform.rotation).toEqual([0, 0, 0, 1]);
 });
 

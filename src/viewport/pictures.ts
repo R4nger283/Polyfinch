@@ -129,7 +129,8 @@ const isCard = (object: ObjectInfo): object is CardInfo => object.image !== unde
 export function createPictureCards(options: PictureOptions): PictureCards {
   const { limits } = options;
   const longest = Math.min(LONGEST_SIDE, limits.maxTextureSize);
-  const decode = options.decode ?? ((bytes, info) => decodePicture(bytes, info, longest));
+  const decode =
+    options.decode ?? ((bytes, info) => decodePicture(bytes, info, shrunk(info.pixels, longest)));
   const group = new Group();
   const cards = new Map<ObjectId, ShownCard>();
   /** One per picture of the core, however many cards show it. */
@@ -268,15 +269,15 @@ export function createPictureCards(options: PictureOptions): PictureCards {
  * Not through an `<img>`, which the security policy of the app would refuse for bytes from
  * memory. A photo taken with the camera on its side comes out upright, as the core counts it.
  */
-function decodePicture(
+export function decodePicture(
   bytes: Uint8Array<ArrayBuffer>,
-  { format, pixels }: ImageInfo,
-  longest: number,
+  { format }: ImageInfo,
+  resize: ImageBitmapOptions,
 ): Promise<ImageBitmap> {
   return createImageBitmap(new Blob(format === 'png' ? withoutExif(bytes) : [bytes]), {
     imageOrientation: 'from-image',
     premultiplyAlpha: 'premultiply',
-    ...shrunk(pixels, longest),
+    ...resize,
   });
 }
 

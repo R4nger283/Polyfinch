@@ -23,7 +23,7 @@ use crate::file::zip::ZipReader;
 use crate::material::MaterialId;
 
 /// Goes up when an older program could no longer replay the lines.
-pub const JOURNAL_VERSION: u64 = 3;
+pub const JOURNAL_VERSION: u64 = 4;
 
 /// Why a journal cannot be replayed at all. The texts are for logs.
 #[derive(Debug, Clone, PartialEq, Error)]
@@ -116,9 +116,14 @@ pub(crate) struct Patch {
 impl Patch {
     /// How much geometry [`between`](Self::between) would write down.
     pub fn geometry_bytes(before: &Document, after: &Document) -> usize {
-        let changed = after.difference(before).meshes.into_iter();
-        let meshes = changed.filter_map(|id| after.mesh(id).ok());
-        meshes.map(|mesh| mesh.bytes_beyond(None)).sum()
+        let difference = after.difference(before);
+        let meshes = difference.meshes.into_iter();
+        let meshes = meshes.filter_map(|id| after.mesh(id).ok());
+        let meshes: usize = meshes.map(|mesh| mesh.bytes_beyond(None)).sum();
+        // Always room for a single one, but a file can bring a hundred along.
+        let images = difference.images.into_iter();
+        let images = images.filter_map(|id| Some(after.image(id).ok()?.bytes().len()));
+        meshes + images.skip(1).sum::<usize>()
     }
 
     pub fn between(before: &Document, after: &Document) -> Self {
@@ -312,7 +317,8 @@ impl Journal {
 /// one that it was given.
 pub(crate) fn can_hold(command: &Command) -> bool {
     // The bytes of a picture always survive, and are too many to try it out.
-    if matches!(command, Command::AddImage { data, .. } if !data.as_slice().is_empty()) {
+    let picture = command.picture();
+    if picture.is_some_and(|data| !data.as_slice().is_empty()) {
         return can_hold(&command.without_geometry());
     }
     let line = serde_json::to_string(command);

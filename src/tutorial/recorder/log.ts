@@ -48,7 +48,7 @@ const faceSides: readonly FaceSide[] = ['top', 'bottom', 'front', 'back', 'left'
 export function readFacts(session: CoreSession): Facts {
   const { done, undone } = session.steps();
   return {
-    ...{ objects: session.objects(), edit: session.editInfo() },
+    ...{ objects: session.objects(), materials: session.materials(), edit: session.editInfo() },
     ...{ history: { done: done.length, undone: undone.length } },
     ...{ camera: null, overview: null, print: null },
   };

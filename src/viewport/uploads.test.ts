@@ -88,7 +88,7 @@ function view() {
   const card = graphicsCard();
   const materials = {
     ...{ surface: material(), edges: material(), result: material(), resultEdges: material() },
-    ...{ batchSurface: material(), batchEdges: material() },
+    ...{ batchSurface: material(), batchEdges: material(), clear: material() },
     ...{ cage: material(), tool: material() },
   };
   const mirror = createSceneMirror(materials, createPaints(), card.memory.gl);

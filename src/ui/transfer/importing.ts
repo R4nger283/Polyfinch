@@ -1,6 +1,7 @@
 import i18next from 'i18next';
 import { platform, type FileFilter, type FileRef, type OpenedFile } from '../../platform';
 import { CoreError, type CoreSession, type FormatInfo, type ImportOptions } from '../../session';
+import type { ScreenPoint } from '../../viewport';
 import { showProblem } from '../errors/showProblem';
 import { withJob } from '../jobs/withJob';
 import { useUi } from '../state/store';
@@ -13,19 +14,23 @@ const extensionOf = (name: string) => /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase(
 export const formatOf = (formats: readonly FormatInfo[], fileName: string) =>
   formats.find((format) => format.canImport && format.extensions.includes(extensionOf(fileName)));
 
-/** Lets the user choose a model of another program and adds it to the scene. */
+/** Our own files, which every other way opens as a project of its own. */
+const PROJECT = 'polyfinch';
+
+/** Lets the user choose a model of another program or of another project and adds it to the scene. */
 export async function importChosenFile(context: ToolContext): Promise<void> {
   try {
     const formats = context.session.formats().filter(({ canImport }) => canImport);
     const all: FileFilter = {
       label: i18next.t('import.fileKind'),
-      extensions: formats.flatMap(({ extensions }) => extensions),
+      extensions: [...formats.flatMap(({ extensions }) => extensions), PROJECT],
     };
     const opened = await platform.openFile({
       title: i18next.t('tool.importFile.name'),
       filters: [all],
     });
-    if (opened) await addFile(context, opened);
+    if (!opened) return;
+    await (extensionOf(opened.file.name) === PROJECT ? addProject : addFile)(context, opened);
   } catch (error) {
     showProblem(error);
   }
@@ -35,8 +40,9 @@ export async function importChosenFile(context: ToolContext): Promise<void> {
 export async function takeDroppedFiles(
   context: ToolContext,
   files: readonly FileRef[],
+  place: ScreenPoint,
 ): Promise<void> {
-  const project = files.find(({ name }) => extensionOf(name) === 'polyfinch');
+  const project = files.find(({ name }) => extensionOf(name) === PROJECT);
   if (project) {
     await context.project.openFile(project);
     return;
@@ -46,7 +52,7 @@ export async function takeDroppedFiles(
   for (const file of models.length > 0 ? models : files) {
     try {
       if (isPicture(file)) {
-        await addDroppedPicture(context, file);
+        await addDroppedPicture(context, file, place);
         continue;
       }
       // Before reading: somebody may drop a film of several gigabytes.
@@ -59,13 +65,31 @@ export async function takeDroppedFiles(
   }
 }
 
+/** Everything that is seen in another project, beside what is here. */
+async function addProject(
+  { session, viewport }: ToolContext,
+  { file, bytes: packed }: OpenedFile,
+): Promise<void> {
+  const name = nameWithoutKind(file);
+  const bytes = await withJob('importing', file.name, (control) =>
+    session.jobs.loosen(packed, control),
+  );
+  const wasEditing = session.editInfo() !== null;
+  const [x, y] = viewport.getCamera().target;
+  session.addSaved(bytes, name, [x, y]);
+  viewport.showSelected();
+  useUi.getState().notify({ kind: wasEditing ? 'editingEnded' : 'imported', name });
+}
+
+const nameWithoutKind = ({ name }: FileRef) => name.replace(/\.[^.]+$/, '');
+
 async function addFile(
   { session, viewport }: ToolContext,
   { file, bytes }: OpenedFile,
 ): Promise<void> {
   const format = formatOf(session.formats(), file.name);
   if (!format) throw unknownFormat();
-  const name = file.name.replace(/\.[^.]+$/, '');
+  const name = nameWithoutKind(file);
   const companions = await readCompanions(session, format.id, file, bytes);
   const options = { format: format.id, name, unit: format.unit, up: format.up, companions };
   const parcel = await read(session, file.name, bytes, options);

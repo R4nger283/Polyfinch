@@ -10,6 +10,7 @@
 //! [`Object::image`]: crate::Object::image
 
 use std::collections::BTreeSet;
+use std::ops::Range;
 use std::sync::Arc;
 
 use base64::prelude::{BASE64_STANDARD, Engine};
@@ -181,27 +182,44 @@ fn png_size(bytes: &[u8]) -> Option<[u32; 2]> {
     Some([u32_at(chunk, 4)?, u32_at(chunk, 8)?])
 }
 
-/// ITU T.81, annex B: segments that each begin with a marker and their length. The size is in the
-/// one that begins a frame.
-fn jpeg_size(bytes: &[u8]) -> Option<[u32; 2]> {
-    let mut rest = bytes.strip_prefix(b"\xff\xd8")?;
-    let mut lies_on_its_side = false;
-    loop {
-        rest = rest.strip_prefix(b"\xff")?;
-        let (&marker, after) = rest.split_first()?;
-        match marker {
-            // Any number of these may stand before a marker.
-            0xff => continue,
-            // Without a length.
-            0x01 | 0xd0..=0xd7 => {
-                rest = after;
-                continue;
+/// ITU T.81, annex B: segments that each begin with a marker and their length. Gives the markers of
+/// those before the pixels and where they are, and ends where the file is damaged.
+fn jpeg_segments(bytes: &[u8]) -> impl Iterator<Item = (u8, Range<usize>)> {
+    let is_jpeg = bytes.starts_with(b"\xff\xd8");
+    let mut at = if is_jpeg { 2 } else { bytes.len() };
+    std::iter::from_fn(move || {
+        loop {
+            if *bytes.get(at)? != 0xff {
+                return None;
             }
-            // The end, or the pixels, before any size.
-            0x00 | 0xd8..=0xda => return None,
-            _ => {}
+            let marker = *bytes.get(at + 1)?;
+            match marker {
+                // Any number of these may stand before a marker.
+                0xff => at += 1,
+                // Without a length.
+                0x01 | 0xd0..=0xd7 => at += 2,
+                // The end, or the pixels.
+                0x00 | 0xd8..=0xda => return None,
+                _ => {
+                    // Counts its own two bytes, but not the marker.
+                    let length = usize::from(u16_at(bytes, at + 2)?);
+                    let segment = at..at + 2 + length;
+                    if length < 2 || segment.end > bytes.len() {
+                        return None;
+                    }
+                    at = segment.end;
+                    return Some((marker, segment));
+                }
+            }
         }
-        let segment = after.get(2..usize::from(u16_at(after, 0)?))?;
+    })
+}
+
+/// The size is in the segment that begins a frame.
+fn jpeg_size(bytes: &[u8]) -> Option<[u32; 2]> {
+    let mut lies_on_its_side = false;
+    for (marker, place) in jpeg_segments(bytes) {
+        let segment = bytes.get(place)?.get(4..)?;
         match marker {
             0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf => {
                 let [height, width] = [u16_at(segment, 1)?, u16_at(segment, 3)?].map(u32::from);
@@ -213,8 +231,19 @@ fn jpeg_size(bytes: &[u8]) -> Option<[u32; 2]> {
             0xe1 => lies_on_its_side |= exif_orientation(segment).is_some_and(|way| way >= 5),
             _ => {}
         }
-        rest = after.get(2 + segment.len()..)?;
     }
+    None
+}
+
+/// Where the camera and programs have written into a JPEG how, when and where the photo was taken
+/// (Exif, XMP, IPTC), and which way the camera was held if it says so there.
+pub(crate) fn camera_notes(bytes: &[u8]) -> Vec<(Range<usize>, Option<u16>)> {
+    let notes = jpeg_segments(bytes).filter_map(|(marker, place)| {
+        let is_note = matches!(marker, 0xe1 | 0xed);
+        let segment = bytes.get(place.clone())?.get(4..)?;
+        is_note.then(|| (place, exif_orientation(segment)))
+    });
+    notes.collect()
 }
 
 /// Exif 2.3, 4.6: a small TIFF file, in the byte order that it names. The tag 0x0112 of its first

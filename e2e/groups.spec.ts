@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { byId, execute, getObjects, pagePoint, settle } from './app';
+import { byId, chooseFrom, execute, getObjects, pagePoint, settle } from './app';
 import { expect, test } from './test';
 
 /** Three cubes in a row, seen from the front, and nothing selected; answers their ids. */
@@ -127,19 +127,26 @@ test.describe('advanced', () => {
     await app.keyboard.press('Control+p');
     const field = byId(app, 'object.follows');
     await expect(field).toBeFocused();
-    await field.selectOption({ label: 'Küp' });
+    // By keyboard: the first letters find the name, and the focus comes back afterwards.
+    await app.keyboard.press('Enter');
+    await app.keyboard.press('ArrowDown');
+    await expect(app.getByRole('menuitemradio', { name: 'Küp', exact: true })).toBeFocused();
+    await app.keyboard.press('Enter');
+    await expect(field).toBeFocused();
     await expect(row(app, b).getByRole('img', { name: 'Bağlı: Küp' })).toBeVisible();
     // The leader cannot follow its own follower.
     await row(app, a).click();
-    await expect(field.locator(`option[value="${String(b)}"]`)).toHaveCount(0);
-    await expect(field.locator(`option[value="${String(c)}"]`)).toHaveCount(1);
+    await field.click();
+    await expect(byId(app, `object.follows.${String(b)}`)).toHaveCount(0);
+    await expect(byId(app, `object.follows.${String(c)}`)).toHaveCount(1);
+    await app.keyboard.press('Escape');
 
     await byId(app, 'object.position.x').fill('-2');
     await byId(app, 'object.position.x').press('Enter');
     expect(await xs(app)).toEqual([-2, 1, 6]);
     await row(app, b).click();
     await app.keyboard.press('Control+Shift+p');
-    await expect(field).toHaveValue('');
+    await expect(field).toHaveAttribute('data-value', '');
     await app.keyboard.press('Control+Shift+p');
     await expect(status(app)).toContainText('hiçbir nesneye bağlı değil');
   });
@@ -172,10 +179,10 @@ test.describe('advanced', () => {
     await expect(row(app, a)).toBeVisible();
     await expect(row(app, c)).toHaveCount(0);
     await byId(app, 'scene.search').press('Escape');
-    await byId(app, 'scene.filter').selectOption('hidden');
+    await chooseFrom(app, 'scene.filter', 'hidden');
     await expect(row(app, c)).toBeVisible();
     await expect(row(app, a)).toHaveCount(0);
-    await byId(app, 'scene.filter').selectOption('selected');
+    await chooseFrom(app, 'scene.filter', 'selected');
     await expect(byId(app, 'panel.scene')).toContainText('uyan nesne yok');
   });
 });

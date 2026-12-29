@@ -25,6 +25,7 @@ impl Imported {
             meshes,
             objects,
             materials,
+            images,
             group,
         } = &self.command
         else {
@@ -37,16 +38,17 @@ impl Imported {
             is_placed: self.is_placed,
             warnings: self.warnings.clone(),
         };
-        Ok(parcel::wrap(letter, meshes)?)
+        Ok(parcel::wrap_with(letter, meshes, images)?)
     }
 
     pub fn from_parcel(parcel: impl Source) -> Result<Self, CoreError> {
-        let (letter, meshes) = parcel::unwrap::<Letter>(parcel)?;
+        let (letter, meshes, images) = parcel::unwrap_with::<Letter>(parcel)?;
         Ok(Self {
             command: Command::ImportObjects {
                 meshes: meshes.into_iter().map(Arc::unwrap_or_clone).collect(),
                 objects: letter.objects,
                 materials: letter.materials,
+                images,
                 group: letter.group,
             },
             is_placed: letter.is_placed,
@@ -61,6 +63,7 @@ mod tests {
     use super::super::{ExportOptions, import};
     use super::*;
     use crate::document::Document;
+    use crate::examples::PIXEL;
 
     fn imported() -> Imported {
         let options = ExportOptions {
@@ -75,6 +78,9 @@ mod tests {
             message_key: "warning.import.materials".into(),
             count: 2,
         });
+        if let Command::ImportObjects { images, .. } = &mut imported.command {
+            *images = vec![PIXEL.into(), (&PIXEL[..40]).into()];
+        }
         imported
     }
 

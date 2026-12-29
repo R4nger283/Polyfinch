@@ -5,6 +5,7 @@
   "job": {
     "opening": "Açılıyor: {{name}}",
     "importing": "İçe aktarılıyor: {{name}}",
+    "layingOut": "Yüzeyi açılıyor: {{name}}",
     "saving": "Kaydediliyor: {{name}}",
     "exporting": "Dışa aktarılıyor: {{name}}",
     "calculating": "Efekt hesaplanıyor…",
@@ -29,6 +30,7 @@
     "imported": "Eklendi: {{name}}",
     "editingEnded": "Eklendi: {{name}}. Düzenleme bitti; sürdürmek için nesneni seçip Düzenle'ye bas.",
     "pictureAdded": "Resim eklendi: {{name}}. Gerçek genişliğini Özellikler'de yazabilirsin.",
+    "coveredWith": "{{name}} modeli kapladı. Modellerken bakmak için koyacaksan boş bir yere bırak.",
     "exported": "Dışa aktarıldı: {{name}}",
     "exportedWith": "Dışa aktarıldı: {{name}}. Renkleri {{materials}} dosyasında; ikisi aynı klasörde kalsın.",
     "shapeKept": "\"{{name}}\" artık Şekillerim'de. İstersen başka bir ad yaz.",
@@ -52,6 +54,8 @@
       "deleteLoose_other": "{{count}} başıboş parça silindi."
     },
     "updateByHand": "{{version}} sürümü hazır. Yardım menüsündeki Hakkında penceresinden kurabilirsin.",
+    "updateMissed": "{{version}} sürümü kurulamadı. Yardım menüsündeki Hakkında penceresinden yeniden dene.",
+    "updateNoPassword": "{{version}} sürümü kurulmadı, çünkü parola girilmedi. Hakkında penceresinden yeniden deneyebilirsin.",
     "foundNothing": {
       "findOpenEdges": "Delik yok. Pembe çizgi varsa nedeni ters ya da fazla bir yüz ya da başıboş bir kenardır.",
       "findCrowdedEdges": "Hiçbir kenarda ikiden çok yüz buluşmuyor.",
@@ -161,7 +165,7 @@
     "description": "Basit mod yalnızca temel şeyleri gösterir. Gelişmiş mod ayrıntıları ve Blender'daki adları da gösterir."
   },
   "language": {
-    "label": "Dil",
+    "label": "Dil (Language)",
     "tr": "Türkçe",
     "en": "English"
   },
@@ -225,7 +229,7 @@
     },
     "importFile": {
       "name": "İçe Aktar",
-      "description": "Başka bir programda yapılmış modeli (glTF, OBJ, STL, PLY) ya da çizimi (SVG) sahneye ekler.",
+      "description": "Başka bir programda yapılmış modeli (glTF, OBJ, STL, PLY), çizimi (SVG) ya da başka bir Polyfinch dosyasını sahneye ekler.",
       "blender": "Import"
     },
     "printCheck": {
@@ -315,6 +319,11 @@
       "description": "Modelden başka neyin görüneceğini seçersin: ızgara, eksenler, yüz yönleri ve sahnenin sayıları.",
       "blender": "Viewport Overlays"
     },
+    "sidePanels": {
+      "name": "Sağdaki Paneller",
+      "description": "Sahne Listesi ile Özellikler'i gizler, modele yer açar. Bir daha basınca geri gelirler.",
+      "blender": "Sidebar"
+    },
     "dropToGround": {
       "name": "Yere Oturt",
       "description": "Havada ya da zeminin altında kalan nesneyi tam zemine indirir."
@@ -391,7 +400,7 @@
     },
     "moreShapes": {
       "name": "Diğer Şekiller",
-      "description": "Yıldız, dişli, vida, somun ve kendi sakladığın şekiller.",
+      "description": "Yıldız, dişli, vida; hazır eşya, ağaç ve sokak parçaları; kendi sakladığın şekiller.",
       "blender": "Add Mesh, Asset Browser"
     },
     "keepShape": {
@@ -461,7 +470,7 @@
     },
     "settings": {
       "name": "Ayarlar",
-      "description": "Dil, renkler, ölçü birimi ve gezinme.",
+      "description": "Dil (Language), renkler, ölçü birimi ve gezinme.",
       "blender": "Preferences"
     },
     "shortcuts": {
@@ -923,6 +932,16 @@
       "name": "Rengi Al",
       "description": "Modelde bir yere tıkla: seçili olan, oranın rengini alır.",
       "blender": "Eyedropper"
+    },
+    "coverWithPicture": {
+      "name": "Resim Kapla",
+      "description": "Seçili nesneleri ya da yüzleri bir fotoğrafla, desenle ya da etiketle kaplar: PNG ya da JPEG.",
+      "blender": "Image Texture"
+    },
+    "pictureToPlane": {
+      "name": "Düzleme Çevir",
+      "description": "Referans resmi, aynı yerde duran ve üstünde aynı resim olan gerçek bir düzleme çevirir. Artık düzenleyebilir ve dışa aktarabilirsin.",
+      "blender": "Images as Planes"
     }
   },
   "command": {
@@ -947,12 +966,14 @@
       "distribute": "Eşit aralıkla dizme",
       "import": "İçe aktarma",
       "paste": "Yapıştırma",
-      "addSaved": "Şekillerimden ekleme",
+      "addSaved": "Kayıtlı şekli ekleme",
       "attach": "Bağlama",
       "detach": "Bağı kaldırma",
       "join": "Tek nesne yapma",
       "combine": "Şekil birleştirme",
       "repair": "Baskı için onarma",
+      "unwrap": "Yüzeyi düz açma",
+      "setTexture": "Resim kaplama",
       "setHole": "Delik yapma",
       "setOrigin": "Merkez noktasını değiştirme",
       "applyTransform": "Dönüşümü sabitleme",
@@ -1041,12 +1062,14 @@
       "fixFacing": "Yüz yönünü düzeltme",
       "setSmooth": "Yüzey görünümü",
       "setMaterial": "Renk verme",
+      "setTexture": "Resim kaplama",
       "markSharp": "Kenar keskinliği",
       "separate": "Ayırma"
     },
     "image": {
       "add": "Resim ekleme",
-      "setLook": "Resmin görünüşü"
+      "setLook": "Resmin görünüşü",
+      "toPlane": "Resmi düzleme çevirme"
     }
   },
   "viewport": {
@@ -1319,6 +1342,7 @@
       "notTouching": "Bu iki nesne birbirine değmiyor, bu yüzden bu efekt şimdilik bir şey yapmıyor. İç içe girecek biçimde yaklaştır.",
       "failed": "Bu efekt hesaplanamadı, büyük olasılıkla bu bilgisayarın belleği yetmedi; bu yüzden şimdilik uygulanmıyor. Ayarını düşür ya da başka programları kapatıp bu efekti kapat ve yeniden aç."
     },
+    "ready": "Hazır sayılar",
     "makePermanent": "Kalıcı Yap",
     "makePermanentHelp": "Gördüğün şekil nesnenin kendi şekli olur; artık her parçasını düzenleyebilirsin, ama efektin ayarı kalmaz. Üstündeki açık efektler de birlikte kalıcı olur."
   },
@@ -1410,7 +1434,8 @@
     "bendsTowards": "Büküldüğü yön",
     "end": "Değişen uç",
     "endSize": "Ucun boyutu",
-    "share": "Kalan yüzler"
+    "share": "Kalan yüzler",
+    "triangleCount": "Üçgenler"
   },
   "shape": {
     "cube": "Küp",
@@ -1758,6 +1783,8 @@
       "wrongSize": "Resmin boyu beklenenden farklı: {{width}} × {{height}} piksel.",
       "tooLarge": "Bu resim çok büyük. En çok {{megabytes}} MB ve bir kenarı en çok {{side}} piksel olabilir.",
       "unreadable": "Bu resim okunamadı; dosyası bozuk olabilir. Yerinde çarpı işaretli bir kart duruyor: onu sil ve resmi yeniden ekle.",
+      "damagedOnSurface": "Bir yüzeydeki resim okunamadı; dosyası bozuk olabilir. Yüzey resimsiz görünüyor: resmi yeniden koy.",
+      "tooManyOnSurfaces": "Ekran kartın aynı anda en çok {{count}} resim gösterebiliyor. Kalanı dosyada duruyor, ama yüzeylerde görünmüyor.",
       "opacityOutOfRange": "Görünürlük %0 ile %100 arasında olmalı.",
       "none": "Bunun için bir referans resim seç.",
       "noGeometry": "Referans resmin noktası, kenarı ya da yüzü yoktur; bu işlem ona yapılamaz."
@@ -1811,13 +1838,22 @@
     "wood": "Ahşap",
     "stone": "Taş",
     "clay": "Kil",
-    "rubber": "Lastik"
+    "rubber": "Lastik",
+    "brick": "Tuğla",
+    "planks": "Tahta",
+    "tiles": "Fayans",
+    "concrete": "Beton",
+    "fabric": "Kumaş",
+    "leather": "Deri",
+    "panel": "Metal Levha",
+    "neon": "Işıklı Levha"
   },
   "materials": {
     "title": "Malzeme",
     "readyOnes": "Hazır malzemeler",
     "pullHelp": "Tıkla ya da modelin üstüne sürükle.",
     "inColor": "{{material}}, {{color}}",
+    "pictured": "Resimli",
     "metallic": "Metallik",
     "roughness": "Pürüz",
     "transparency": "Saydamlık",
@@ -1830,8 +1866,63 @@
     "remove": "{{name}} malzemesini sil",
     "removeHelp": "Onu kullanan nesneler renksiz kalır."
   },
+  "texture": {
+    "title": "Resim",
+    "help": "Bir fotoğrafı, deseni ya da etiketi yüzeye kapla. Dosyayı modelin üstüne de bırakabilirsin.",
+    "width": "Resmin genişliği",
+    "turn": "Dönüşü",
+    "shiftX": "Yana kaydır",
+    "shiftY": "Yukarı kaydır",
+    "remove": "Resmi kaldır",
+    "maps": "Ayrıntı resimleri. Malzeme görünümünde (4) görünür.",
+    "map": {
+      "roughness": "Pürüz",
+      "metallic": "Metallik",
+      "bumps": "Kabartma",
+      "glow": "Işıma"
+    },
+    "addMap": "{{map}} için resim seç",
+    "changeMap": "{{map}} resmini değiştir",
+    "removeMap": "{{map}} resmini kaldır"
+  },
+  "shapeSections": {
+    "title": "Hazır parçalar ve sakladıkların",
+    "home": "Ev",
+    "nature": "Doğa",
+    "city": "Şehir",
+    "mine": "Şekillerim"
+  },
+  "readyParts": {
+    "hint": "Tıkladığın parça sahneye gelir. Boyunu, rengini ve parçalarını değiştirebilirsin.",
+    "chair": "Sandalye",
+    "table": "Masa",
+    "sofa": "Koltuk",
+    "bed": "Yatak",
+    "bookshelf": "Kitaplık",
+    "floorLamp": "Lambader",
+    "plant": "Saksı çiçeği",
+    "door": "Kapı",
+    "window": "Pencere",
+    "tree": "Ağaç",
+    "pine": "Çam",
+    "palm": "Palmiye",
+    "bush": "Çalı",
+    "rock": "Kayalar",
+    "flower": "Çiçek",
+    "mushroom": "Mantar",
+    "stump": "Kütük",
+    "cloud": "Bulut",
+    "streetLamp": "Sokak lambası",
+    "bench": "Bank",
+    "crate": "Sandık",
+    "barrel": "Varil",
+    "cone": "Trafik konisi",
+    "trafficLight": "Trafik ışığı",
+    "neonSign": "Neon tabela",
+    "airUnit": "Klima",
+    "dish": "Çanak anten"
+  },
   "myShapes": {
-    "title": "Şekillerim",
     "hint": "Tıkladığın şekil sahneye gelir. Burası her projede aynıdır.",
     "empty": "Yine kullanmak istediğin bir nesneyi ya da grubu seç, sonra buraya ekle. Her projede bir tıkla gelir.",
     "keep": "Seçileni buraya ekle",
@@ -1853,6 +1944,7 @@
     "updates": {
       "label": "Yeni sürümler",
       "description": "Arka planda indirilir, programı kapatınca kurulur. Açık işine dokunulmaz.",
+      "byHand": "Arka planda indirilir. Kurmak için Yardım menüsündeki Hakkında penceresini aç; bilgisayarının parolası sorulur.",
       "on": "Kendiliğinden gelsin",
       "off": "Ben bakarım"
     },
@@ -1883,6 +1975,8 @@
   "update": {
     "ready": "{{version}} sürümü hazır. Programı kapatınca kurulacak.",
     "readyByHand": "{{version}} sürümü hazır. Kurarken bilgisayarının parolası sorulur.",
+    "missed": "{{version}} sürümü kurulamadı; eski sürümün duruyor. Yeniden deneyebilirsin.",
+    "noPassword": "{{version}} sürümü kurulmadı, çünkü parola girilmedi. Yeniden deneyebilirsin.",
     "upToDate": "En yeni sürümü kullanıyorsun.",
     "searching": "Yeni sürüm aranıyor…",
     "offline": "Sunucuya ulaşılamadı. İnternet bağlantını denetleyip yeniden dene.",
@@ -2037,7 +2131,7 @@
     "title": "\"{{name}}\" eklendi",
     "keep": "Tamam",
     "undo": "Vazgeç, geri al",
-    "drop": "Bırak, sahneye gelsin",
+    "drop": "Bırak, sahneye gelsin. Modelin üstüne bıraktığın resim onu kaplar.",
     "unit": {
       "label": "Dosyadaki birim",
       "note": "Bu tür dosyalar birimini söylemez. Ölçü yanlış görünüyorsa başka birim seç."
@@ -2381,7 +2475,6 @@
     "first": {
       "title": "Polyfinch'e hoş geldin",
       "description": "Üç kısa soru. Emin değilsen olduğu gibi bırak: hepsi sonra Ayarlar'dan değişir.",
-      "language": "Dil (Language)",
       "experience": {
         "label": "Daha önce 3D model yaptın mı?",
         "none": {

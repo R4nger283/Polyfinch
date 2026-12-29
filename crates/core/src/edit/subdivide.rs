@@ -123,17 +123,17 @@ impl Cutter<'_> {
             self.draft.keep_face(face);
             return;
         }
-        let look = topology.mesh.face_look(face as usize);
+        let look = self.look(face);
         let sides: Vec<_> = topology.corners(face).map(|c| self.side(c)).collect();
         let cut: Vec<_> = sides.iter().map(|side| side.len() > 2).collect();
         let bends_outwards = self.bends_outwards(face);
         let (marked, is_whole) = (self.work.marks.has_face(face), !cut.contains(&false));
         match &sides[..] {
             [a, b, c, d] if marked && is_whole && bends_outwards => {
-                self.grid([a, b, c, d], look);
+                self.grid([a, b, c, d], face);
             }
-            [a, b, c] if marked && is_whole => self.triangle([a, b, c], look),
-            _ if marked && is_whole && bends_outwards => self.star(&sides, look),
+            [a, b, c] if marked && is_whole => self.triangle([a, b, c], face),
+            _ if marked && is_whole && bends_outwards => self.star(&sides, face),
             // Straight across, but not where only the neighbours were meant.
             [a, b, c, d] if self.work.kind != ElementKind::Faces && bends_outwards => match cut[..]
             {
@@ -164,7 +164,12 @@ impl Cutter<'_> {
         exact(self.draft.point(point))
     }
 
-    fn grid(&mut self, [a, b, c, d]: [&[u32]; 4], look: FaceLook) {
+    fn look(&self, face: u32) -> FaceLook {
+        self.work.topology.mesh.face_look(face as usize)
+    }
+
+    fn grid(&mut self, [a, b, c, d]: [&[u32]; 4], face: u32) {
+        let look = self.look(face);
         let count = a.len() - 1;
         let corners = [a[0], a[count], c[0], c[count]].map(|point| self.place(point));
         let mut before = a.to_vec();
@@ -177,7 +182,7 @@ impl Cutter<'_> {
                 let right = corners[1].lerp(corners[2], along);
                 let inside = (1..count).map(|column| {
                     let place = left.lerp(right, column as f64 / count as f64);
-                    self.draft.add_point(place.as_vec3().into())
+                    self.draft.add_point_in(face, place.as_vec3().into())
                 });
                 let inside: Vec<_> = inside.collect();
                 let ends = (d[count - row], b[row]);
@@ -190,7 +195,8 @@ impl Cutter<'_> {
         }
     }
 
-    fn triangle(&mut self, [a, b, c]: [&[u32]; 3], look: FaceLook) {
+    fn triangle(&mut self, [a, b, c]: [&[u32]; 3], face: u32) {
+        let look = self.look(face);
         let count = a.len() - 1;
         let corners = [a[0], b[0], c[0]].map(|point| self.place(point));
         let mut before = a.to_vec();
@@ -207,7 +213,7 @@ impl Cutter<'_> {
                         b[row]
                     } else {
                         let place = left.lerp(right, column as f64 / cells as f64);
-                        self.draft.add_point(place.as_vec3().into())
+                        self.draft.add_point_in(face, place.as_vec3().into())
                     }
                 })
                 .collect();
@@ -224,10 +230,10 @@ impl Cutter<'_> {
 
     /// A face with more than four corners, from a point in its middle: a grid at every corner if
     /// the sides have a middle point, otherwise a triangle at every side.
-    fn star(&mut self, sides: &[Vec<u32>], look: FaceLook) {
+    fn star(&mut self, sides: &[Vec<u32>], face: u32) {
         let corners = sides.iter().map(|side| self.place(side[0]));
         let middle = corners.sum::<DVec3>() / sides.len() as f64;
-        let centre = self.draft.add_point(middle.as_vec3().into());
+        let centre = self.draft.add_point_in(face, middle.as_vec3().into());
         let half = self.cuts.div_ceil(2);
         let is_halved = self.cuts % 2 == 1;
         let spokes: Vec<Vec<u32>> = sides
@@ -240,7 +246,7 @@ impl Cutter<'_> {
                 let from = self.place(start);
                 let inside = (1..count).map(|step| {
                     let place = from.lerp(middle, step as f64 / count as f64);
-                    self.draft.add_point(place.as_vec3().into())
+                    self.draft.add_point_in(face, place.as_vec3().into())
                 });
                 let inside: Vec<_> = inside.collect();
                 [&[start], &inside[..], &[centre]].concat()
@@ -258,11 +264,11 @@ impl Cutter<'_> {
                         &spokes[number],
                         &back(&spokes[before]),
                     ],
-                    look,
+                    face,
                 );
             } else {
                 let next = (number + 1) % sides.len();
-                self.triangle([side, &spokes[next], &back(&spokes[number])], look);
+                self.triangle([side, &spokes[next], &back(&spokes[number])], face);
             }
         }
     }

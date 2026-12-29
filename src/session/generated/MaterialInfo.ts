@@ -2,6 +2,7 @@
 import type { MaterialId } from "./MaterialId";
 import type { MaterialLook } from "./MaterialLook";
 import type { ObjectName } from "./ObjectName";
+import type { Pattern } from "./Pattern";
 
 /**
  * What the window needs to know to list a material.
@@ -10,4 +11,8 @@ export type MaterialInfo = { id: MaterialId, name: ObjectName, look: MaterialLoo
 /**
  * How many objects have it.
  */
-objects: number, };
+objects: number, 
+/**
+ * The ready pattern that it shows, perhaps in another size or colour.
+ */
+pattern: Pattern | null, };

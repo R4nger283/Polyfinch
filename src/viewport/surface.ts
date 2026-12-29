@@ -1,9 +1,6 @@
 import {
   Color,
-  CustomBlending,
   DoubleSide,
-  OneFactor,
-  OneMinusSrcAlphaFactor,
   ShaderMaterial,
   type Camera,
   type Scene,
@@ -23,9 +20,18 @@ import {
   SURFACE_LAYER,
 } from './layers';
 import type { MirrorMaterials } from './mirror';
-import { createPaints, PAINT_SHADER, PLAIN, TRAIT_SHADER, type Paints } from './paints';
+import {
+  createPaints,
+  LINEAR_SHADER,
+  PAINT_SHADER,
+  PICTURE_SHADER,
+  PLAIN,
+  TRAIT_SHADER,
+  type Paints,
+} from './paints';
 import type { PictureCards } from './pictures';
-import { createRoomLight, SHINE_SHADER, type RoomLight } from './shine';
+import { createRoomLight, drawAsGlass, SHINE_SHADER, type RoomLight } from './shine';
+import type { TextureStack } from './textures';
 import type { ViewportTheme } from './theme';
 import { isSeenThrough, type Shading } from './types';
 
@@ -38,6 +44,9 @@ import { isSeenThrough, type Shading } from './types';
  *
  * With `SHINY` the same surface lies in the light of the studio (material view). What one sees through
  * is left out there, and drawn afterwards by the same shader with `SEEN_THROUGH`.
+ *
+ * `PICTURES` is only there while something shows a picture, in all modes that show colours. `MAPS`
+ * is there with `SHINY`, if some of them say how rough, metallic, bumpy or bright a place is.
  */
 const VERTEX_SHADER = /* glsl */ `
   uniform vec3 surfaceColor;
@@ -46,11 +55,20 @@ const VERTEX_SHADER = /* glsl */ `
   varying vec3 worldNormal;
   varying vec3 surface;
   ${PAINT_SHADER}
+  #ifdef PICTURES
+    ${PICTURE_SHADER}
+    varying vec3 inPicture;
+  #endif
   #ifdef SHINY
+    ${LINEAR_SHADER}
     ${TRAIT_SHADER}
     varying vec3 traits;
     varying vec3 glow;
     varying vec3 toEye;
+  #endif
+  #ifdef MAPS
+    varying vec4 mapLayers;
+    varying vec3 place3D;
   #endif
 
   void main() {
@@ -75,6 +93,9 @@ const VERTEX_SHADER = /* glsl */ `
       float first = firstPaint;
     #endif
     surface = ownColor(first, surfaceColor);
+    #ifdef PICTURES
+      inPicture = vec3(inPictureOf(first, uv), layerOf(first));
+    #endif
     #ifdef USE_INSTANCING
       vec3 fromEye = (modelViewMatrix * (place * vec4(position, 1.0))).xyz;
       vec3 seenNormal = mat3(viewMatrix) * worldNormal;
@@ -88,6 +109,10 @@ const VERTEX_SHADER = /* glsl */ `
       glow = ownGlow(first);
       // In the flat view everything is seen from the same direction.
       toEye = (isOrthographic ? vec3(0.0, 0.0, 1.0) : -fromEye) * mat3(viewMatrix);
+    #endif
+    #ifdef MAPS
+      mapLayers = mapsOf(first);
+      place3D = fromEye * mat3(viewMatrix);
     #endif
     // A face turned away touches the outline of a closed shape at the same depth as the face in
     // front of it, and specks of the warning colour would shine through. Moving it a little along
@@ -125,9 +150,63 @@ const FRAGMENT_SHADER = /* glsl */ `
     varying vec3 toEye;
     ${SHINE_SHADER}
   #endif
+  #ifdef PICTURES
+    uniform highp sampler2DArray pictures;
+    /** Where in the picture, and which one; below 0 if there is none. */
+    varying vec3 inPicture;
+    ${LINEAR_SHADER}
+
+    /** What is left of a white surface under the picture. Where that lets through, all of it. */
+    vec3 throughPicture() {
+      // Always read, because the size of a pixel is only known outside of conditions.
+      vec4 ink = texture(pictures, vec3(inPicture.xy, max(inPicture.z, 0.0)));
+      vec3 left = inPicture.z < -0.5 ? vec3(1.0) : ink.rgb + 1.0 - ink.a;
+      #ifdef SHINY
+        return toLinear(left);
+      #else
+        return left;
+      #endif
+    }
+  #endif
+  #ifdef MAPS
+    /** For roughness, metal, bumps and its own light: which picture that is; below 0 for none. */
+    varying vec4 mapLayers;
+    /** From the eye, along the axes of the world. */
+    varying vec3 place3D;
+
+    /** Changes the look as the further pictures say, and the way that the surface faces. */
+    void readMaps(inout Look look, inout vec3 facing) {
+      // Outside of conditions, like the size of a pixel above.
+      vec2 across = dFdx(inPicture.xy);
+      vec2 along = dFdy(inPicture.xy);
+      vec3 toRight = dFdx(place3D);
+      vec3 toTop = dFdy(place3D);
+      #define IN_MAP(layer) textureGrad(pictures, vec3(inPicture.xy, layer), across, along).rgb
+      if (mapLayers.x > -0.5) look.roughness *= IN_MAP(mapLayers.x).g;
+      if (mapLayers.y > -0.5) look.metallic *= IN_MAP(mapLayers.y).b;
+      if (mapLayers.w > -0.5) look.glow *= toLinear(IN_MAP(mapLayers.w));
+      if (mapLayers.z < -0.5) return;
+      vec3 bump = IN_MAP(mapLayers.z) * 2.0 - 1.0;
+      // The two sides of the picture on the surface, found from how both change from one pixel to
+      // the next (C. Schueler, "Normal Mapping Without Precomputed Tangents").
+      vec3 a = cross(toTop, facing);
+      vec3 b = cross(facing, toRight);
+      vec3 pictureRight = a * across.x + b * along.x;
+      vec3 pictureDown = a * across.y + b * along.y;
+      float longest = max(dot(pictureRight, pictureRight), dot(pictureDown, pictureDown));
+      // Somewhere the picture is only a line.
+      if (longest <= 0.0) return;
+      vec3 aside = (pictureRight * bump.x - pictureDown * bump.y) * inversesqrt(longest);
+      facing = normalize(facing * max(bump.z, 0.001) + aside);
+    }
+  #endif
 
   void main() {
     if (onlyReversed && gl_FrontFacing) discard;
+    vec3 seen = surface;
+    #ifdef PICTURES
+      seen *= throughPicture();
+    #endif
     #ifdef SHINY
       #ifdef SEEN_THROUGH
         if (!gl_FrontFacing || traits.z == 0.0) discard;
@@ -135,8 +214,12 @@ const FRAGMENT_SHADER = /* glsl */ `
         if (traits.z > 0.0) discard;
       #endif
       if (gl_FrontFacing) {
-        Look look = Look(surface, traits.x, traits.y, glow, traits.z);
-        gl_FragColor = shine(look, normalize(worldNormal), normalize(toEye));
+        Look look = Look(seen, traits.x, traits.y, glow, traits.z);
+        vec3 facing = normalize(worldNormal);
+        #ifdef MAPS
+          readMaps(look, facing);
+        #endif
+        gl_FragColor = shine(look, facing, normalize(toEye));
         return;
       }
     #endif
@@ -145,7 +228,7 @@ const FRAGMENT_SHADER = /* glsl */ `
     float brightness = 0.7 + dot(facing, vec3(0.06, -0.16, 0.3));
     // Seen through, the inside of everything is visible and no warning.
     bool isWarning = !gl_FrontFacing && opacity == 1.0;
-    gl_FragColor = vec4((isWarning ? backfaceColor : surface) * brightness, opacity);
+    gl_FragColor = vec4((isWarning ? backfaceColor : seen) * brightness, opacity);
     if (stripes > 0.0) {
       bool isDark = mod(gl_FragCoord.x + gl_FragCoord.y, 2.0 * stripes) < stripes;
       // What lies inside is seen through it, and its far side more faintly than the near one.
@@ -164,8 +247,6 @@ const TOOL_OPACITY = 0.8;
 /** In CSS pixels. */
 const STRIPE_WIDTH = 5;
 
-const farFirst = (one: { z: number }, other: { z: number }) => other.z - one.z;
-
 /** Draws the scene in one of the view modes. */
 export interface SceneShading {
   /** For the objects. The lines around their faces are drawn in all modes but the solid one. */
@@ -181,7 +262,7 @@ export interface SceneShading {
     shown: {
       /** Whether the depth that stays behind is that of the cage around a reshaped object. */
       hasCage: boolean;
-      /** Whether some of the objects are on the layer for glass. */
+      /** Whether there is something on the layer for glass. */
       hasGlass: boolean;
     },
   ): void;
@@ -189,10 +270,13 @@ export interface SceneShading {
   dispose(): void;
 }
 
-export function createSceneShading(theme: ViewportTheme): SceneShading {
-  const paints = createPaints();
+export function createSceneShading(
+  theme: ViewportTheme,
+  textures: Pick<TextureStack, 'pictures' | 'layerOf'>,
+): SceneShading {
+  const paints = createPaints(textures.layerOf);
   const colors = {
-    paints: paints.table,
+    ...{ paints: paints.table, placements: paints.placements, pictures: textures.pictures },
     surfaceColor: { value: theme.surface },
     backfaceColor: { value: theme.backface },
   };
@@ -221,9 +305,9 @@ export function createSceneShading(theme: ViewportTheme): SceneShading {
   // Not the same material: Three.js would go back and forth between its two programs.
   const batchSurface = createSurface();
   const clear = createSurface();
-  clear.defines = { SHINY: true, SEEN_THROUGH: true };
-  Object.assign(clear, { transparent: true, depthWrite: false, blending: CustomBlending });
-  Object.assign(clear, { blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor });
+  const dye = createSurface();
+  for (const material of [clear, dye]) material.depthWrite = false;
+  drawAsGlass(clear, dye);
   const depthOnly = createSurface();
   depthOnly.colorWrite = false;
   // Not `BackSide`: Three.js then swaps front and back, and `gl_FrontFacing` with them.
@@ -267,30 +351,38 @@ export function createSceneShading(theme: ViewportTheme): SceneShading {
   }
   setTheme(theme);
 
-  /** The materials stay the same; Three.js keeps the programs for both. */
-  let isShiny = false;
-  function setShiny(on: boolean) {
-    if (on && !light) {
+  /** The materials stay the same; Three.js keeps the programs for all that there was. */
+  function define(material: ShaderMaterial, names: readonly string[]) {
+    const known = Object.keys(material.defines ?? {});
+    if (known.join() === names.join()) return;
+    material.defines = Object.fromEntries(names.map((name) => [name, true]));
+    material.needsUpdate = true;
+  }
+
+  function prepare(isShiny: boolean) {
+    if (isShiny && !light) {
       light = createRoomLight();
       room.room.value = light.uniforms.room.value;
       room.roomGlow.value = light.uniforms.roomGlow.value;
     }
-    if (on === isShiny) return;
-    isShiny = on;
-    for (const material of [surface, batchSurface]) {
-      material.defines = on ? { SHINY: true } : {};
-      material.needsUpdate = true;
-    }
+    const pictures = paints.showsPictures() ? ['PICTURES'] : [];
+    const maps = isShiny && paints.showsMaps() ? ['MAPS'] : [];
+    const shiny = isShiny ? ['SHINY', ...maps] : [];
+    for (const material of [surface, batchSurface]) define(material, [...shiny, ...pictures]);
+    for (const material of [glass, result, tool]) define(material, pictures);
+    define(clear, ['SHINY', 'SEEN_THROUGH', ...maps, ...pictures]);
+    define(dye, ['SHINY', 'SEEN_THROUGH', 'ONLY_DYE', ...maps, ...pictures]);
   }
 
   return {
     paints,
     materials: {
-      ...{ surface, edges, batchSurface, batchEdges },
+      ...{ surface, edges, batchSurface, batchEdges, clear },
       ...{ result, resultEdges, cage: depthOnly, tool },
     },
     draw(renderer, scene, eye, shading, pictures, { hasCage, hasGlass }) {
-      setShiny(shading === 'material');
+      const isShiny = shading === 'material';
+      prepare(isShiny);
       stripes.value = STRIPE_WIDTH * renderer.getPixelRatio();
       if (pictures.shows('behind')) {
         eye.layers.set(BEHIND_LAYER);
@@ -314,12 +406,7 @@ export function createSceneShading(theme: ViewportTheme): SceneShading {
         if (isShiny && hasGlass) {
           renderer.autoClear = false;
           eye.layers.set(GLASS_LAYER);
-          scene.overrideMaterial = clear;
-          // To Three.js they are solid, and it would begin with what is near.
-          renderer.setOpaqueSort(farFirst);
           renderer.render(scene, eye);
-          renderer.setOpaqueSort(null);
-          scene.overrideMaterial = null;
         }
         finish();
         if (hasCage) {
@@ -357,7 +444,8 @@ export function createSceneShading(theme: ViewportTheme): SceneShading {
     dispose() {
       paints.dispose();
       light?.dispose();
-      const surfaces = [surface, batchSurface, clear, depthOnly, reversed, glass, result, tool];
+      const seenThrough = [clear, dye, glass, result, tool];
+      const surfaces = [surface, batchSurface, depthOnly, reversed, ...seenThrough];
       const all = [...surfaces, edges, batchEdges, resultEdges];
       all.forEach((material) => {
         material.dispose();

@@ -18,6 +18,8 @@ import type { ImageLook } from "./ImageLook";
 import type { ImportedMaterial } from "./ImportedMaterial";
 import type { ImportedObject } from "./ImportedObject";
 import type { KnifePlace } from "./KnifePlace";
+import type { Layout } from "./Layout";
+import type { MapKind } from "./MapKind";
 import type { MaterialId } from "./MaterialId";
 import type { MaterialLook } from "./MaterialLook";
 import type { MergeAt } from "./MergeAt";
@@ -98,6 +100,11 @@ objects: Array<ImportedObject>,
  */
 materials?: Array<ImportedMaterial>, 
 /**
+ * The pictures on the materials: the unchanged bytes of PNG or JPEG files as base64 text,
+ * with the same limits as for `image.add`. Those that nothing shows are left out.
+ */
+images?: Array<string>, 
+/**
  * The name of a group that they all go into; an empty text gives the default name. Only
  * for two objects or more.
  */
@@ -174,7 +181,11 @@ mirrored?: boolean,
 /**
  * Whether clicks and selection boxes go through the picture.
  */
-locked?: boolean, } } | { "name": "object.delete", "params": { 
+locked?: boolean, } } | { "name": "image.toPlane", "params": { 
+/**
+ * At least one of them a picture.
+ */
+objects: Array<ObjectId>, } } | { "name": "object.delete", "params": { 
 /**
  * At least one.
  */
@@ -453,10 +464,28 @@ text: string, } } | { "name": "material.remove", "params": { material: MaterialI
  */
 objects: Array<ObjectId>, 
 /**
- * `"plain"`, `{ "material": 12 }`, `{ "look": { "color": "#d0342c" } }`, or
- * `{ "change": { "roughness": 0.1 } }` to keep the rest.
+ * `"plain"`, `{ "material": 12 }`, `{ "look": { "color": "#d0342c" } }`,
+ * `{ "pattern": "brick" }`, or `{ "change": { "roughness": 0.1 } }` to keep the rest.
  */
-paint: Paint, } } | { "name": "object.repair", "params": { 
+paint: Paint, } } | { "name": "object.setTexture", "params": { 
+/**
+ * At least one.
+ */
+objects: Array<ObjectId>, 
+/**
+ * The unchanged bytes of a PNG or JPEG file as base64 text, with the same limits as for
+ * `image.add`. Stored once, however often it is used.
+ */
+data: string, 
+/**
+ * What the picture says about the surface, if that is not its colours. It lies like the
+ * picture with the colours, and is multiplied with the number of the material.
+ */
+map?: MapKind, } } | { "name": "object.unwrap", "params": { 
+/**
+ * At least one.
+ */
+objects: Array<ObjectId>, layout: Layout, } } | { "name": "object.repair", "params": { 
 /**
  * At least one. Those that need nothing stay as they are.
  */
@@ -842,10 +871,22 @@ segments: number, } } | { "name": "mesh.delete", "params": Record<symbol, never>
  */
 smooth: boolean, } } | { "name": "mesh.setMaterial", "params": { 
 /**
- * `"plain"`, `{ "material": 12 }`, `{ "look": { "color": "#d0342c" } }`, or
- * `{ "change": { "roughness": 0.1 } }` to keep the rest.
+ * `"plain"`, `{ "material": 12 }`, `{ "look": { "color": "#d0342c" } }`,
+ * `{ "pattern": "brick" }`, or `{ "change": { "roughness": 0.1 } }` to keep the rest.
  */
 paint: Paint, 
+/**
+ * These faces instead of the selected ones, whether they are selected or not.
+ */
+faces?: Array<number>, } } | { "name": "mesh.setTexture", "params": { 
+/**
+ * The unchanged bytes of a PNG or JPEG file as base64 text, like in `object.setTexture`.
+ */
+data: string, 
+/**
+ * What the picture says about the surface, like in `object.setTexture`.
+ */
+map?: MapKind, 
 /**
  * These faces instead of the selected ones, whether they are selected or not.
  */

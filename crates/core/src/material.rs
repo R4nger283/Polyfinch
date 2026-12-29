@@ -18,7 +18,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use crate::document::{Document, ObjectId, ObjectName};
 use crate::error::CoreError;
 use crate::mesh::{MeshData, MeshError};
+use crate::patterns::Pattern;
 use crate::picking::Ray;
+use crate::texture::{Texture, TextureChange};
 
 /// i18n key of the default name.
 pub(crate) const MATERIAL_NAME: &str = "material.color";
@@ -101,6 +103,11 @@ pub struct MaterialLook {
     pub glow_color: Option<Color>,
     /// 0 is solid, 1 lets everything through. Glass is transparent and has little roughness.
     pub transparency: f32,
+    /// A picture on it, tinted by the colour: on white it looks as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(feature = "catalog", schemars(skip))]
+    pub texture: Option<Texture>,
 }
 
 impl Default for MaterialLook {
@@ -112,6 +119,7 @@ impl Default for MaterialLook {
             glow: 0.0,
             glow_color: None,
             transparency: 0.0,
+            texture: None,
         }
     }
 }
@@ -126,6 +134,7 @@ impl MaterialLook {
             within(value, 1.0)?;
         }
         within(self.glow, MAX_GLOW)?;
+        self.texture.map(Texture::checked).transpose()?;
         Ok(self)
     }
 }
@@ -155,20 +164,57 @@ pub struct LookChange {
     /// 0 is solid, 1 lets everything through.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transparency: Option<f32>,
+    /// The picture on it. A new one comes with `object.setTexture` or `mesh.setTexture`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "catalog", schemars(skip))]
+    pub texture: Option<TextureChange>,
 }
 
 impl LookChange {
+    /// Only changes the picture that is there.
+    fn is_about_its_texture(self) -> bool {
+        let is_new = matches!(self.texture, Some(TextureChange::Put(_)));
+        let rest = Self {
+            texture: None,
+            ..self
+        };
+        !is_new && rest == Self::default()
+    }
+
     fn of(self, look: MaterialLook) -> MaterialLook {
+        let texture = match self.texture {
+            Some(change) => change.of(look.texture),
+            None => look.texture,
+        };
+        // Beside a picture that says where there is metal, the number is 1. Without it everything
+        // would be metal, so it is again what it usually is.
+        let maps = |texture: Option<Texture>| texture.map(|it| it.maps).unwrap_or_default();
+        let (had, has) = (maps(look.texture), maps(texture));
+        let usual = MaterialLook::default();
+        let without =
+            |is_there: bool, is_left: bool, usual: f32| (is_there && !is_left).then_some(usual);
+        let metallic = without(
+            had.metallic.is_some(),
+            has.metallic.is_some(),
+            usual.metallic,
+        );
+        let roughness = without(
+            had.roughness.is_some(),
+            has.roughness.is_some(),
+            usual.roughness,
+        );
+        let glow = (self.glow).or(without(had.glow.is_some(), has.glow.is_some(), usual.glow));
         MaterialLook {
             color: self.color.unwrap_or(look.color),
-            metallic: self.metallic.unwrap_or(look.metallic),
-            roughness: self.roughness.unwrap_or(look.roughness),
-            glow: self.glow.unwrap_or(look.glow),
-            glow_color: match self.glow {
+            metallic: self.metallic.or(metallic).unwrap_or(look.metallic),
+            roughness: self.roughness.or(roughness).unwrap_or(look.roughness),
+            glow: glow.unwrap_or(look.glow),
+            glow_color: match glow {
                 Some(0.0) => self.glow_color,
                 _ => self.glow_color.or(look.glow_color),
             },
             transparency: self.transparency.unwrap_or(look.transparency),
+            texture,
         }
     }
 }
@@ -206,6 +252,8 @@ pub struct MaterialInfo {
     pub look: MaterialLook,
     /// How many objects have it.
     pub objects: u32,
+    /// The ready pattern that it shows, perhaps in another size or colour.
+    pub pattern: Option<Pattern>,
 }
 
 /// What [`Document::paint_query`] found.
@@ -234,6 +282,8 @@ pub enum Paint {
     /// With what it has already, except for what is mentioned here: a car that becomes shiny
     /// keeps its black tyres. What is plain gets new grey paint first.
     Change(LookChange),
+    /// With a ready pattern of pictures, in its real size, or smaller on what is smaller than that.
+    Pattern(Pattern),
 }
 
 /// The materials of an object, by the slots of its faces. `None` is plain. Empty when everything
@@ -339,6 +389,7 @@ impl Document {
             name: material.name.clone(),
             look: material.look,
             objects: counts.get(&id).copied().unwrap_or(0),
+            pattern: self.pattern_of(&material.look),
         };
         self.materials().map(info).collect()
     }
@@ -406,7 +457,7 @@ impl Document {
         name: Option<String>,
         look: MaterialLook,
     ) -> Result<MaterialId, CoreError> {
-        Ok(self.add_material(Material::new(name, look.checked()?)))
+        Ok(self.add_material(Material::new(name, self.checked_look(look)?)))
     }
 
     /// Answers with one that is there already if it can stand for this one.
@@ -439,7 +490,13 @@ impl Document {
             Paint::Plain => return Ok(None),
             Paint::Material(id) => return self.material(id).map(|_| Some(id)),
             Paint::Look(look) => look,
+            // Where nobody knows how large the surface is.
+            Paint::Pattern(pattern) => self.look_of_pattern(pattern, pattern.width())?,
             Paint::Change(change) if change == LookChange::default() => return Ok(before),
+            // Where there is no picture none can be larger.
+            Paint::Change(change) if before.is_none() && change.is_about_its_texture() => {
+                return Ok(None);
+            }
             Paint::Change(change) => {
                 let Some(id) = before else {
                     let look = change.of(MaterialLook::default());
@@ -453,7 +510,7 @@ impl Document {
                 change.of(look)
             }
         };
-        let material = Material::new(None, look.checked()?);
+        let material = Material::new(None, self.checked_look(look)?);
         Ok(Some(self.find_or_add_material(&material)))
     }
 
@@ -463,6 +520,9 @@ impl Document {
         ids: &BTreeSet<ObjectId>,
         paint: Paint,
     ) -> Result<(), CoreError> {
+        if let Paint::Pattern(pattern) = paint {
+            return self.pattern_objects(ids, pattern);
+        }
         // Many objects often have few materials.
         let mut known = BTreeMap::new();
         for &id in ids {
@@ -485,14 +545,32 @@ impl Document {
     }
 
     /// The selected faces of the edited object, or all if none is; with `only`, these instead.
-    /// Linked copies get the same material there, unless that would change the colour of other
-    /// faces of theirs: a slot that is there already stands for whatever they have in it. If only
-    /// something about it changes, each of them keeps the rest.
+    pub(crate) fn painted_faces(&self, only: Option<&[u32]>) -> Result<Vec<bool>, CoreError> {
+        let Some(only) = only else {
+            return self.meant_faces();
+        };
+        let mesh = self.mesh(self.object(self.editing()?.object)?.mesh)?;
+        let mut faces = vec![false; mesh.face_count()];
+        for &face in only {
+            let face = usize::try_from(face).ok();
+            let face = face.and_then(|face| faces.get_mut(face));
+            *face.ok_or(CoreError::NoSuchElement)? = true;
+        }
+        Ok(faces)
+    }
+
+    /// Paints [`painted_faces`](Self::painted_faces). Linked copies get the same material there,
+    /// unless that would change the colour of other faces of theirs: a slot that is there already
+    /// stands for whatever they have in it. If only something about it changes, each of them keeps
+    /// the rest.
     pub(crate) fn paint_faces(
         &mut self,
         paint: Paint,
         only: Option<&[u32]>,
     ) -> Result<(), CoreError> {
+        if let Paint::Pattern(pattern) = paint {
+            return self.pattern_faces(pattern, only);
+        }
         let id = self.editing()?.object;
         let mesh = self.object(id)?.mesh;
         let slot_count = self.mesh(mesh)?.slot_count();
@@ -511,18 +589,7 @@ impl Document {
         let slots = (0..slot_count).map(|slot| in_slot(slot).collect());
         let mut slots: Vec<Vec<Option<MaterialId>>> = slots.collect();
         let before = Arc::clone(self.mesh(mesh)?);
-        let faces = match only {
-            None => self.meant_faces()?,
-            Some(only) => {
-                let mut faces = vec![false; before.face_count()];
-                for &face in only {
-                    let face = usize::try_from(face).ok();
-                    let face = face.and_then(|face| faces.get_mut(face));
-                    *face.ok_or(CoreError::NoSuchElement)? = true;
-                }
-                faces
-            }
-        };
+        let faces = self.painted_faces(only)?;
         // What the slots of the painted faces become.
         let mut new_slots = vec![None; slot_count];
         let mut of_face = Vec::with_capacity(faces.len());

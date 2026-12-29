@@ -27,6 +27,14 @@ export const otherTargets: Readonly<Record<string, string>> = {
   'object.text.words': 'data-tutorial-id="object.text.words"',
   'object.text.size': 'tutorialId={`object.text.${part}`}',
   'object.text.depth': 'tutorialId={`object.text.${part}`}',
+  'color.plain': "tutorialId: 'color.plain'",
+  'color.ready.*': 'tutorialId: `color.ready.${id}`',
+  'color.mix': 'data-tutorial-id="color.mix"',
+  'color.hue': 'tutorialId="color.hue"',
+  'material.*': 'tutorialId: `material.${material.key}`',
+  'materials.*': 'tutorialId={`materials.${id}`}',
+  'texture.width': 'tutorialId="texture.width"',
+  'texture.turn': 'tutorialId="texture.turn"',
   'effect.1.*': 'const id = `effect.${index + 1}`;',
   'effect.2.*': 'const id = `effect.${index + 1}`;',
   'print.export': 'data-tutorial-id="print.export"',
@@ -40,6 +48,12 @@ export function isTarget(id: string, tools: readonly ToolFacts[]): boolean {
   const parts = id.split('.');
   return id in otherTargets || `${parts.slice(0, -1).join('.')}.*` in otherTargets;
 }
+
+/** Groups of tools that stand with the properties of what is selected. */
+const inProperties: ReadonlySet<ToolFacts['group']> = new Set([
+  ...(['surface', 'origin', 'together', 'selecting', 'cleanup', 'effects'] as const),
+  ...(['color', 'picture', 'card'] as const),
+]);
 
 /** The tab, menu, panel or switch behind which something may be hidden; the nearest one first. */
 export function revealersOf(
@@ -56,12 +70,17 @@ export function revealersOf(
     if (tool.group === 'app') return ['menu.help'];
     if (tool.group === 'moreShapes') return ['tool.moreShapes'];
     if (tool.group === 'effect') return ['tool.addEffect', 'panel.properties'];
-    if (['surface', 'origin', 'together', 'selecting', 'cleanup', 'effects'].includes(tool.group)) {
-      return ['panel.properties'];
-    }
+    if (inProperties.has(tool.group)) return ['panel.properties'];
     return ['menu.edit'];
   }
-  if (id.startsWith('object.')) return ['panel.properties'];
+  if (/^(object|material|texture|color\.ready)\.|^color\.plain$/.test(id)) {
+    return ['panel.properties'];
+  }
+  if (id.startsWith('color.')) return ['tool.mixColor', 'panel.properties'];
+  // For whoever wants the numbers of a material.
+  if (id.startsWith('materials.')) {
+    return situation.level === 'basic' ? ['level.switch'] : ['panel.properties'];
+  }
   // The values of an effect are behind its name.
   if (id.startsWith('effect.')) {
     return [`${id.split('.').slice(0, 2).join('.')}.settings`, 'panel.properties'];

@@ -1,16 +1,28 @@
-import { memo, useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Command, CoreSession, LookChange, MaterialId, ObjectId, Paint } from '../../session';
+import { showProblem } from '../errors/showProblem';
 import { useSessionValue } from '../scene/useSessionValue';
 import { useUi } from '../state/store';
 import type { ToolContext } from '../tools/registry';
 import { attempt } from '../tools/runTool';
 import { ToolGroup } from '../tools/ToolGroup';
 import { ColorPicker } from './ColorPicker';
-import { changed, otherColors } from './materials';
+import { changed, materialName, otherColors, UNTINTED } from './materials';
 import { MaterialList, MaterialSection } from './MaterialSection';
+import { PictureSection } from './PictureSection';
+import { prepared } from './putPicture';
 import { readyColors } from './readyColors';
-import { ColorDot, PaintButton, PaintHeading, usePointed } from './Swatch';
+import { patternPicture } from './readyPatterns';
+import {
+  ColorDot,
+  PaintButton,
+  PaintHeading,
+  ReadyPaints,
+  usePointed,
+  useSteady,
+  type ReadyPaint,
+} from './Swatch';
 
 interface PaintSectionProps {
   session: CoreSession;
@@ -27,6 +39,8 @@ function isSameList<T>(last: readonly T[] = [], now: readonly T[] = []): boolean
 
 /** Of new paint, as the core has it. */
 const NEW_COLOR = '#cccccc';
+/** Among the ready colours: none. */
+const PLAIN = 'plain';
 const readMaterials = (session: CoreSession) => session.materials();
 
 /**
@@ -60,6 +74,7 @@ function PaintParts({ session, context, materials, objects }: PaintSectionProps)
   const only = infos.length === 1 ? (infos[0] ?? null) : null;
   const isPlain = looks.every((look) => look === null);
   const color = looks.find((look) => look !== null)?.color ?? NEW_COLOR;
+  const [pattern = null] = infos.map((info) => info?.pattern ?? null);
   const isEverywhere = isAdvanced && only !== null && only.objects > 1 && everywhere === only.id;
 
   const paint = (next: Paint): Command =>
@@ -79,43 +94,50 @@ function PaintParts({ session, context, materials, objects }: PaintSectionProps)
       session.execute(command);
     });
   };
+  /** What takes long about it happens beside the window. */
+  const paintWith = (next: Paint, name: string) => {
+    const command = paint(next);
+    void prepared(session, command, name).then(() => {
+      execute(command);
+    }, showProblem);
+  };
+  const ready = useMemo(
+    (): ReadyPaint[] => [
+      {
+        id: PLAIN,
+        name: t('color.plain'),
+        help: t('color.plainHelp'),
+        tutorialId: 'color.plain',
+        paint: 'plain',
+        sample: { color: null },
+      },
+      ...readyColors.map(({ id, color }) => ({
+        id,
+        name: t(`color.ready.${id}`),
+        tutorialId: `color.ready.${id}`,
+        paint: { change: { color } },
+        sample: { color },
+      })),
+    ],
+    [t],
+  );
+  const isColor = ({ color }: { color: string }) => looks.every((look) => look?.color === color);
+  const press = useSteady((id: string) => {
+    const chosen = readyColors.find((it) => it.id === id);
+    execute(chosen ? change({ color: chosen.color }) : paint('plain'));
+  });
   return (
     <>
       <section aria-label={t('color.title')} className="flex flex-col gap-2">
         <PaintHeading title={t('color.title')} named={pointed} />
-        <div role="group" aria-label={t('color.readyOnes')} className="grid grid-cols-8">
-          <PaintButton
-            {...{ context }}
-            name={t('color.plain')}
-            help={t('color.plainHelp')}
-            isOn={isPlain}
-            paint="plain"
-            tutorialId="color.plain"
-            onPress={() => {
-              execute(paint('plain'));
-            }}
-            className="swatch"
-          >
-            <ColorDot color={null} />
-          </PaintButton>
-          {readyColors.map(({ id, color: ready }) => (
-            <PaintButton
-              key={id}
-              {...{ context }}
-              name={t(`color.ready.${id}`)}
-              isOn={looks.every((look) => look?.color === ready)}
-              paint={{ change: { color: ready } }}
-              tutorialId={`color.ready.${id}`}
-              onPress={() => {
-                execute(change({ color: ready }));
-              }}
-              onPoint={follow(t(`color.ready.${id}`))}
-              className="swatch"
-            >
-              <ColorDot color={ready} />
-            </PaintButton>
-          ))}
-        </div>
+        <ReadyPaints
+          {...{ context }}
+          label={t('color.readyOnes')}
+          paints={ready}
+          chosen={isPlain ? PLAIN : (readyColors.find(isColor)?.id ?? null)}
+          onPress={press}
+          onPoint={follow}
+        />
         <ToolGroup title={null} group="color" context={context} />
         {isMixing && (
           <ColorPicker
@@ -145,20 +167,29 @@ function PaintParts({ session, context, materials, objects }: PaintSectionProps)
       </section>
       <MaterialSection
         {...{ session, context, looks, only, change, isEverywhere }}
+        pattern={infos.every((info) => info?.pattern === pattern) ? pattern : null}
+        onPaint={paintWith}
         // Something else, unless it is said to be the same one everywhere.
         become={isEverywhere ? change : (look) => paint({ change: look })}
         onEverywhere={(isOn) => {
           setEverywhere(isOn && only ? only.id : null);
         }}
       />
+      <PictureSection {...{ session, context, looks, objects, change }} />
       {/* Last, because it grows while a colour is mixed: the mixer has to stay under the mouse. */}
       {known.length > 0 && isAdvanced && (
         <MaterialList
           {...{ session, context, known, only }}
-          onPress={({ id }) => {
-            execute(paint({ material: id }));
+          onPress={(material) => {
+            paintWith({ material: material.id }, materialName(t, material));
           }}
-          dot={({ look }) => <ColorDot color={look.color} />}
+          dot={({ look, pattern }) =>
+            pattern && look.color === UNTINTED ? (
+              <img src={patternPicture(pattern)} alt="" className="size-6 rounded-full" />
+            ) : (
+              <ColorDot color={look.color} />
+            )
+          }
         />
       )}
       {others.length > 0 && (
@@ -176,7 +207,7 @@ function PaintParts({ session, context, materials, objects }: PaintSectionProps)
                 onPress={() => {
                   execute(change({ color: it }));
                 }}
-                onPoint={followOther(it)}
+                onPoint={followOther}
                 className="swatch"
               >
                 <ColorDot color={it} />

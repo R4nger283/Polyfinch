@@ -36,6 +36,7 @@
     "allow-watch-window",
     "allow-answer-close",
     "allow-set-window-title",
+    "allow-read-update-state",
     "allow-search-update",
     "allow-plan-update"
   ]

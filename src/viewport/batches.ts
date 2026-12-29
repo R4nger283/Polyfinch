@@ -14,7 +14,7 @@ import {
 } from 'three';
 
 import type { MeshId, Transform } from '../session';
-import { EDGE_LAYER, SELECTED_LAYER } from './layers';
+import { EDGE_LAYER, SELECTED_LAYER, SURFACE_LAYER } from './layers';
 import { PLAIN } from './paints';
 
 /**
@@ -35,6 +35,8 @@ export interface Batches {
 export interface SameShape {
   shape: MeshId;
   selected: boolean;
+  /** One sees through all of it, so that only an outline is drawn from it here (`glass.ts`). */
+  isGlass: boolean;
   /** With a bounding sphere. */
   geometry: BufferGeometry;
   /** The lines around the faces, if they are to be drawn. */
@@ -89,6 +91,7 @@ export function createBatches(materials: { surface: Material; edges: Material })
     // Three.js would measure all of them to know which to draw first.
     surface.boundingSphere = new Sphere();
     if (set.selected) surface.layers.enable(SELECTED_LAYER);
+    if (set.isGlass) surface.layers.disable(SURFACE_LAYER);
     group.add(surface);
     const batch = {
       ...{ surface, lines: null, count: 0, paints: set.paints },
@@ -134,7 +137,7 @@ export function createBatches(materials: { surface: Material; edges: Material })
     sync(sets) {
       const wanted = new Set<string>();
       for (const set of sets) {
-        const name = `${String(set.shape)} ${String(set.selected)}`;
+        const name = `${String(set.shape)} ${String(set.selected)} ${String(set.isGlass)}`;
         wanted.add(name);
         let batch = batches.get(name);
         if (batch && batch.spheres.length < 4 * set.transforms.length) {

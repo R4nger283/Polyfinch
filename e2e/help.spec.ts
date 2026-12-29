@@ -10,6 +10,7 @@ import {
   presetSettings,
   setCamera,
   settle,
+  waitForApp,
 } from './app';
 import { expect, test } from './test';
 
@@ -210,6 +211,34 @@ test('a newer version waits in "About" and closes only with the consent of the u
   await byId(app, 'unsaved.cancel').click();
   await app.keyboard.press('Control+F1');
   await expect(byId(app, 'about.restart')).toBeVisible();
+});
+
+test('a version that was not installed is told at the next start, with the way to it', async ({
+  app,
+}) => {
+  // Otherwise the search that follows soon would have the last word in "About".
+  await app.keyboard.press('F9');
+  await byId(app, 'settings.automaticUpdates.false').check({ force: true });
+  await app.evaluate(() => {
+    const missed = { version: '9.9.9', noPassword: true };
+    localStorage.setItem('polyfinch.updateState', JSON.stringify({ byHand: true, missed }));
+  });
+  await app.reload();
+  await waitForApp(app);
+  const strip = app.getByRole('status').filter({ hasText: 'parola girilmedi' });
+  await expect(strip).toHaveText(/^9\.9\.9 sürümü kurulmadı/);
+  // One line: a taller strip would push the 3D view while somebody is working in it.
+  expect((await strip.boundingBox())?.height).toBeLessThanOrEqual(32);
+
+  await app.keyboard.press('Control+F1');
+  await expect(byId(app, 'about.update')).toHaveText(/^9\.9\.9 sürümü kurulmadı/);
+  await expect(byId(app, 'about.search')).toBeVisible();
+  await app.keyboard.press('Escape');
+
+  // It does not come by itself here, so the settings must not promise that.
+  await app.keyboard.press('F9');
+  await expect(byId(app, 'dialog.settings')).toContainText('bilgisayarının parolası sorulur');
+  await expect(byId(app, 'dialog.settings')).not.toContainText('programı kapatınca kurulur');
 });
 
 test('new versions can be switched off, and that is remembered', async ({ app }) => {

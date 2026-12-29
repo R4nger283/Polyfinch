@@ -38,7 +38,11 @@ function fakeSession(objects: ObjectInfo[]) {
     read(part);
     Object.values(part).forEach((view: Float32Array | Uint32Array) => view.fill(9));
   };
-  const triangle = (number: number, height: number, withLines: boolean): RenderPart => {
+  const triangle = (
+    number: number,
+    height: number,
+    { withLines, withUvs }: { withLines: boolean; withUvs: boolean },
+  ): RenderPart => {
     const [a, b, c] = [3 * number, 3 * number + 1, 3 * number + 2];
     return {
       runs: new Uint32Array([a, 3, a, 3, ...(withLines ? [2 * a, 6] : [0, 0])]),
@@ -47,6 +51,7 @@ function fakeSession(objects: ObjectInfo[]) {
       indices: new Uint32Array([a, b, c]),
       lines: new Uint32Array(withLines ? [a, b, b, c, c, a] : []),
       slots: new Float32Array(),
+      uvs: new Float32Array(withUvs ? [0, 0, 1, 0, 0, 1] : []),
     };
   };
   let materials: readonly MaterialInfo[] = [];
@@ -60,7 +65,7 @@ function fakeSession(objects: ObjectInfo[]) {
   const session = {
     objects: list,
     materials: () => materials,
-    withMeshDrawing(meshId, { isKnown, withLines }, read) {
+    withMeshDrawing(meshId, { isKnown, ...wanted }, read) {
       reads.push(meshId);
       if (isKnown && parts.has(meshId)) {
         const part = {
@@ -70,15 +75,17 @@ function fakeSession(objects: ObjectInfo[]) {
           indices: new Uint32Array([1, 2, 0]),
           lines: new Uint32Array(),
           slots: new Float32Array(),
+          uvs: new Float32Array(),
         };
         show(part, read);
         return true;
       }
       const count = counts.get(meshId) ?? 1;
-      const lineEnds = withLines ? 6 * count : 0;
-      room = { vertices: 3 * count, indices: 3 * count, lineEnds, slots: 0 };
+      const lineEnds = wanted.withLines ? 6 * count : 0;
+      const uvs = wanted.withUvs ? 6 * count : 0;
+      room = { vertices: 3 * count, indices: 3 * count, lineEnds, slots: 0, uvs };
       const height = heights.get(meshId) ?? 0;
-      rest = Array.from({ length: count }, (_, number) => triangle(number, height, withLines));
+      rest = Array.from({ length: count }, (_, number) => triangle(number, height, wanted));
       return false;
     },
     withMoreOfMesh(read: MeshReader) {
@@ -112,7 +119,7 @@ function setUp(objects: ObjectInfo[]) {
   const card = graphicsMemory();
   const materials = {
     ...{ surface: material(), edges: material() },
-    ...{ batchSurface: material(), batchEdges: material() },
+    ...{ batchSurface: material(), batchEdges: material(), clear: material() },
     ...{ result: material(), resultEdges: material(), cage: material(), tool },
   };
   const mirror = createSceneMirror(materials, createPaints(), card.gl);
@@ -128,7 +135,7 @@ const withEffect = object(1, {
   modifiers: [
     {
       ...{ modifier: { kind: 'mirror' }, enabled: true, problem: null },
-      ...{ inputMin: [-2, 0, 0], inputMax: [1, 1, 0] },
+      ...{ inputMin: [-2, 0, 0], inputMax: [1, 1, 0], inputTriangles: 12 },
     },
   ],
 });
@@ -175,28 +182,75 @@ describe('createSceneMirror', () => {
     expect(card.buffers.size).toBe(6);
   });
 
-  it('draws glass one by one in the light, and with all others where nobody sees through it', () => {
+  it('draws glass after everything else in the light, and like all others elsewhere', () => {
     const same = { shapeId: 7, meshId: 7 };
     const objects = [
       ...[object(1, same), object(2, same)],
       ...[object(3, { ...same, materials: [1] }), object(4, { ...same, materials: [null, 1] })],
+      ...[object(5, { materials: [1], selected: true }), object(6, { materials: [1], hole: true })],
     ];
+    Object.assign(objects[5]!, { role: 'hole' });
     const { session, mirror, meshes, mix } = setUp(objects);
     const material = (transparency: number): MaterialInfo => ({
       ...{ id: 1, name: { key: 'material.color', custom: null, number: 1 }, objects: 2 },
+      pattern: null,
       look: { color: '#ffffff', metallic: 0, roughness: 0, glow: 0, transparency },
     });
-    const isGlass = ({ layers }: Mesh) => layers.isEnabled(GLASS_LAYER);
+    const layersOf = ({ layers }: Mesh) =>
+      [SURFACE_LAYER, SELECTED_LAYER].filter((layer) => layers.isEnabled(layer));
+    /** How many objects are drawn together on this layer. */
+    const together = (layer: number) => {
+      const counts: number[] = [];
+      mirror.group.traverse((it) => {
+        if (it instanceof InstancedMesh && it.visible && it.layers.isEnabled(layer))
+          counts.push(it.count);
+      });
+      return counts;
+    };
+    const eye = new PerspectiveCamera();
+    eye.position.z = 10;
+    const show = (withGlass: boolean) => {
+      mirror.sync(session, new Set(), { inBatches: true, withGlass });
+      mirror.follow(eye);
+    };
     mix([material(0.9)]);
-    mirror.sync(session, new Set(), { inBatches: true, withGlass: true });
-    expect(meshes().map(isGlass)).toEqual([true, true]);
+    show(true);
+    // One is glass only in part. Nothing is left of the others, but one of them has an outline.
+    expect([together(SURFACE_LAYER), meshes().map(layersOf)]).toEqual([
+      [3],
+      [[], [SELECTED_LAYER], [SURFACE_LAYER]],
+    ]);
+    // A hole is no glass. All lie at the same place, so one is drawn after the other.
+    expect(together(GLASS_LAYER)).toEqual([1, 1, 1]);
     expect(mirror.showsGlass()).toBe(true);
-    mirror.sync(session, new Set(), { inBatches: true });
-    expect(meshes()).toEqual([]);
-    expect(mirror.showsGlass()).toBe(false);
+    show(false);
+    expect([together(SURFACE_LAYER), meshes().map(layersOf)]).toEqual([
+      [4],
+      [[SURFACE_LAYER, SELECTED_LAYER], [SURFACE_LAYER]],
+    ]);
+    expect([together(GLASS_LAYER), mirror.showsGlass()]).toEqual([[], false]);
     mix([material(0)]);
-    mirror.sync(session, new Set(), { inBatches: true, withGlass: true });
-    expect(meshes()).toEqual([]);
+    show(true);
+    expect([together(SURFACE_LAYER), together(GLASS_LAYER)]).toEqual([[4], []]);
+  });
+
+  it('reads where the corners are in a picture only for what shows one', () => {
+    const objects = [object(1, { materials: [7] }), object(2, { materials: [8] })];
+    const { session, reads, card, mirror, meshes, mix } = setUp(objects);
+    const look = { color: '#ffffff', metallic: 0, roughness: 0.5, glow: 0, transparency: 0 };
+    const texture = { image: 1, size: [1, 1], turn: 0, shift: [0, 0] };
+    const all = [
+      { id: 7, look: { ...look, texture } },
+      { id: 8, look },
+    ];
+    reads.length = 0;
+    mix(all as unknown as MaterialInfo[]);
+    mirror.sync(session, new Set());
+    expect(reads).toEqual([101]);
+    const uvs = meshes().map(({ geometry }) => card.readAll(geometry).uv);
+    expect(uvs).toEqual([[0, 0, 1, 0, 0, 1], undefined]);
+    mirror.sync(session, new Set());
+    expect(reads).toEqual([101]);
   });
 
   it('overwrites only what is new when points have moved', () => {

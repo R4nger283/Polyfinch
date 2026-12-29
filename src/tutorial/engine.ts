@@ -51,6 +51,8 @@ export interface TutorialOptions {
   /** What `saveProgress` was given last, also in an earlier run of the program. */
   progress: string | null;
   saveProgress(contents: string): void;
+  /** Metal and glass look like paint until the view shows what things are made of. */
+  showMaterials(): void;
   /**
    * Opens the scene in which a lesson begins: that file of the lesson, the plate of the printer or
    * the document of a new user. False when the user would rather keep the open one.
@@ -142,6 +144,9 @@ const carriedOut = new Set(['execute', 'commit', 'adjust', 'redo']);
 
 export function createTutorial(options: TutorialOptions): Tutorial {
   const { session, lessons, print } = options;
+  const showMaterials = () => {
+    options.showMaterials();
+  };
   const listeners = new Set<() => void>();
   let camera: LessonCamera | null = null;
   let leaveCamera = () => {};
@@ -156,7 +161,8 @@ export function createTutorial(options: TutorialOptions): Tutorial {
   function readFacts(): Facts {
     const { done, undone } = session.steps();
     return {
-      ...{ objects: session.objects(), edit: session.editInfo() },
+      ...{ objects: session.objects(), materials: session.materials() },
+      edit: session.editInfo(),
       history: { done: done.length, undone: undone.length },
       print: print.getVerdict(),
       ...readView(),
@@ -251,7 +257,7 @@ export function createTutorial(options: TutorialOptions): Tutorial {
     try {
       let { aliases } = running;
       for (const action of step.auto ?? []) {
-        act(action, { session, view: camera, print }, aliases);
+        act(action, { session, view: camera, print, showMaterials }, aliases);
         const chosen = session.objects().filter(({ selected }) => selected);
         const [last] = chosen;
         if (last && chosen.length === 1) aliases = { ...aliases, last: last.id };
@@ -274,7 +280,7 @@ export function createTutorial(options: TutorialOptions): Tutorial {
       for (const left of running.skipped) {
         const step = running.lesson.steps[left];
         if (!step || holdsAlready({ ...running, now: readFacts() }, left)) continue;
-        perform(running, commandsOnly(step));
+        perform(running, lastingOnly(step));
       }
     } finally {
       isIgnoring = false;
@@ -301,7 +307,7 @@ export function createTutorial(options: TutorialOptions): Tutorial {
     while (state.phase === 'running' && state.index < target) {
       const { index } = state;
       // Where the camera stood does not matter for what comes later.
-      perform(state, commandsOnly(stepOf(state)));
+      perform(state, lastingOnly(stepOf(state)));
       if (!settle(index)) enterState(advance(state, options.now()));
     }
   }
@@ -440,9 +446,10 @@ function looksSame(a: TutorialSnapshot, b: TutorialSnapshot): boolean {
   return isSameStep && isSameGoal && a.targets.join() === b.targets.join();
 }
 
-const commandsOnly = (step: LessonStep): LessonStep => ({
+/** Without what turns the view or opens something. How things look still counts in later steps. */
+const lastingOnly = (step: LessonStep): LessonStep => ({
   ...step,
-  auto: (step.auto ?? []).filter((action) => 'name' in action),
+  auto: (step.auto ?? []).filter((action) => 'name' in action || action.ui === 'view.materials'),
 });
 /** Everything that a challenge asks for, as a single step. */
 const wholeOf = ({ steps: [first, ...others] }: Lesson): LessonStep => {

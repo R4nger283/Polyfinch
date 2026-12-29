@@ -41,9 +41,12 @@ export type ReadyMaterialKey = (typeof readyMaterials)[number]['key'];
 
 /**
  * What becomes of a surface that gets it. The numbers that a material does not mention are those
- * of new paint, so nothing is left over from the one before: gold that becomes wood is no metal.
+ * of new paint, so nothing is left over from the one before: gold that becomes wood is no metal,
+ * and bricks that become gold are no bricks. What keeps its colour also keeps its picture: a photo
+ * under gloss is still a photo.
  */
 export const changeOf = ({ look }: ReadyMaterial): LookChange => ({
   ...{ metallic: 0, roughness: 0.5, transparency: 0, glow: 0 },
+  ...(look.color !== undefined && { texture: 'remove' }),
   ...look,
 });

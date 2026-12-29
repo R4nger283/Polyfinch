@@ -98,6 +98,41 @@ test('a hundred equal cubes are drawn together, and each is still an object of i
   expect(await selected()).toEqual([other.id]);
 });
 
+test('glass is drawn together where nothing lies behind it, and else from far to near', async ({
+  app,
+}) => {
+  await addCubes(app);
+  await byId(app, 'tool.material').click();
+  await settle(app);
+  const solid = await drawings(app);
+  const objects = await getObjects(app);
+  const paint = (ids: number[], color: string) => {
+    const look = { color, metallic: 0, roughness: 0.1, glow: 0, transparency: 0.9 };
+    return execute(app, { name: 'object.setMaterial', params: { objects: ids, paint: { look } } });
+  };
+  await paint(
+    objects.map(({ id }) => id),
+    '#3080ff',
+  );
+  await settle(app);
+  // Each time once for what it takes from the light behind it, and once for its own light.
+  expect(await drawings(app)).toBeLessThanOrEqual(solid + 6);
+
+  // Behind a red one the blue one gets dark; beside it, it does not.
+  const [low, high] = [objects[44], objects[45]];
+  if (!low || !high) throw new Error('expected a hundred objects');
+  const [x, y] = low.transform.position;
+  await paint([high.id], '#ff3020');
+  await setCamera(app, { target: [x, y, 0], distance: 32, yaw: 0, pitch: 1.5, flat: true });
+  await settle(app);
+  const before = await colorAt(app, [x, y, 1]);
+  const params = { object: high.id, position: [x, y, 3] as [number, number, number] };
+  await execute(app, { name: 'object.setPosition', params });
+  await settle(app);
+  const after = await colorAt(app, [x, y, 1]);
+  expect(after[2]).toBeLessThan(before[2] - 40);
+});
+
 test('a hundred cubes of a hundred colours are still drawn together', async ({ app }) => {
   await addCubes(app);
   const plain = await drawings(app);

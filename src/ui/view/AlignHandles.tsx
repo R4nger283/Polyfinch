@@ -8,6 +8,7 @@ import { reportFatal } from '../errors/report';
 import { Hint } from '../components/Hint';
 import * as icons from '../icons';
 import { attempt } from '../tools/runTool';
+import { Lines } from './LineParts';
 
 type Align = Extract<Command, { name: 'object.align' }>;
 
@@ -71,7 +72,7 @@ export function AlignHandles({ session, viewport }: { session: CoreSession; view
   };
   return (
     <>
-      <svg aria-hidden className="align-lines">
+      <Lines className="align-lines">
         {rows.map(({ axis, places: [from, , to] }) => {
           const line = { x1: from.x, y1: from.y, x2: to.x, y2: to.y };
           return (
@@ -81,7 +82,7 @@ export function AlignHandles({ session, viewport }: { session: CoreSession; view
             </g>
           );
         })}
-      </svg>
+      </Lines>
       <div role="group" aria-label={t('align.title')}>
         {rows.map(({ axis: index, places }) =>
           ends.map((to, place) => {

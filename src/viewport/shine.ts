@@ -1,13 +1,19 @@
 /** How the light of the studio (`room.ts`) falls on a material: for the shaders of surfaces. */
 import {
   CubeTexture,
+  CustomBlending,
   DataTexture,
   LinearFilter,
   LinearMipmapLinearFilter,
   NoColorSpace,
+  OneFactor,
   RGBFormat,
+  SrcAlphaFactor,
+  SrcColorFactor,
   UnsignedInt5999Type,
   Vector3,
+  ZeroFactor,
+  type ShaderMaterial,
 } from 'three';
 
 import { createRoom, packed, ROOM_SIZES } from './room';
@@ -58,8 +64,8 @@ export function createRoomLight(): RoomLight {
 
 /**
  * For a fragment shader. All colours that go in are linear (`Color.setStyle` makes them so); what
- * comes out is ready for the screen and premultiplied with its opacity, so a material that one sees
- * through is blended with `ONE, ONE_MINUS_SRC_ALPHA`.
+ * comes out is ready for the screen. A material that one sees through is drawn twice (`drawAsGlass`):
+ * with `ONLY_DYE` comes out how much is left of each colour behind it, without it what is added.
  */
 export const SHINE_SHADER = /* glsl */ `
   uniform samplerCube room;
@@ -142,13 +148,39 @@ export const SHINE_SHADER = /* glsl */ `
     #ifndef SEEN_THROUGH
       return vec4(solid, 1.0);
     #else
-    // Glass keeps its reflections; only its body gives way to what is behind it. Blending can only
-    // darken that evenly: the colour is made up for with the studio behind the glass.
-    vec3 passing = onScreen(look.color) * (1.0 - once - again);
-    float clear = 0.8 * min(passing.r, min(passing.g, passing.b));
-    vec3 behind = onScreen(seenInRoom(refract(-toEye, facing, 0.67), max(roughness, 0.3)));
-    vec4 glass = vec4(onScreen(mirror) + (passing - clear) * behind, 1.0 - clear);
-    return mix(vec4(solid, 1.0), glass, look.transparency);
+      // Glass keeps its reflections; only its body gives way to what is behind it. A part of that
+      // is always the studio, or in front of a dark background no glass would show its colour.
+      // Without a colour there is nothing to show.
+      vec3 color = onScreen(look.color);
+      float most = max(color.r, max(color.g, color.b));
+      float least = min(color.r, min(color.g, color.b));
+      float share = 0.8 - 0.15 * (most - least) / max(most, 0.001);
+      vec3 passing = color * (1.0 - once - again);
+      float left = share * dot(passing, vec3(1.0 / 3.0));
+      #ifdef ONLY_DYE
+        return look.transparency * vec4(share * passing, left);
+      #else
+        vec3 behind = onScreen(seenInRoom(refract(-toEye, facing, 0.67), max(roughness, 0.3)));
+        vec4 glass = vec4(onScreen(mirror) + (1.0 - share) * passing * behind, 1.0 - left);
+        return mix(vec4(solid, 1.0), glass, look.transparency);
+      #endif
     #endif
   }
 `;
+
+/**
+ * Coloured glass takes more of one colour than of another from what is behind it, and adds its
+ * reflections. Blending does one of the two at a time: whatever `glass` draws, `dye` draws just
+ * before. Both have the same shader with `SEEN_THROUGH`, and `dye` also `ONLY_DYE`.
+ */
+export function drawAsGlass(glass: ShaderMaterial, dye: ShaderMaterial): void {
+  const both = { transparent: true, blending: CustomBlending };
+  Object.assign(glass, both, { blendSrc: OneFactor, blendDst: OneFactor });
+  Object.assign(dye, both, { blendSrc: ZeroFactor, blendDst: SrcColorFactor });
+  // The opacity of the whole picture, for pictures without a background.
+  Object.assign(dye, { blendSrcAlpha: ZeroFactor, blendDstAlpha: SrcAlphaFactor });
+  dye.uniforms = glass.uniforms;
+  glass.onBeforeRender = (renderer, scene, eye, geometry, object, group) => {
+    renderer.renderBufferDirect(eye, scene, geometry, dye, object, group as never);
+  };
+}

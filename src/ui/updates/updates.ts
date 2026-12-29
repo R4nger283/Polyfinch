@@ -4,12 +4,24 @@ import { useUi, type UiState } from '../state/store';
 /** The start itself comes first, and a program that is opened and closed again needs no news. */
 const FIRST_SEARCH = 10_000;
 const NEXT_SEARCH = 4 * 60 * 60 * 1000;
+/** Until the model is there, and the window that may greet the user. */
+const SETTLED = 3000;
 
 /** Looks for a newer version now and then, unless the user wants to do that. */
 export function keepUpToDate(): void {
   const look = () => {
     if (isAutomatic()) void searchUpdate(isAutomatic).then(announce);
   };
+  void platform.updates.state().then(({ byHand, missed }) => {
+    useUi.setState({ updatesByHand: byHand });
+    if (!missed) return;
+    useUi.setState({ update: { kind: 'missed', ...missed } });
+    setTimeout(() => {
+      whenCalm((ui) => {
+        ui.notify({ kind: 'updateMissed', ...missed });
+      });
+    }, SETTLED);
+  });
   setTimeout(look, FIRST_SEARCH);
   setInterval(look, NEXT_SEARCH);
   useUi.subscribe(({ settings }, { settings: before }) => {

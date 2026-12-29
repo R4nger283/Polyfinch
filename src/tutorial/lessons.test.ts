@@ -123,6 +123,38 @@ describe('the lessons', () => {
     expect([drill?.role, tag?.uncut]).toEqual(['tool', null]);
   });
 
+  it('leave a lamp behind of which every part is made of something else', async () => {
+    const { session, materialsShown } = await play(lessonAbout('07-lamba'));
+    const known = session.materials();
+    const [shade, foot, stem, bulb] = session
+      .objects()
+      .map(({ materials }) => materials.map((id) => known.find((it) => it.id === id)?.look));
+    expect(shade).toMatchObject([{ color: '#f0a93a', transparency: 0.8 }]);
+    expect(foot).toHaveLength(2);
+    expect(foot?.map((look) => look?.metallic)).toEqual([1, 1]);
+    expect(foot?.map((look) => look?.color).sort()).toEqual(['#2d4a8c', '#c4c9cf']);
+    expect(stem).toMatchObject([{ color: '#eb9a72', metallic: 1 }]);
+    expect(bulb).toMatchObject([{ glow: 1.2, metallic: 0 }]);
+    // In the solid view nobody would see the difference.
+    expect(materialsShown.times).toBeGreaterThan(0);
+  });
+
+  it('leave a hut behind with a pattern on every part', async () => {
+    const { session, materialsShown } = await play(lessonAbout('08-kulube'));
+    expect(materialsShown.times).toBeGreaterThan(0);
+    const known = session.materials();
+    const [walls, roof, door, chimney, ground] = session
+      .objects()
+      .map(({ materials }) => known.find(({ id }) => id === materials[0]));
+    const patterns = [walls, roof, door, chimney, ground].map((it) => it?.pattern);
+    expect(patterns).toEqual(['brick', 'tiles', 'planks', 'brick', 'concrete']);
+    // Bricks are as large on the chimney as on the wall, so it is one material.
+    expect(chimney?.id).toBe(walls?.id);
+    expect(roof?.look.color).toBe('#d2433c');
+    expect(door?.look.texture?.turn).toBeCloseTo(Math.PI / 2);
+    expect(ground?.look.texture?.size[0]).toBeCloseTo(0.8);
+  });
+
   it('leave a table, a cup and a stool beside the table behind', async () => {
     const table = lessonAbout('02-masa');
     const cup = lessonAbout('03-bardak');

@@ -76,7 +76,8 @@ test('a table and a chair are built, undone, saved, opened and exported', async 
   expect(built).toHaveLength(11);
   expect(await listed(app)).toEqual(expect.arrayContaining(['Masa\n5', 'Sandalye\n6', 'Tabla']));
   const [middle, sky] = await viewColors(app, [
-    { x: 0.45, y: 0.5 },
+    // The top of the table, and the ground in front of it.
+    { x: 0.45, y: 0.38 },
     { x: 0.45, y: 0.97 },
   ]);
   expect(middle).not.toEqual(sky);

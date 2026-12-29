@@ -32,6 +32,8 @@ pub enum WindowMessage {
     DragLeft,
     FilesDropped {
         files: Vec<FileRef>,
+        /// From the left and from above, in the pixels of the page.
+        place: [f64; 2],
     },
     /// From outside, see `launch.rs`.
     FileOpened {
@@ -240,8 +242,11 @@ mod tests {
             r#"{"kind":"closeRequested"}"#
         );
         assert_eq!(
-            json(WindowMessage::FilesDropped { files: vec![] }),
-            r#"{"kind":"filesDropped","files":[]}"#
+            json(WindowMessage::FilesDropped {
+                files: vec![],
+                place: [30.5, 4.0],
+            }),
+            r#"{"kind":"filesDropped","files":[],"place":[30.5,4.0]}"#
         );
         for (name, expected) in [
             ("asking", CloseAnswer::Asking),

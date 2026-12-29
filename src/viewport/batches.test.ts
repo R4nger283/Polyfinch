@@ -26,7 +26,7 @@ function ball(): BufferGeometry {
 }
 
 const set = (transforms: Transform[], change: Partial<SameShape> = {}): SameShape => ({
-  ...{ shape: 7, selected: false, geometry: ball(), edges: null, transforms },
+  ...{ shape: 7, selected: false, isGlass: false, geometry: ball(), edges: null, transforms },
   paints: transforms.map(() => PLAIN),
   ...change,
 });
@@ -113,6 +113,14 @@ describe('createBatches', () => {
     const selected = shapes().map(({ layers }) => layers.isEnabled(SELECTED_LAYER));
     expect(selected).toEqual([false, true]);
     expect(shapes().every(({ layers }) => layers.isEnabled(0))).toBe(true);
+    // Of glass there is nothing to draw here but its outline.
+    batches.sync([set([at(0), at(1)], { selected: true, isGlass: true })]);
+    const [glass] = shapes();
+    expect(shapes()).toHaveLength(1);
+    expect([0, SELECTED_LAYER].map((layer) => glass?.layers.isEnabled(layer))).toEqual([
+      false,
+      true,
+    ]);
   });
 
   it('draws the lines around the faces with the same places, only while they are asked for', () => {

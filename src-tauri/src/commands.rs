@@ -22,7 +22,7 @@ use crate::launch;
 use crate::logging::{self, InterfaceLevel};
 use crate::recovery::{self, About, Recovery};
 use crate::transfers::{Parcel, Transfers};
-use crate::updates::{self, Plan, Search, Updates};
+use crate::updates::{self, Plan, Search, Standing, Updates};
 use crate::{data_dir, recent, settings, shapes};
 
 /// The body of a request is taken up by the bytes, so the rest goes into its headers.
@@ -390,6 +390,12 @@ pub fn set_window_title(window: WebviewWindow, title: String) -> Result<(), Stri
 #[tauri::command]
 pub async fn search_update(app: AppHandle) -> Search {
     updates::search(&app).await
+}
+
+/// How newer versions are installed here, and whether the last one was.
+#[tauri::command]
+pub fn read_update_state(app: AppHandle) -> Standing {
+    updates::standing(&app)
 }
 
 #[tauri::command]

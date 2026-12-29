@@ -142,6 +142,21 @@ fn session_3() -> Session {
     session
 }
 
+/// What came with version 4: where the corners of a mesh lie in a picture. One mesh that came with
+/// such places, of which a tool then made more.
+fn session_4() -> Session {
+    let mut session = Session::new(Document::with_starting_cube().unwrap());
+    for json in [
+        r#"{"name":"object.import","params":{"meshes":[{"points":[[0,0,0],[2,0,0],[2,1,0],[0,1,0],[0,0,1]],"faces":[[0,1,2,3],[0,4,1]],"uvs":[[0,0],[1,0],[1,0.5],[0,0.5],[0.25,-0.5],[0.25,1.75],[2.5,-0.5]]}],"objects":[{"name":"Sail","mesh":0,"transform":{"position":[0,3,0],"rotation":[0,0,0,1],"scale":[1,1,1]}}]}}"#,
+        r#"{"name":"edit.start","params":{"object":4,"kind":"faces"}}"#,
+        r#"{"name":"edit.select","params":{"elements":{"faces":[0]}}}"#,
+        r#"{"name":"mesh.subdivide","params":{"cuts":1}}"#,
+    ] {
+        session.execute(command(json)).unwrap();
+    }
+    session
+}
+
 /// Every kind of line that version 1 of the journal has.
 fn go_on_1(session: &mut Session) {
     // Takes back the outer group and the hidden plane that were there when the file was saved.
@@ -259,6 +274,22 @@ fn a_file_of_version_3_opens_with_its_materials() {
     assert_eq!(recovered.document(), session.document());
 }
 
+#[test]
+fn a_file_of_version_4_opens_with_its_places_in_a_picture() {
+    let file = read("v4.polyfinch");
+    let mut session = Session::default();
+    session.open(&file).unwrap();
+    assert_eq!(session.document(), session_4().document());
+    let document = session.document();
+    let mut meshes = document.object_ids().map(|id| {
+        let object = document.object(id).unwrap();
+        document.mesh(object.mesh).unwrap()
+    });
+    let mesh = meshes.find(|mesh| !mesh.uvs().is_empty()).unwrap();
+    assert_eq!(mesh.uvs().len(), mesh.corner_count());
+    assert!(mesh.uvs().contains(&[0.5, 0.25]));
+}
+
 /// Program version 0.1.0 wrote this one: joining two objects had tied 2 and 4 to each other. It
 /// could not open the file again, and moving 8, which hangs on 4, never came to an end.
 #[test]
@@ -308,6 +339,17 @@ fn a_journal_of_version_3_is_replayed() {
 }
 
 #[test]
+fn a_journal_of_version_4_is_replayed() {
+    let journal = String::from_utf8(read("v4.journal.jsonl")).unwrap();
+    for file in [None, Some(read("v4.polyfinch"))] {
+        let mut session = Session::default();
+        let recovery = session.recover(file.as_deref(), &journal).unwrap();
+        assert_eq!(recovery.lost, 0);
+        assert_eq!(session.document(), session_4().document());
+    }
+}
+
+#[test]
 fn a_journal_of_version_1_is_replayed() {
     let journal = String::from_utf8(read("v1.journal.jsonl")).unwrap();
     for kind in ["new", "saved", "execute", "adjust", "undo", "redo", "patch"] {
@@ -336,7 +378,7 @@ fn write_the_samples_of_a_new_version() {
             Err(error) => println!("{name} stays as it is: {error}"),
         }
     };
-    let mut session = session_3();
+    let mut session = session_4();
     let file = session.save(Some(THUMBNAIL)).unwrap();
     write(format!("v{FORMAT_VERSION}.polyfinch"), &file);
     let journal = session.take_journal();

@@ -70,6 +70,22 @@ fn steps_become_files() {
 }
 
 #[test]
+fn a_dry_run_says_what_it_leaves_out() {
+    let dir = TempDir::created("program-dry-run");
+    fs::write(dir.0.join("steps.json"), cube(1.0)).unwrap();
+    let answers = |more: &[&str]| -> Value {
+        let run = ["run", "steps.json", "--folder", ".", "--dry-run"];
+        let output = start(&dir.0, &[&run[..], more].concat());
+        assert!(output.status.success(), "{more:?}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let asked = answers(&["--check", "--save", "a.polyfinch"]);
+    assert_eq!(asked[1]["notDone"], json!(["--check", "--save"]));
+    assert_eq!(answers(&[]).as_array().unwrap().len(), 1);
+    assert_eq!(dir.files(), ["steps.json"]);
+}
+
+#[test]
 fn mistakes_have_exit_codes() {
     let dir = TempDir::created("program-mistakes");
     fs::write(dir.0.join("bad.json"), cube(0.0)).unwrap();

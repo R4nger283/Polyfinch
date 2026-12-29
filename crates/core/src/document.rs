@@ -19,6 +19,7 @@ use crate::sharing::{Meshes, share_equal};
 use crate::table::Table;
 use crate::text::{self, Text};
 use crate::transform::Transform;
+use crate::unwrap::Layouts;
 
 /// In characters, for names given by the user or found in an imported file.
 pub(crate) const MAX_NAME_LENGTH: usize = 100;
@@ -133,6 +134,8 @@ pub struct Document {
     edit: Option<Edit>,
     /// Follows from the objects and the meshes; see `evaluate.rs`.
     pub(crate) results: Results,
+    /// Only while a command is carried out: what was calculated for it beforehand.
+    pub(crate) layouts: Layouts,
     /// Objects, meshes, pictures, materials and groups draw from one counter. Ids are never used
     /// twice within one history;
     /// undo takes the counter back too, so that repeating a command gives the same ids.
@@ -213,6 +216,8 @@ pub struct ModifierInfo {
     /// on the values of the effect itself.
     pub input_min: [f32; 3],
     pub input_max: [f32; 3],
+    /// How many triangles that mesh has.
+    pub input_triangles: u32,
     /// Why it does nothing at the moment, although it is switched on.
     pub problem: Option<ModifierProblem>,
 }
@@ -341,6 +346,11 @@ impl Document {
             take_id(id.0)?;
             if !material.name.is_possible() || material.look.checked().is_err() {
                 return Err(FileError::ImpossibleMaterial { id: id.0 });
+            }
+            let textures = material.look.texture.iter();
+            let mut images = textures.flat_map(|texture| texture.images());
+            if let Some(image) = images.find(|image| !document.images.contains_key(image)) {
+                return Err(FileError::WrongId { id: image.0 });
             }
             document.materials.insert(id, material);
         }
@@ -597,15 +607,19 @@ impl Document {
         self.remove_objects(&others);
     }
 
-    fn drop_unused(&mut self) {
+    /// For whoever takes the geometry, the picture or the group away from an object.
+    pub(crate) fn drop_unused(&mut self) {
         let in_use: BTreeSet<_> = self.objects.values().map(|object| object.mesh).collect();
         self.meshes.retain(|id, _| in_use.contains(id));
+        self.drop_unused_images();
+        self.drop_empty_groups();
+    }
+
+    pub(crate) fn drop_unused_images(&mut self) {
         if !self.images.is_empty() {
-            let cards = self.objects.values().filter_map(|object| object.image);
-            let in_use: BTreeSet<_> = cards.map(|card| card.image).collect();
+            let in_use = self.images_in_use();
             self.images.retain(|id, _| in_use.contains(id));
         }
-        self.drop_empty_groups();
     }
 
     pub(crate) fn drop_empty_groups(&mut self) {
@@ -790,6 +804,7 @@ impl Document {
                 enabled: step.enabled,
                 input_min: report.input.min,
                 input_max: report.input.max,
+                input_triangles: report.triangles,
                 problem: report.problem,
             });
             // The casts cannot cut anything off: `MeshData` refuses more than u32::MAX items.
@@ -860,16 +875,25 @@ impl Document {
 
     /// Whether nothing differs, except for results that have come in the meantime.
     pub(crate) fn is_as(&self, other: &Self) -> bool {
-        self.selection == other.selection && self.edit == other.edit && self.same_model(other)
+        // A mesh that was made anew is a difference, also when it is equal.
+        self.selection == other.selection
+            && self.edit == other.edit
+            && self.is_like(other, |_, _| false)
     }
 
     /// Whether there is nothing new to save compared with `other`: what is selected does not
-    /// count. Cheap, because it compares pointers first like [`difference`].
+    /// count. Cheap, because it compares pointers first like [`difference`]. Only meshes that were
+    /// made anew are read, up to the first number that differs: whether an equal one is the same in
+    /// memory depends on who has calculated it, the window or somebody in the background.
     ///
     /// [`difference`]: Document::difference
     pub(crate) fn same_model(&self, other: &Self) -> bool {
+        self.is_like(other, |a, b| a == b)
+    }
+
+    fn is_like(&self, other: &Self, is_same: impl Fn(&MeshData, &MeshData) -> bool) -> bool {
         self.objects.is_same(&other.objects, |a, b| a == b)
-            && self.meshes.is_same(&other.meshes, |_, _| false)
+            && self.meshes.is_same(&other.meshes, is_same)
             && self.images.is_same(&other.images, |a, b| a == b)
             && self.materials.is_same(&other.materials, |a, b| a == b)
             && self.groups.is_same(&other.groups, |a, b| a == b)

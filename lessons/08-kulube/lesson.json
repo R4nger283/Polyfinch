@@ -1,0 +1,383 @@
+{
+  "$schema": "../schema.json",
+  "id": "08-kulube",
+  "version": 1,
+  "kind": "guided",
+  "title": {
+    "tr": "Dokulu model: kulübe",
+    "en": "A model with patterns: a hut"
+  },
+  "summary": {
+    "tr": "Düz renkli bir kulübeyi tuğla, tahta, fayans ve betonla kapla; hiç resim dosyası gerekmez.",
+    "en": "Cover a plain hut with bricks, boards, tiles and concrete. You need no picture files for it."
+  },
+  "minutes": 7,
+  "level": "basic",
+  "requires": ["07-lamba"],
+  "startScene": "start.polyfinch",
+  "steps": [
+    {
+      "id": "duvar",
+      "text": {
+        "tr": "Kulübenin duvarına tıkla, sonra sağdaki **Malzeme** bölümünden **Tuğla** kutusuna bas.",
+        "en": "Click a wall of the hut, then press **Brick** under **Material** on the right."
+      },
+      "hint": {
+        "tr": "Hazır yüzeyler **Malzeme** bölümünün en alt sırasında. Fareyi birinin üstünde tutunca adı yazar.",
+        "en": "The ready surfaces are in the last row under **Material**. Rest the pointer on one to see its name."
+      },
+      "highlight": ["viewport.canvas", "material.brick"],
+      "viewport": {
+        "focus": ["@start", "@start-2", "@start-3", "@start-4", "@start-5"]
+      },
+      "complete": {
+        "type": "scene",
+        "check": "object.look",
+        "target": "@start",
+        "where": {
+          "pictured": {
+            "eq": true
+          }
+        }
+      },
+      "auto": [
+        {
+          "name": "selection.set",
+          "params": {
+            "objects": ["@start"]
+          }
+        },
+        {
+          "name": "object.setMaterial",
+          "params": {
+            "objects": ["@start"],
+            "paint": {
+              "pattern": "brick"
+            }
+          }
+        },
+        {
+          "ui": "view.materials",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "kapi",
+      "text": {
+        "tr": "Sıra kapıda: **Tahta** kutusunu tut, kapının üstüne sürükle ve bırak.",
+        "en": "Now the door: drag **Wooden Boards** onto it and let go."
+      },
+      "hint": {
+        "tr": "Tutturmak zorsa kapıya tıkla ve **Tahta** kutusuna bas.",
+        "en": "If the door is hard to hit, click it and press **Wooden Boards**."
+      },
+      "highlight": ["material.planks", "viewport.canvas"],
+      "complete": {
+        "type": "scene",
+        "check": "object.look",
+        "target": "@start-3",
+        "where": {
+          "pictured": {
+            "eq": true
+          }
+        }
+      },
+      "auto": [
+        {
+          "name": "object.setMaterial",
+          "params": {
+            "objects": ["@start-3"],
+            "paint": {
+              "pattern": "planks"
+            }
+          }
+        },
+        {
+          "ui": "view.materials",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "cevir",
+      "text": {
+        "tr": "Tahtalar yan yatıyor. Kapıya tıkla ve **Resim** bölümündeki **Dönüşü** değerini 90 yap.",
+        "en": "The boards lie on their side. Click the door and set **Turn** under **Picture** to 90."
+      },
+      "hint": {
+        "tr": "Sayıya tıklayıp 90 yaz ve [Enter] tuşuna bas, ya da kaydırıcıyı çek.",
+        "en": "Click the number, type 90 and press [Enter], or drag the slider."
+      },
+      "highlight": ["viewport.canvas", "texture.turn"],
+      "complete": {
+        "type": "scene",
+        "check": "object.look",
+        "target": "@start-3",
+        "where": {
+          "pictured": {
+            "eq": true
+          },
+          "changed": {
+            "eq": true
+          }
+        }
+      },
+      "auto": [
+        {
+          "name": "selection.set",
+          "params": {
+            "objects": ["@start-3"]
+          }
+        },
+        {
+          "name": "object.setMaterial",
+          "params": {
+            "objects": ["@start-3"],
+            "paint": {
+              "change": {
+                "texture": {
+                  "adjust": {
+                    "turn": 1.5707964
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "cati",
+      "text": {
+        "tr": "Çatıya tıkla ve **Fayans** kutusuna bas.",
+        "en": "Click the roof and press **Tiles**."
+      },
+      "hint": {
+        "tr": "Çatının sana bakan yamacına tıkla; iki yamacı da aynı nesnedir.",
+        "en": "Click the slope that faces you; both slopes are one object."
+      },
+      "highlight": ["viewport.canvas", "material.tiles"],
+      "complete": {
+        "type": "scene",
+        "check": "object.look",
+        "target": "@start-2",
+        "where": {
+          "pictured": {
+            "eq": true
+          }
+        }
+      },
+      "auto": [
+        {
+          "name": "selection.set",
+          "params": {
+            "objects": ["@start-2"]
+          }
+        },
+        {
+          "name": "object.setMaterial",
+          "params": {
+            "objects": ["@start-2"],
+            "paint": {
+              "pattern": "tiles"
+            }
+          }
+        },
+        {
+          "ui": "view.materials",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "kirmizi",
+      "text": {
+        "tr": "Çatıya tıkla, sonra **Renk** bölümünden **Kırmızı** kutusuna bas. Derzler ve parlaklık kalır, yalnız renk değişir.",
+        "en": "Click the roof, then press **Red** under **Color**. The joints and the shine stay, only the color changes."
+      },
+      "hint": {
+        "tr": "Başka bir renk de olur. Desenin kendi rengine dönmek için **Fayans** kutusuna yeniden bas.",
+        "en": "Any other color is fine, too. To get the color of the pattern back, press **Tiles** again."
+      },
+      "highlight": ["viewport.canvas", "color.ready.red"],
+      "complete": {
+        "type": "scene",
+        "check": "object.look",
+        "target": "@start-2",
+        "where": {
+          "pictured": {
+            "eq": true
+          },
+          "changed": {
+            "eq": true
+          }
+        }
+      },
+      "auto": [
+        {
+          "name": "selection.set",
+          "params": {
+            "objects": ["@start-2"]
+          }
+        },
+        {
+          "name": "object.setMaterial",
+          "params": {
+            "objects": ["@start-2"],
+            "paint": {
+              "change": {
+                "color": "#d2433c"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "baca",
+      "text": {
+        "tr": "Bacaya tıkla ve onu da **Tuğla** yap. Tuğlalar duvardakilerle aynı boyda, çünkü hazır yüzeyler gerçek ölçüsüyle gelir.",
+        "en": "Click the chimney and give it **Brick** as well. Its bricks are as large as those of the wall, because ready surfaces come in their real size."
+      },
+      "hint": {
+        "tr": "Baca küçükse fare tekerleğiyle yakınlaş.",
+        "en": "If the chimney is too small to hit, move closer with the mouse wheel."
+      },
+      "highlight": ["viewport.canvas", "material.brick"],
+      "complete": {
+        "type": "scene",
+        "check": "object.look",
+        "target": "@start-4",
+        "where": {
+          "pictured": {
+            "eq": true
+          }
+        }
+      },
+      "auto": [
+        {
+          "name": "selection.set",
+          "params": {
+            "objects": ["@start-4"]
+          }
+        },
+        {
+          "name": "object.setMaterial",
+          "params": {
+            "objects": ["@start-4"],
+            "paint": {
+              "pattern": "brick"
+            }
+          }
+        },
+        {
+          "ui": "view.materials",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "zemin",
+      "text": {
+        "tr": "Zemini dilediğin yüzeyle kapla: **Beton** da yakışır, **Metal Levha** da.",
+        "en": "Cover the ground plate with whatever you like: **Concrete** suits it, and so do **Metal Plates**."
+      },
+      "hint": {
+        "tr": "Zemin, kulübenin altındaki geniş levha.",
+        "en": "The ground plate is the wide slab below the hut."
+      },
+      "highlight": ["viewport.canvas", "material.concrete", "material.panel"],
+      "complete": {
+        "type": "scene",
+        "check": "object.look",
+        "target": "@start-5",
+        "where": {
+          "pictured": {
+            "eq": true
+          }
+        }
+      },
+      "auto": [
+        {
+          "name": "selection.set",
+          "params": {
+            "objects": ["@start-5"]
+          }
+        },
+        {
+          "name": "object.setMaterial",
+          "params": {
+            "objects": ["@start-5"],
+            "paint": {
+              "pattern": "concrete"
+            }
+          }
+        },
+        {
+          "ui": "view.materials",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "boyu",
+      "text": {
+        "tr": "Zemine tıkla, sonra **Resmin genişliği** kaydırıcısını çek. Desen büyür ya da küçülür, modelin kendisi aynı kalır.",
+        "en": "Click the ground plate, then drag the slider **Width of the picture**. The pattern becomes larger or smaller, the model itself stays as it is."
+      },
+      "hint": {
+        "tr": "**Geri Al** önceki boyu geri getirir.",
+        "en": "**Undo** brings the size before back."
+      },
+      "highlight": ["viewport.canvas", "texture.width"],
+      "complete": {
+        "type": "scene",
+        "check": "object.look",
+        "target": "@start-5",
+        "where": {
+          "pictured": {
+            "eq": true
+          },
+          "changed": {
+            "eq": true
+          }
+        }
+      },
+      "auto": [
+        {
+          "name": "selection.set",
+          "params": {
+            "objects": ["@start-5"]
+          }
+        },
+        {
+          "name": "object.setMaterial",
+          "params": {
+            "objects": ["@start-5"],
+            "paint": {
+              "change": {
+                "texture": {
+                  "adjust": {
+                    "width": 0.8
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "bak",
+      "text": {
+        "tr": "Kulüben hazır: görünümü çevir ve ışığın tuğlaların arasına nasıl düştüğüne bak. Kendi fotoğrafını ya da çizimini kaplamak istersen düğmesi **Resim Kapla**.",
+        "en": "Your hut is ready: turn the view and watch the light fall between the bricks. To cover something with a photo or a drawing of your own, use **Cover with Picture**."
+      },
+      "highlight": ["nav.orbit"],
+      "complete": {
+        "type": "manual"
+      }
+    }
+  ]
+}

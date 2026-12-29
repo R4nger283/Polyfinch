@@ -6,7 +6,7 @@
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 
-use glam::{DMat3, DVec3};
+use glam::{DMat3, DVec2, DVec3, Vec2};
 
 use super::exact;
 use crate::edit::clear_normal;
@@ -142,6 +142,8 @@ struct Surface {
     is_fixed: Vec<bool>,
     triangles: Vec<[u32; 3]>,
     face_looks: Vec<FaceLook>,
+    /// Where the corners of each triangle are in the picture; empty if there is none.
+    uvs: Vec<[DVec2; 3]>,
     is_gone: Vec<bool>,
     /// The triangles at each point; those that are gone are still among them.
     around: Vec<Vec<u32>>,
@@ -165,15 +167,22 @@ impl Surface {
             .collect();
         let mut triangles = Vec::with_capacity(old.triangle_count());
         let mut face_looks = Vec::with_capacity(old.triangle_count());
+        let mut uvs = vec![];
         for (face, corners) in old.faces().enumerate() {
             let here: Vec<_> = corners.iter().map(|&it| places[it as usize]).collect();
             let normal = clear_normal(&here, DVec3::ZERO);
+            let shown = old.uvs_of(face);
             let small: Vec<_> = here.iter().map(|it| it.as_vec3().to_array()).collect();
             triangulate(&small, normal.to_array(), |triangle| {
                 let [a, b, c] = triangle.map(|corner| corners[corner as usize]);
                 if a != b && b != c && c != a {
                     triangles.push([a, b, c]);
                     face_looks.push(old.face_look(face));
+                    if let [a, b, c] = triangle.map(|corner| shown.get(corner as usize))
+                        && let (Some(&a), Some(&b), Some(&c)) = (a, b, c)
+                    {
+                        uvs.push([a, b, c].map(|uv| Vec2::from(uv).as_dvec2()));
+                    }
                 }
             });
         }
@@ -203,6 +212,7 @@ impl Surface {
             places,
             triangles,
             face_looks,
+            uvs,
         };
         for &end in old.loose_edges().iter().flatten() {
             new.is_fixed[end as usize] = true;
@@ -372,6 +382,7 @@ impl Surface {
         for &triangle in &between {
             self.is_gone[triangle as usize] = true;
         }
+        self.pull_picture([a, b], place, &between, [&rest_a, &rest_b]);
         self.left -= between.len();
         for &triangle in &rest_b {
             for corner in &mut self.triangles[triangle as usize] {
@@ -403,6 +414,45 @@ impl Surface {
         self.around[a as usize] = all;
         for other in near {
             self.consider(key(a, other));
+        }
+    }
+
+    /// Where the two points of an edge become one, the picture is what it was at that place of the
+    /// edge. On the other side of a seam, where no triangle of the edge is, it stays with its
+    /// corner.
+    fn pull_picture(&mut self, ends: [u32; 2], place: DVec3, between: &[u32], rest: [&[u32]; 2]) {
+        if self.uvs.is_empty() {
+            return;
+        }
+        let [from, to] = ends.map(|end| self.places[end as usize]);
+        let way = to - from;
+        let share = (place - from).dot(way) / way.length_squared();
+        let share = if share.is_finite() {
+            share.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        // Of every triangle that goes, the two ends of the edge.
+        let shown = between.iter().filter_map(|&triangle| {
+            let corners = self.triangles[triangle as usize];
+            let uv = |end: u32| {
+                let corner = corners.iter().position(|&it| it == end)?;
+                Some(self.uvs[triangle as usize][corner])
+            };
+            Some([uv(ends[0])?, uv(ends[1])?])
+        });
+        let shown: Vec<_> = shown.collect();
+        for (side, triangles) in rest.into_iter().enumerate() {
+            for &triangle in triangles {
+                let corners = self.triangles[triangle as usize];
+                let Some(corner) = corners.iter().position(|&it| it == ends[side]) else {
+                    continue;
+                };
+                let uv = &mut self.uvs[triangle as usize][corner];
+                if let Some([a, b]) = shown.iter().find(|pair| pair[side] == *uv) {
+                    *uv = a.lerp(*b, share);
+                }
+            }
         }
     }
 
@@ -457,6 +507,8 @@ impl Surface {
         let mesh = MeshData::new(points, starts, corners)?
             .with_loose_edges(edges.collect())?
             .with_face_looks(face_looks)?;
-        Ok(mesh.with_edge_looks(looks)?)
+        let uvs = left.iter().filter_map(|&it| self.uvs.get(it));
+        let uvs = uvs.flatten().map(|uv| uv.as_vec2().to_array());
+        Ok(mesh.with_edge_looks(looks)?.with_uvs(uvs.collect())?)
     }
 }

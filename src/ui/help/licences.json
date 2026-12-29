@@ -722,12 +722,20 @@
       "text": 4
     },
     {
+      "name": "fdeflate",
+      "version": "0.3.7",
+      "kind": "program",
+      "licence": "MIT OR Apache-2.0",
+      "source": "https://github.com/image-rs/fdeflate",
+      "text": 36
+    },
+    {
       "name": "fern",
       "version": "0.7.1",
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/daboross/fern",
-      "text": 36
+      "text": 37
     },
     {
       "name": "field-offset",
@@ -735,7 +743,15 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/Diggsey/rust-field-offset",
-      "text": 37
+      "text": 38
+    },
+    {
+      "name": "flate2",
+      "version": "1.1.11",
+      "kind": "program",
+      "licence": "MIT OR Apache-2.0",
+      "source": "https://github.com/rust-lang/flate2-rs",
+      "text": 39
     },
     {
       "name": "float-cmp",
@@ -743,7 +759,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/mikedilger/float-cmp",
-      "text": 38
+      "text": 40
     },
     {
       "name": "fnv",
@@ -751,7 +767,7 @@
       "kind": "program",
       "licence": "Apache-2.0 / MIT",
       "source": "https://github.com/servo/rust-fnv",
-      "text": 39
+      "text": 41
     },
     {
       "name": "form_urlencoded",
@@ -759,7 +775,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/servo/rust-url",
-      "text": 40
+      "text": 42
     },
     {
       "name": "futures-channel",
@@ -767,7 +783,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/rust-lang/futures-rs",
-      "text": 41
+      "text": 43
     },
     {
       "name": "futures-core",
@@ -775,7 +791,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/rust-lang/futures-rs",
-      "text": 41
+      "text": 43
     },
     {
       "name": "futures-executor",
@@ -783,7 +799,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/rust-lang/futures-rs",
-      "text": 41
+      "text": 43
     },
     {
       "name": "futures-io",
@@ -791,7 +807,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/rust-lang/futures-rs",
-      "text": 41
+      "text": 43
     },
     {
       "name": "futures-lite",
@@ -807,7 +823,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/rust-lang/futures-rs",
-      "text": 41
+      "text": 43
     },
     {
       "name": "futures-task",
@@ -815,7 +831,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/rust-lang/futures-rs",
-      "text": 41
+      "text": 43
     },
     {
       "name": "futures-util",
@@ -823,7 +839,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/rust-lang/futures-rs",
-      "text": 41
+      "text": 43
     },
     {
       "name": "gdk",
@@ -887,7 +903,7 @@
       "kind": "interface",
       "licence": "MIT",
       "source": "https://github.com/theKashey/get-nonce",
-      "text": 42
+      "text": 44
     },
     {
       "name": "getrandom",
@@ -895,7 +911,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/rust-random/getrandom",
-      "text": 43
+      "text": 45
     },
     {
       "name": "getrandom",
@@ -903,7 +919,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/rust-random/getrandom",
-      "text": 44
+      "text": 46
     },
     {
       "name": "getrandom",
@@ -911,7 +927,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/rust-random/getrandom",
-      "text": 45
+      "text": 47
     },
     {
       "name": "gio",
@@ -991,7 +1007,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/rust-lang/hashbrown",
-      "text": 46
+      "text": 48
     },
     {
       "name": "hex",
@@ -999,7 +1015,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/KokaKiwi/rust-hex",
-      "text": 47
+      "text": 49
     },
     {
       "name": "html-parse-stringify",
@@ -1007,7 +1023,7 @@
       "kind": "interface",
       "licence": "MIT",
       "source": "https://github.com/i18next/html-parse-stringify",
-      "text": 48
+      "text": 50
     },
     {
       "name": "http",
@@ -1015,7 +1031,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/hyperium/http",
-      "text": 49
+      "text": 51
     },
     {
       "name": "http-body",
@@ -1023,7 +1039,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/hyperium/http-body",
-      "text": 50
+      "text": 52
     },
     {
       "name": "http-body-util",
@@ -1031,7 +1047,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/hyperium/http-body",
-      "text": 50
+      "text": 52
     },
     {
       "name": "httparse",
@@ -1039,7 +1055,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/seanmonstar/httparse",
-      "text": 51
+      "text": 53
     },
     {
       "name": "hyper",
@@ -1047,7 +1063,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/hyperium/hyper",
-      "text": 52
+      "text": 54
     },
     {
       "name": "hyper-rustls",
@@ -1055,7 +1071,7 @@
       "kind": "program",
       "licence": "Apache-2.0 OR ISC OR MIT",
       "source": "https://github.com/rustls/hyper-rustls",
-      "text": 53
+      "text": 55
     },
     {
       "name": "hyper-tls",
@@ -1063,7 +1079,7 @@
       "kind": "program",
       "licence": "MIT/Apache-2.0",
       "source": "https://github.com/hyperium/hyper-tls",
-      "text": 54
+      "text": 56
     },
     {
       "name": "hyper-util",
@@ -1071,7 +1087,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/hyperium/hyper-util",
-      "text": 55
+      "text": 57
     },
     {
       "name": "i18next",
@@ -1079,7 +1095,7 @@
       "kind": "interface",
       "licence": "MIT",
       "source": "https://github.com/i18next/i18next",
-      "text": 56
+      "text": 58
     },
     {
       "name": "icu_collections",
@@ -1087,7 +1103,7 @@
       "kind": "program",
       "licence": "Unicode-3.0",
       "source": "https://github.com/unicode-org/icu4x",
-      "text": 57
+      "text": 59
     },
     {
       "name": "icu_locale_core",
@@ -1095,7 +1111,7 @@
       "kind": "program",
       "licence": "Unicode-3.0",
       "source": "https://github.com/unicode-org/icu4x",
-      "text": 57
+      "text": 59
     },
     {
       "name": "icu_normalizer",
@@ -1103,7 +1119,7 @@
       "kind": "program",
       "licence": "Unicode-3.0",
       "source": "https://github.com/unicode-org/icu4x",
-      "text": 57
+      "text": 59
     },
     {
       "name": "icu_normalizer_data",
@@ -1111,7 +1127,7 @@
       "kind": "program",
       "licence": "Unicode-3.0",
       "source": "https://github.com/unicode-org/icu4x",
-      "text": 57
+      "text": 59
     },
     {
       "name": "icu_properties",
@@ -1119,7 +1135,7 @@
       "kind": "program",
       "licence": "Unicode-3.0",
       "source": "https://github.com/unicode-org/icu4x",
-      "text": 57
+      "text": 59
     },
     {
       "name": "icu_properties_data",
@@ -1127,7 +1143,7 @@
       "kind": "program",
       "licence": "Unicode-3.0",
       "source": "https://github.com/unicode-org/icu4x",
-      "text": 57
+      "text": 59
     },
     {
       "name": "icu_provider",
@@ -1135,7 +1151,7 @@
       "kind": "program",
       "licence": "Unicode-3.0",
       "source": "https://github.com/unicode-org/icu4x",
-      "text": 57
+      "text": 59
     },
     {
       "name": "idna",
@@ -1151,7 +1167,7 @@
       "kind": "program",
       "licence": "Apache-2.0 OR MIT",
       "source": "https://github.com/hsivonen/idna_adapter",
-      "text": 58
+      "text": 60
     },
     {
       "name": "imagesize",
@@ -1159,7 +1175,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/Roughsketch/imagesize",
-      "text": 59
+      "text": 61
     },
     {
       "name": "indexmap",
@@ -1167,7 +1183,7 @@
       "kind": "program",
       "licence": "Apache-2.0 OR MIT",
       "source": "https://github.com/indexmap-rs/indexmap",
-      "text": 60
+      "text": 62
     },
     {
       "name": "infer",
@@ -1175,7 +1191,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/bojand/infer",
-      "text": 61
+      "text": 63
     },
     {
       "name": "ipnet",
@@ -1183,7 +1199,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/krisprice/ipnet",
-      "text": 62
+      "text": 64
     },
     {
       "name": "itoa",
@@ -1199,7 +1215,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/tauri-apps/javascriptcore-rs",
-      "text": 63
+      "text": 65
     },
     {
       "name": "javascriptcore-rs-sys",
@@ -1207,7 +1223,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/tauri-apps/javascriptcore-rs",
-      "text": 64
+      "text": 66
     },
     {
       "name": "json-patch",
@@ -1215,7 +1231,7 @@
       "kind": "program",
       "licence": "MIT/Apache-2.0",
       "source": "https://github.com/idubrov/json-patch",
-      "text": 65
+      "text": 67
     },
     {
       "name": "jsonptr",
@@ -1223,7 +1239,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/chanced/jsonptr",
-      "text": 66
+      "text": 68
     },
     {
       "name": "keyboard-types",
@@ -1231,7 +1247,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/rust-windowing/keyboard-types",
-      "text": 67
+      "text": 69
     },
     {
       "name": "kurbo",
@@ -1239,7 +1255,7 @@
       "kind": "program",
       "licence": "Apache-2.0 OR MIT",
       "source": "https://github.com/linebender/kurbo",
-      "text": 68
+      "text": 70
     },
     {
       "name": "libc",
@@ -1247,7 +1263,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/rust-lang/libc",
-      "text": 69
+      "text": 71
     },
     {
       "name": "libdbus-sys",
@@ -1271,7 +1287,7 @@
       "kind": "program",
       "licence": "Unicode-3.0",
       "source": "https://github.com/unicode-org/icu4x",
-      "text": 57
+      "text": 59
     },
     {
       "name": "lock_api",
@@ -1279,7 +1295,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/Amanieu/parking_lot",
-      "text": 70
+      "text": 72
     },
     {
       "name": "log",
@@ -1295,7 +1311,7 @@
       "kind": "interface",
       "licence": "ISC",
       "source": "https://github.com/lucide-icons/lucide",
-      "text": 71
+      "text": 73
     },
     {
       "name": "manifold-rust",
@@ -1303,7 +1319,7 @@
       "kind": "program",
       "licence": "Apache-2.0",
       "source": "https://github.com/larsbrubaker/manifold-rust",
-      "text": 72
+      "text": 74
     },
     {
       "name": "memchr",
@@ -1319,7 +1335,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/Gilnaa/memoffset",
-      "text": 73
+      "text": 75
     },
     {
       "name": "Microsoft Edge WebView2 loader",
@@ -1327,7 +1343,7 @@
       "kind": "program",
       "licence": "BSD-3-Clause",
       "source": "https://www.nuget.org/packages/Microsoft.Web.WebView2",
-      "text": 74
+      "text": 76
     },
     {
       "name": "mime",
@@ -1335,7 +1351,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/hyperium/mime",
-      "text": 75
+      "text": 77
     },
     {
       "name": "minisign-verify",
@@ -1343,7 +1359,15 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/jedisct1/rust-minisign-verify",
-      "text": 76
+      "text": 78
+    },
+    {
+      "name": "miniz_oxide",
+      "version": "0.8.9",
+      "kind": "program",
+      "licence": "MIT OR Zlib OR Apache-2.0",
+      "source": "https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide",
+      "text": 79
     },
     {
       "name": "miniz_oxide",
@@ -1351,7 +1375,7 @@
       "kind": "program",
       "licence": "MIT OR Zlib OR Apache-2.0",
       "source": "https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide",
-      "text": 77
+      "text": 79
     },
     {
       "name": "mio",
@@ -1359,7 +1383,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/tokio-rs/mio",
-      "text": 78
+      "text": 80
     },
     {
       "name": "muda",
@@ -1367,7 +1391,7 @@
       "kind": "program",
       "licence": "Apache-2.0 OR MIT",
       "source": "https://github.com/tauri-apps/muda",
-      "text": 79
+      "text": 81
     },
     {
       "name": "native-tls",
@@ -1375,7 +1399,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/rust-native-tls/rust-native-tls",
-      "text": 80
+      "text": 82
     },
     {
       "name": "num-conv",
@@ -1383,7 +1407,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/jhpratt/num-conv",
-      "text": 81
+      "text": 83
     },
     {
       "name": "num-modular",
@@ -1391,7 +1415,7 @@
       "kind": "program",
       "licence": "Apache-2.0",
       "source": "https://github.com/cmpute/num-modular",
-      "text": 82
+      "text": 84
     },
     {
       "name": "num-traits",
@@ -1407,7 +1431,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/jhpratt/num_threads",
-      "text": 83
+      "text": 85
     },
     {
       "name": "once_cell",
@@ -1431,7 +1455,7 @@
       "kind": "program",
       "licence": "MPL-2.0",
       "source": "https://github.com/soc/option-ext",
-      "text": 84
+      "text": 86
     },
     {
       "name": "ordered-stream",
@@ -1471,7 +1495,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/Amanieu/parking_lot",
-      "text": 70
+      "text": 72
     },
     {
       "name": "parking_lot_core",
@@ -1479,7 +1503,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/Amanieu/parking_lot",
-      "text": 70
+      "text": 72
     },
     {
       "name": "percent-encoding",
@@ -1495,7 +1519,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/rust-phf/rust-phf",
-      "text": 85
+      "text": 87
     },
     {
       "name": "phf_shared",
@@ -1503,7 +1527,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/rust-phf/rust-phf",
-      "text": 85
+      "text": 87
     },
     {
       "name": "pico-args",
@@ -1511,7 +1535,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/RazrFalcon/pico-args",
-      "text": 86
+      "text": 88
     },
     {
       "name": "pin-project-lite",
@@ -1535,7 +1559,15 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/ebarnard/rust-plist/",
-      "text": 87
+      "text": 89
+    },
+    {
+      "name": "png",
+      "version": "0.18.1",
+      "kind": "program",
+      "licence": "MIT OR Apache-2.0",
+      "source": "https://github.com/image-rs/image-png",
+      "text": 90
     },
     {
       "name": "polling",
@@ -1551,7 +1583,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/linebender/kurbo",
-      "text": 68
+      "text": 70
     },
     {
       "name": "potential_utf",
@@ -1559,7 +1591,7 @@
       "kind": "program",
       "licence": "Unicode-3.0",
       "source": "https://github.com/unicode-org/icu4x",
-      "text": 57
+      "text": 59
     },
     {
       "name": "powerfmt",
@@ -1567,7 +1599,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/jhpratt/powerfmt",
-      "text": 88
+      "text": 91
     },
     {
       "name": "proc-macro2",
@@ -1583,7 +1615,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/tafia/quick-xml",
-      "text": 89
+      "text": 92
     },
     {
       "name": "quote",
@@ -1599,7 +1631,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0 OR Zlib",
       "source": "https://github.com/rust-windowing/raw-window-handle",
-      "text": 90
+      "text": 93
     },
     {
       "name": "react",
@@ -1607,7 +1639,7 @@
       "kind": "interface",
       "licence": "MIT",
       "source": "https://github.com/react/react",
-      "text": 91
+      "text": 94
     },
     {
       "name": "react-dom",
@@ -1615,7 +1647,7 @@
       "kind": "interface",
       "licence": "MIT",
       "source": "https://github.com/react/react",
-      "text": 91
+      "text": 94
     },
     {
       "name": "react-i18next",
@@ -1623,7 +1655,7 @@
       "kind": "interface",
       "licence": "MIT",
       "source": "https://github.com/i18next/react-i18next",
-      "text": 92
+      "text": 95
     },
     {
       "name": "react-remove-scroll",
@@ -1631,7 +1663,7 @@
       "kind": "interface",
       "licence": "MIT",
       "source": "https://github.com/theKashey/react-remove-scroll",
-      "text": 93
+      "text": 96
     },
     {
       "name": "react-remove-scroll-bar",
@@ -1639,7 +1671,7 @@
       "kind": "interface",
       "licence": "MIT",
       "source": "https://github.com/theKashey/react-remove-scroll-bar",
-      "text": 94
+      "text": 97
     },
     {
       "name": "react-style-singleton",
@@ -1647,7 +1679,7 @@
       "kind": "interface",
       "licence": "MIT",
       "source": "https://github.com/theKashey/react-style-singleton",
-      "text": 93
+      "text": 96
     },
     {
       "name": "regex",
@@ -1679,7 +1711,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/seanmonstar/reqwest",
-      "text": 95
+      "text": 98
     },
     {
       "name": "rfd",
@@ -1687,7 +1719,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/PolyMeilex/rfd",
-      "text": 96
+      "text": 99
     },
     {
       "name": "ring",
@@ -1695,7 +1727,7 @@
       "kind": "program",
       "licence": "Apache-2.0 AND ISC",
       "source": "https://github.com/briansmith/ring",
-      "text": 97
+      "text": 100
     },
     {
       "name": "rolldown",
@@ -1703,7 +1735,7 @@
       "kind": "interface",
       "licence": "MIT",
       "source": "https://github.com/rolldown/rolldown",
-      "text": 98
+      "text": 101
     },
     {
       "name": "roxmltree",
@@ -1711,7 +1743,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/RazrFalcon/roxmltree",
-      "text": 99
+      "text": 102
     },
     {
       "name": "Rust standard library",
@@ -1719,7 +1751,7 @@
       "kind": "program",
       "licence": "(MIT OR Apache-2.0) AND Unicode-3.0",
       "source": "https://github.com/rust-lang/rust",
-      "text": 100,
+      "text": 103,
       "isStandard": true
     },
     {
@@ -1744,7 +1776,7 @@
       "kind": "program",
       "licence": "Apache-2.0 OR ISC OR MIT",
       "source": "https://github.com/rustls/rustls",
-      "text": 53
+      "text": 55
     },
     {
       "name": "rustls-native-certs",
@@ -1752,7 +1784,7 @@
       "kind": "program",
       "licence": "Apache-2.0 OR ISC OR MIT",
       "source": "https://github.com/rustls/rustls-native-certs",
-      "text": 53
+      "text": 55
     },
     {
       "name": "rustls-pki-types",
@@ -1760,7 +1792,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/rustls/pki-types",
-      "text": 101
+      "text": 104
     },
     {
       "name": "rustls-platform-verifier",
@@ -1768,7 +1800,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/rustls/rustls-platform-verifier",
-      "text": 102
+      "text": 105
     },
     {
       "name": "rustls-webpki",
@@ -1776,7 +1808,7 @@
       "kind": "program",
       "licence": "ISC",
       "source": "https://github.com/rustls/webpki",
-      "text": 103
+      "text": 106
     },
     {
       "name": "same-file",
@@ -1784,7 +1816,7 @@
       "kind": "program",
       "licence": "Unlicense/MIT",
       "source": "https://github.com/BurntSushi/same-file",
-      "text": 104
+      "text": 107
     },
     {
       "name": "schannel",
@@ -1792,7 +1824,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/steffengy/schannel-rs",
-      "text": 105
+      "text": 108
     },
     {
       "name": "scheduler",
@@ -1800,7 +1832,7 @@
       "kind": "interface",
       "licence": "MIT",
       "source": "https://github.com/react/react",
-      "text": 91
+      "text": 94
     },
     {
       "name": "scopeguard",
@@ -1808,7 +1840,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/bluss/scopeguard",
-      "text": 106
+      "text": 109
     },
     {
       "name": "semver",
@@ -1856,7 +1888,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/toml-rs/toml",
-      "text": 107
+      "text": 110
     },
     {
       "name": "serde_with",
@@ -1864,7 +1896,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/jonasbb/serde_with/",
-      "text": 108
+      "text": 111
     },
     {
       "name": "serialize-to-javascript",
@@ -1872,7 +1904,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/chippers/serialize-to-javascript",
-      "text": 109
+      "text": 112
     },
     {
       "name": "signal-hook-registry",
@@ -1880,7 +1912,15 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/vorner/signal-hook",
-      "text": 110
+      "text": 113
+    },
+    {
+      "name": "simd-adler32",
+      "version": "0.3.10",
+      "kind": "program",
+      "licence": "MIT",
+      "source": "https://github.com/mcountryman/simd-adler32",
+      "text": 114
     },
     {
       "name": "simplecss",
@@ -1888,7 +1928,7 @@
       "kind": "program",
       "licence": "Apache-2.0 OR MIT",
       "source": "https://github.com/linebender/simplecss",
-      "text": 111
+      "text": 115
     },
     {
       "name": "siphasher",
@@ -1904,7 +1944,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/tokio-rs/slab",
-      "text": 112
+      "text": 116
     },
     {
       "name": "smallvec",
@@ -1912,7 +1952,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/smallvec/smallvec",
-      "text": 113
+      "text": 117
     },
     {
       "name": "socket2",
@@ -1928,7 +1968,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://gitlab.gnome.org/World/Rust/soup3-rs",
-      "text": 64
+      "text": 66
     },
     {
       "name": "soup3-sys",
@@ -1936,7 +1976,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://gitlab.gnome.org/World/Rust/soup3-rs",
-      "text": 64
+      "text": 66
     },
     {
       "name": "stable_deref_trait",
@@ -1944,7 +1984,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/storyyeller/stable_deref_trait",
-      "text": 114
+      "text": 118
     },
     {
       "name": "static_assertions",
@@ -1952,7 +1992,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/nvzqz/static-assertions-rs",
-      "text": 115
+      "text": 119
     },
     {
       "name": "strict-num",
@@ -1960,7 +2000,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/RazrFalcon/strict-num",
-      "text": 116
+      "text": 120
     },
     {
       "name": "subtle",
@@ -1968,7 +2008,7 @@
       "kind": "program",
       "licence": "BSD-3-Clause",
       "source": "https://github.com/dalek-cryptography/subtle",
-      "text": 117
+      "text": 121
     },
     {
       "name": "svgtypes",
@@ -1976,7 +2016,7 @@
       "kind": "program",
       "licence": "Apache-2.0 OR MIT",
       "source": "https://github.com/linebender/svgtypes",
-      "text": 118
+      "text": 122
     },
     {
       "name": "syn",
@@ -2000,7 +2040,7 @@
       "kind": "interface",
       "licence": "MIT",
       "source": "https://github.com/tailwindlabs/tailwindcss",
-      "text": 119
+      "text": 123
     },
     {
       "name": "tao",
@@ -2008,7 +2048,7 @@
       "kind": "program",
       "licence": "Apache-2.0",
       "source": "https://github.com/tauri-apps/tao",
-      "text": 120
+      "text": 124
     },
     {
       "name": "tauri",
@@ -2032,7 +2072,7 @@
       "kind": "program",
       "licence": "Apache-2.0 OR MIT",
       "source": "https://github.com/tauri-apps/plugins-workspace",
-      "text": 121
+      "text": 125
     },
     {
       "name": "tauri-plugin-updater",
@@ -2072,7 +2112,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/Stebalien/tempfile",
-      "text": 122
+      "text": 126
     },
     {
       "name": "thiserror",
@@ -2088,7 +2128,7 @@
       "kind": "interface",
       "licence": "MIT",
       "source": "https://github.com/mrdoob/three.js",
-      "text": 123
+      "text": 127
     },
     {
       "name": "time",
@@ -2096,7 +2136,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/time-rs/time",
-      "text": 124
+      "text": 128
     },
     {
       "name": "time-core",
@@ -2104,7 +2144,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/time-rs/time",
-      "text": 124
+      "text": 128
     },
     {
       "name": "tiny-skia-path",
@@ -2112,7 +2152,7 @@
       "kind": "program",
       "licence": "BSD-3-Clause",
       "source": "https://github.com/linebender/tiny-skia/tree/master/path",
-      "text": 125
+      "text": 129
     },
     {
       "name": "tinystr",
@@ -2120,7 +2160,7 @@
       "kind": "program",
       "licence": "Unicode-3.0",
       "source": "https://github.com/unicode-org/icu4x",
-      "text": 57
+      "text": 59
     },
     {
       "name": "tokio",
@@ -2128,7 +2168,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/tokio-rs/tokio",
-      "text": 126
+      "text": 130
     },
     {
       "name": "tokio-native-tls",
@@ -2136,7 +2176,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/tokio-rs/tls",
-      "text": 127
+      "text": 131
     },
     {
       "name": "tokio-rustls",
@@ -2144,7 +2184,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/rustls/tokio-rustls",
-      "text": 128
+      "text": 132
     },
     {
       "name": "tokio-util",
@@ -2152,7 +2192,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/tokio-rs/tokio",
-      "text": 126
+      "text": 130
     },
     {
       "name": "toml",
@@ -2160,7 +2200,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/toml-rs/toml",
-      "text": 107
+      "text": 110
     },
     {
       "name": "toml_datetime",
@@ -2168,7 +2208,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/toml-rs/toml",
-      "text": 107
+      "text": 110
     },
     {
       "name": "toml_parser",
@@ -2176,7 +2216,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/toml-rs/toml",
-      "text": 107
+      "text": 110
     },
     {
       "name": "toml_writer",
@@ -2184,7 +2224,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/toml-rs/toml",
-      "text": 107
+      "text": 110
     },
     {
       "name": "tower",
@@ -2192,7 +2232,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/tower-rs/tower",
-      "text": 129
+      "text": 133
     },
     {
       "name": "tower-http",
@@ -2200,7 +2240,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/tower-rs/tower-http",
-      "text": 130
+      "text": 134
     },
     {
       "name": "tower-layer",
@@ -2208,7 +2248,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/tower-rs/tower",
-      "text": 129
+      "text": 133
     },
     {
       "name": "tower-service",
@@ -2216,7 +2256,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/tower-rs/tower",
-      "text": 129
+      "text": 133
     },
     {
       "name": "tracing",
@@ -2224,7 +2264,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/tokio-rs/tracing",
-      "text": 127
+      "text": 131
     },
     {
       "name": "tracing-core",
@@ -2232,7 +2272,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/tokio-rs/tracing",
-      "text": 127
+      "text": 131
     },
     {
       "name": "try-lock",
@@ -2240,7 +2280,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/seanmonstar/try-lock",
-      "text": 131
+      "text": 135
     },
     {
       "name": "tslib",
@@ -2248,7 +2288,7 @@
       "kind": "interface",
       "licence": "0BSD",
       "source": "https://github.com/Microsoft/tslib",
-      "text": 132
+      "text": 136
     },
     {
       "name": "ttf-parser",
@@ -2256,7 +2296,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/harfbuzz/ttf-parser",
-      "text": 118
+      "text": 122
     },
     {
       "name": "typeid",
@@ -2272,7 +2312,7 @@
       "kind": "program",
       "licence": "(MIT OR Apache-2.0) AND Unicode-3.0",
       "source": "https://github.com/dtolnay/unicode-ident",
-      "text": 133
+      "text": 137
     },
     {
       "name": "unicode-segmentation",
@@ -2280,7 +2320,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/unicode-rs/unicode-segmentation",
-      "text": 134
+      "text": 138
     },
     {
       "name": "untrusted",
@@ -2288,7 +2328,7 @@
       "kind": "program",
       "licence": "ISC",
       "source": "https://github.com/briansmith/untrusted",
-      "text": 135
+      "text": 139
     },
     {
       "name": "url",
@@ -2304,7 +2344,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/denoland/rust-urlpattern",
-      "text": 136
+      "text": 140
     },
     {
       "name": "use-callback-ref",
@@ -2312,7 +2352,7 @@
       "kind": "interface",
       "licence": "MIT",
       "source": "https://github.com/theKashey/use-callback-ref/",
-      "text": 93
+      "text": 96
     },
     {
       "name": "use-sidecar",
@@ -2320,7 +2360,7 @@
       "kind": "interface",
       "licence": "MIT",
       "source": "https://github.com/theKashey/use-sidecar",
-      "text": 93
+      "text": 96
     },
     {
       "name": "usvg",
@@ -2328,7 +2368,7 @@
       "kind": "program",
       "licence": "Apache-2.0 OR MIT",
       "source": "https://github.com/linebender/resvg",
-      "text": 137
+      "text": 141
     },
     {
       "name": "utf8_iter",
@@ -2336,7 +2376,7 @@
       "kind": "program",
       "licence": "Apache-2.0 OR MIT",
       "source": "https://github.com/hsivonen/utf8_iter",
-      "text": 138
+      "text": 142
     },
     {
       "name": "utf_types",
@@ -2344,7 +2384,7 @@
       "kind": "program",
       "licence": "Apache-2.0 OR MIT",
       "source": "https://github.com/hsivonen/utf_types",
-      "text": 138
+      "text": 142
     },
     {
       "name": "uuid",
@@ -2352,7 +2392,7 @@
       "kind": "program",
       "licence": "Apache-2.0 OR MIT",
       "source": "https://github.com/uuid-rs/uuid",
-      "text": 139
+      "text": 143
     },
     {
       "name": "vite",
@@ -2360,7 +2400,7 @@
       "kind": "interface",
       "licence": "MIT",
       "source": "https://github.com/vitejs/vite",
-      "text": 140
+      "text": 144
     },
     {
       "name": "walkdir",
@@ -2376,7 +2416,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/seanmonstar/want",
-      "text": 141
+      "text": 145
     },
     {
       "name": "wasm-bindgen",
@@ -2400,7 +2440,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/daxpedda/web-time",
-      "text": 142
+      "text": 146
     },
     {
       "name": "webkit2gtk",
@@ -2408,7 +2448,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/tauri-apps/webkit2gtk-rs",
-      "text": 143
+      "text": 147
     },
     {
       "name": "webkit2gtk-sys",
@@ -2416,7 +2456,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/tauri-apps/webkit2gtk-rs",
-      "text": 144
+      "text": 148
     },
     {
       "name": "webview2-com",
@@ -2424,7 +2464,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/wravery/webview2-rs",
-      "text": 145,
+      "text": 149,
       "isStandard": true
     },
     {
@@ -2433,7 +2473,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/wravery/webview2-rs",
-      "text": 146,
+      "text": 150,
       "isStandard": true
     },
     {
@@ -2442,7 +2482,7 @@
       "kind": "program",
       "licence": "Unlicense OR MIT",
       "source": "https://github.com/BurntSushi/winapi-util",
-      "text": 104
+      "text": 107
     },
     {
       "name": "window-vibrancy",
@@ -2450,7 +2490,7 @@
       "kind": "program",
       "licence": "Apache-2.0 OR MIT",
       "source": "https://github.com/tauri-apps/tauri-plugin-vibrancy",
-      "text": 147
+      "text": 151
     },
     {
       "name": "windows",
@@ -2458,7 +2498,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/microsoft/windows-rs",
-      "text": 148
+      "text": 152
     },
     {
       "name": "windows-collections",
@@ -2466,7 +2506,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/microsoft/windows-rs",
-      "text": 148
+      "text": 152
     },
     {
       "name": "windows-core",
@@ -2474,7 +2514,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/microsoft/windows-rs",
-      "text": 148
+      "text": 152
     },
     {
       "name": "windows-future",
@@ -2482,7 +2522,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/microsoft/windows-rs",
-      "text": 148
+      "text": 152
     },
     {
       "name": "windows-link",
@@ -2490,7 +2530,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/microsoft/windows-rs",
-      "text": 148
+      "text": 152
     },
     {
       "name": "windows-link",
@@ -2498,7 +2538,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/microsoft/windows-rs",
-      "text": 148
+      "text": 152
     },
     {
       "name": "windows-numerics",
@@ -2506,7 +2546,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/microsoft/windows-rs",
-      "text": 148
+      "text": 152
     },
     {
       "name": "windows-result",
@@ -2514,7 +2554,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/microsoft/windows-rs",
-      "text": 148
+      "text": 152
     },
     {
       "name": "windows-strings",
@@ -2522,7 +2562,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/microsoft/windows-rs",
-      "text": 148
+      "text": 152
     },
     {
       "name": "windows-sys",
@@ -2530,7 +2570,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/microsoft/windows-rs",
-      "text": 148
+      "text": 152
     },
     {
       "name": "windows-sys",
@@ -2538,7 +2578,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/microsoft/windows-rs",
-      "text": 148
+      "text": 152
     },
     {
       "name": "windows-threading",
@@ -2546,7 +2586,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/microsoft/windows-rs",
-      "text": 148
+      "text": 152
     },
     {
       "name": "windows-version",
@@ -2554,7 +2594,7 @@
       "kind": "program",
       "licence": "MIT OR Apache-2.0",
       "source": "https://github.com/microsoft/windows-rs",
-      "text": 148
+      "text": 152
     },
     {
       "name": "winnow",
@@ -2562,7 +2602,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/winnow-rs/winnow",
-      "text": 149
+      "text": 153
     },
     {
       "name": "writeable",
@@ -2570,7 +2610,7 @@
       "kind": "program",
       "licence": "Unicode-3.0",
       "source": "https://github.com/unicode-org/icu4x",
-      "text": 57
+      "text": 59
     },
     {
       "name": "wry",
@@ -2578,7 +2618,7 @@
       "kind": "program",
       "licence": "Apache-2.0 OR MIT",
       "source": "https://github.com/tauri-apps/wry",
-      "text": 150
+      "text": 154
     },
     {
       "name": "x11",
@@ -2602,7 +2642,7 @@
       "kind": "program",
       "licence": "Unicode-3.0",
       "source": "https://github.com/unicode-org/icu4x",
-      "text": 57
+      "text": 59
     },
     {
       "name": "zbus",
@@ -2610,7 +2650,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/z-galaxy/zbus/",
-      "text": 151
+      "text": 155
     },
     {
       "name": "zbus_names",
@@ -2618,7 +2658,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/z-galaxy/zbus/",
-      "text": 151
+      "text": 155
     },
     {
       "name": "zcheapstr",
@@ -2626,7 +2666,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/z-galaxy/zcheapstr/",
-      "text": 152
+      "text": 156
     },
     {
       "name": "zerofrom",
@@ -2634,7 +2674,7 @@
       "kind": "program",
       "licence": "Unicode-3.0",
       "source": "https://github.com/unicode-org/icu4x",
-      "text": 57
+      "text": 59
     },
     {
       "name": "zeroize",
@@ -2642,7 +2682,7 @@
       "kind": "program",
       "licence": "Apache-2.0 OR MIT",
       "source": "https://github.com/RustCrypto/utils",
-      "text": 153
+      "text": 157
     },
     {
       "name": "zerotrie",
@@ -2650,7 +2690,7 @@
       "kind": "program",
       "licence": "Unicode-3.0",
       "source": "https://github.com/unicode-org/icu4x",
-      "text": 57
+      "text": 59
     },
     {
       "name": "zerovec",
@@ -2658,7 +2698,7 @@
       "kind": "program",
       "licence": "Unicode-3.0",
       "source": "https://github.com/unicode-org/icu4x",
-      "text": 57
+      "text": 59
     },
     {
       "name": "zmij",
@@ -2669,12 +2709,28 @@
       "text": 4
     },
     {
+      "name": "zune-core",
+      "version": "0.5.6",
+      "kind": "program",
+      "licence": "MIT OR Apache-2.0 OR Zlib",
+      "source": "https://github.com/etemesi254/zune-image",
+      "text": 158
+    },
+    {
+      "name": "zune-jpeg",
+      "version": "0.5.19",
+      "kind": "program",
+      "licence": "MIT OR Apache-2.0 OR Zlib",
+      "source": "https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg",
+      "text": 158
+    },
+    {
       "name": "zustand",
       "version": "5.1.1",
       "kind": "interface",
       "licence": "MIT",
       "source": "https://github.com/pmndrs/zustand",
-      "text": 154
+      "text": 159
     },
     {
       "name": "zvariant",
@@ -2682,7 +2738,7 @@
       "kind": "program",
       "licence": "MIT",
       "source": "https://github.com/z-galaxy/zbus/",
-      "text": 151
+      "text": 155
     },
     {
       "name": "zvariant_utils",
@@ -2730,8 +2786,10 @@
     "Copyright (c) 2017-2023 Maik Klein, Maja Kądziołka\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
     "Copyright (c) 2016--2023\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
     "Copyright (c) 2014 Chris Wong\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
+    "MIT License\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
     "Copyright (c) 2014-2017 David Ross\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
     "MIT License\n\nCopyright (c) 2016-2021 Diggory Blake, and other contributors.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+    "Copyright (c) 2014-2026 Alex Crichton\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
     "Copyright (c) 2014-2020 Optimal Computing (NZ) Ltd\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of\nthis software and associated documentation files (the \"Software\"), to deal in\nthe Software without restriction, including without limitation the rights to\nuse, copy, modify, merge, publish, distribute, sublicense, and/or sell copies\nof the Software, and to permit persons to whom the Software is furnished to do\nso, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING\nFROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS\nIN THE SOFTWARE.",
     "Copyright (c) 2017 Contributors\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
     "Copyright (c) 2013-2016 The rust-url developers\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
@@ -2782,6 +2840,7 @@
     "The MIT License (MIT)\n\nCopyright (c) 2014-2022 Steven Fackler, Yuki Okushi\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of\nthis software and associated documentation files (the \"Software\"), to deal in\nthe Software without restriction, including without limitation the rights to\nuse, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software is furnished to do so,\nsubject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS\nFOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR\nCOPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER\nIN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN\nCONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
     "Copyright (c) 2019 Yevhenii Reizner\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in\nall copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN\nTHE SOFTWARE.",
     "Copyright (c) 2015 Edward Barnard\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+    "Copyright (c) 2015 nwin\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
     "Copyright (c) 2023 Jacob Pratt et al.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
     "The MIT License (MIT)\n\nCopyright (c) 2016 Johann Tuffe\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\n\nThe above copyright notice and this permission notice shall be included in\nall copies or substantial portions of the Software.\n\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN\nTHE SOFTWARE.",
     "MIT License\n\nCopyright (c) 2019 Osspial\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
@@ -2805,6 +2864,7 @@
     "Copyright (c) 2015\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
     "MIT License\n\nCopyright (c) 2021 Chip Reed\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
     "Copyright (c) 2017 tokio-jsonrpc developers\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
+    "MIT License\n\nCopyright (c) [2021] [Marvin Countryman]\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
     "The MIT License (MIT)\n\nCopyright (c) 2018 Reizner Evgeniy\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
     "Copyright (c) 2019 Carl Lerche\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
     "Copyright (c) 2018 The Servo Project Developers\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
@@ -2848,6 +2908,7 @@
     "Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
     "Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
     "Copyright (c) 2018-2026 The RustCrypto Project Developers\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
+    "MIT License\n\nCopyright (c) zune-image developers\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
     "MIT License\n\nCopyright (c) 2019 Paul Henschel\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE."
   ]
 }

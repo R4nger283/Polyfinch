@@ -21,6 +21,7 @@ const on = (modifier: Modifier): ModifierInfo => ({
   problem: null,
   inputMin: [-1, -1, 0],
   inputMax: [1, 1, 2],
+  inputTriangles: 12_000,
 });
 
 describe('rangeAround', () => {
@@ -96,8 +97,8 @@ describe('round edges', () => {
       ['angle', 30],
     ]);
     const [width, steps, angle] = values;
-    expect(width?.range.max).toBe(0.1);
-    expect(steps?.range.max).toBe(12);
+    expect(width?.range?.max).toBe(0.1);
+    expect(steps?.range?.max).toBe(12);
     expect(angle?.with(90)).toEqual({ ...effect, angle: Math.PI / 2 });
   });
 
@@ -111,7 +112,7 @@ describe('bending, twisting and tapering', () => {
   const values = (modifier: Modifier) =>
     effectValues(on(modifier), [1, 1, 1], settings).map(({ id, value, range }) => [
       ...[id, value],
-      ...[range.min, range.max],
+      ...[range?.min, range?.max],
     ]);
 
   it('show angles in degrees and sizes as parts', () => {
@@ -145,6 +146,19 @@ describe('bending, twisting and tapering', () => {
 });
 
 describe('fewer faces and points', () => {
+  it('can be asked for as a number of triangles', () => {
+    const values = (share: number, inputTriangles = 12_000) =>
+      effectValues({ ...on({ kind: 'simplify', share }), inputTriangles }, [1, 1, 1], settings);
+    const [, triangles] = values(0.25);
+    expect(triangles).toMatchObject({ id: 'triangles', value: 3000, ready: [1000, 5000] });
+    expect(triangles?.with(1500)).toEqual({ kind: 'simplify', share: 0.125 });
+    expect(triangles?.with(50_000)).toEqual({ kind: 'simplify', share: 1 });
+    // The core counts with 32 bits.
+    const [, typed] = values(Math.fround(12_345 / 987_654), 987_654);
+    expect(typed?.value).toBe(12_345);
+    expect(values(0.5, 0)[1]).toMatchObject({ value: 0, ready: [] });
+  });
+
   it('are set as a part of all, and as a distance as it is seen', () => {
     const [share] = effectValues(on({ kind: 'simplify' }), [1, 1, 1], settings);
     expect(share).toMatchObject({ value: 0.5, range: { min: 0, max: 1, step: 0.01 } });

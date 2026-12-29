@@ -407,8 +407,8 @@ test.describe('the settings of a soft selection', () => {
     expect(tent[-0.5]).toBeCloseTo(0.5, 2);
     // The other sheet begins ten centimetres farther on.
     expect(tent[0.1]).toBeCloseTo(0.9, 2);
-    await expect(byId(app, 'lastOperation.falloff')).toHaveValue('linear');
-    await expect(byId(app, 'lastOperation.connected')).toHaveValue('no');
+    await expect(byId(app, 'lastOperation.falloff')).toHaveAttribute('data-value', 'linear');
+    await expect(byId(app, 'lastOperation.connected')).toHaveAttribute('data-value', 'no');
     await undo(app);
 
     await byId(app, 'soft.settings').click();
@@ -419,8 +419,8 @@ test.describe('the settings of a soft selection', () => {
     const thorn = await heights(app);
     expect(thorn[-0.5]).toBeCloseTo(0.25, 2);
     expect(thorn[0.1]).toBeCloseTo(0, 5);
-    await expect(byId(app, 'lastOperation.falloff')).toHaveValue('sharp');
-    await expect(byId(app, 'lastOperation.connected')).toHaveValue('yes');
+    await expect(byId(app, 'lastOperation.falloff')).toHaveAttribute('data-value', 'sharp');
+    await expect(byId(app, 'lastOperation.connected')).toHaveAttribute('data-value', 'yes');
   });
 
   test('the coloured area follows at once, and the choice is remembered', async ({ app }) => {

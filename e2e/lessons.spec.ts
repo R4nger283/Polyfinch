@@ -7,6 +7,7 @@ import {
   presetSettings,
   setCamera,
   settle,
+  switchLanguage,
   waitForApp,
   watchProblems,
 } from './app';
@@ -206,7 +207,10 @@ test('an exercise can be begun again and shows an example', async ({ app }) => {
   expect(await getObjects(app)).toHaveLength(9);
 });
 
-const lessons = ['01-arayuz', '02-masa', '03-bardak', '04-ucak', '05-vazo', '06-isimlik'];
+const lessons = [
+  ...['01-arayuz', '02-masa', '03-bardak', '04-ucak', '05-vazo', '06-isimlik', '07-lamba'],
+  '08-kulube',
+];
 for (const lesson of lessons) {
   test(`lesson ${lesson} can be played to its end`, async ({ app }) => {
     await byId(app, 'tool.lessons').click();
@@ -228,7 +232,9 @@ test('frames and panel follow the mode, the language, the level and the window',
   await expectInPlace(app);
   await byId(app, 'lesson.doIt').click();
   await step(app, 'Adım 5 ');
-  for (const change of ['language.en', 'level.switch', 'theme.switch']) {
+  await switchLanguage(app, 'en');
+  await expectInPlace(app);
+  for (const change of ['level.switch', 'theme.switch']) {
     await byId(app, change).click();
     await expectInPlace(app);
   }
@@ -236,7 +242,7 @@ test('frames and panel follow the mode, the language, the level and the window',
   await expect(frame(app, 'tool.inset')).toBeVisible();
   await app.setViewportSize({ width: 1500, height: 900 });
   await expectInPlace(app);
-  await byId(app, 'language.tr').click();
+  await switchLanguage(app, 'tr');
 
   // In the other mode the tool is not there: the frame shows the way back to it.
   await byId(app, 'mode.object').click();

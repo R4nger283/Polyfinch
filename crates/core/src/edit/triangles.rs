@@ -186,7 +186,7 @@ fn around_middle(work: &Work, face: u32, height: f64, draft: &mut Draft) -> Opti
     {
         middle.x = 0.0;
     }
-    let middle = draft.add_point(middle.as_vec3().into());
+    let middle = draft.add_point_in(face, middle.as_vec3().into());
     let side = |corner: u32| {
         let next = topology.next(corner);
         [topology.point(corner), topology.point(next), middle]

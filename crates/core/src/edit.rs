@@ -58,6 +58,7 @@ mod tests;
 mod topology;
 mod triangles;
 mod unsubdivide;
+mod uvs;
 mod view;
 mod weld;
 
@@ -81,11 +82,12 @@ pub use sight::{ElementHit, Sight};
 pub use slide::SlideRail;
 pub use slide_points::PointRails;
 pub use soft::{Falloff, Soft, SoftArea};
-pub(crate) use space::{Space, clear_normal, exact};
+pub(crate) use space::{Space, area_normal, clear_normal, exact};
 pub(crate) use stencil::{Spot, Stencil};
 pub use symmetrize::AxisSide;
 pub(crate) use topology::{Corners, Links, Sets, Topology};
 pub use triangles::TriangleWay;
+pub(crate) use uvs::{Faces, lay_rest, plain};
 pub(crate) use view::triangles_of;
 pub use view::{EditBuffers, EditInfo, EditPart, PartName};
 

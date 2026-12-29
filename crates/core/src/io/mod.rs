@@ -12,6 +12,7 @@ mod gltf;
 mod mtl;
 mod obj;
 mod parcel;
+mod pictures;
 mod ply;
 mod problem;
 mod space;
@@ -24,9 +25,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::command::{Command, ImportedObject};
-use crate::document::{Document, MeshId, ObjectId};
+use crate::document::{Document, ImageId, MeshId, ObjectId};
 use crate::error::CoreError;
 use crate::evaluate::Evaluated;
+use crate::image::Image;
 use crate::mesh::{Bounds, MeshData};
 use crate::printing::PrintOptions;
 use crate::render::face_normal;
@@ -226,6 +228,7 @@ pub fn import_with_progress(
             meshes: draft.meshes,
             objects: draft.objects,
             materials: draft.materials,
+            images: draft.images,
         },
     })
 }
@@ -332,6 +335,8 @@ impl Piece<'_> {
 struct Model<'a> {
     pieces: Vec<Piece<'a>>,
     finishes: Vec<Finish>,
+    /// Those that the finishes show.
+    images: BTreeMap<ImageId, &'a Image>,
 }
 
 impl Model<'_> {
@@ -457,8 +462,13 @@ impl Document {
                 finishes: finishes.of(self, self.palette_of(id)?, mesh)?,
             });
         }
+        let textures = finishes.list.iter().filter_map(|it| it.look?.texture);
+        let images = textures.flat_map(|it| it.images());
+        let images = images.map(|id| Ok((id, &**self.image(id)?)));
+        let images = images.collect::<Result<_, CoreError>>()?;
         Ok(Model {
             pieces,
+            images,
             finishes: finishes.list,
         })
     }
@@ -546,6 +556,7 @@ mod tests {
                 material("Kırmızı", [200, 20, 20], 0.0),
                 material("", [20, 40, 200], 0.5),
             ],
+            images: vec![],
             group: None,
         };
         let mut document = Document::default();

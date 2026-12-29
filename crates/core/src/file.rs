@@ -32,7 +32,7 @@ use crate::mesh::{MeshData, MeshError};
 
 /// Goes up with every change that an older program would not understand, additions included,
 /// because unknown content is refused. The old form then stays readable: see [`read`].
-pub const FORMAT_VERSION: u64 = 3;
+pub const FORMAT_VERSION: u64 = 4;
 
 /// All parts together, unpacked: about 30 million triangles. It stops a small file that unpacks
 /// to endless data before the memory of the window, 4 GB at most, is full.
@@ -201,8 +201,14 @@ pub fn thumbnail(file: &[u8]) -> Result<Option<Vec<u8>>, CoreError> {
 }
 
 /// The lowest version that can hold the document, so that an older program still opens what it
-/// can understand. 2 brought effects, holes and texts, 3 materials.
+/// can understand. 2 brought effects, holes and texts, 3 materials, 4 pictures on surfaces.
 pub(crate) fn version_for(document: &Document) -> u64 {
+    let mut materials = document.materials();
+    if document.meshes().any(|(_, mesh)| !mesh.uvs().is_empty())
+        || materials.any(|(_, material)| material.look.texture.is_some())
+    {
+        return 4;
+    }
     let has_slots = |mesh: &MeshData| mesh.slot_count() > 1;
     let mut meshes = document.meshes();
     if document.materials().next().is_some() || meshes.any(|(_, mesh)| has_slots(mesh)) {
@@ -839,7 +845,7 @@ mod tests {
 
     /// So that one without them goes on opening in the program that was there first.
     #[test]
-    fn a_file_says_version_2_only_if_it_has_effects() {
+    fn a_file_says_a_higher_version_only_if_it_needs_it() {
         let version = |document: &Document| {
             let file = document.to_file(None).unwrap();
             let archive = ZipReader::new(&file).unwrap();
@@ -856,6 +862,13 @@ mod tests {
         );
         run(&mut session, serde_json::from_str(&json).unwrap());
         assert_eq!(version(session.document()), Some(2));
+        let import = r#"{"name":"object.import","params":{
+            "meshes":[{"points":[[0,0,0],[1,0,0],[0,1,0]],"faces":[[0,1,2]],
+                "uvs":[[0,0],[1,0],[0,1]]}],
+            "objects":[{"name":"","mesh":0,"transform":{
+                "position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]}}]}}"#;
+        run(&mut session, serde_json::from_str(import).unwrap());
+        assert_eq!(version(session.document()), Some(4));
     }
 
     #[test]
@@ -869,12 +882,12 @@ mod tests {
             ];
             read(&archive(&parts)).unwrap_err()
         };
-        let newer = refused(r#"{"format":"polyfinch","formatVersion":4,"new":[]}"#);
+        let newer = refused(r#"{"format":"polyfinch","formatVersion":5,"new":[]}"#);
         assert_eq!(
             newer,
             FileError::TooNew {
-                version: 4,
-                supported: 3
+                version: 5,
+                supported: 4
             }
         );
         for version in ["0", "-1", "1.5", "\"1\"", "null", "1e99"] {

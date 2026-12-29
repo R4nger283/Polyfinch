@@ -1,13 +1,15 @@
 import { ArrowDown, ArrowUp, ChevronDown, Trash2, TriangleAlert } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Command, CoreSession, Modifier, ModifierInfo, ObjectInfo } from '../../session';
 import { Hint } from '../components/Hint';
+import { formatCount } from '../i18n/numbers';
 import { useUi } from '../state/store';
 import { watchLinks } from '../tools/links';
 import { tools, type ToolContext } from '../tools/registry';
 import { attempt } from '../tools/runTool';
 import { ToolChoices } from '../tools/ToolChoices';
+import { ChoiceRow } from './ChoiceRow';
 import { effectChoices, effectValues } from './effectFields';
 import { PartnerField } from './PartnerField';
 import { SlidingValue } from './SlidingValue';
@@ -219,38 +221,47 @@ function EffectSettings(props: EffectSettingsProps) {
         />
       )}
       {effectChoices(modifier).map((choice) => (
-        <label key={choice.id} className="flex items-center justify-between gap-3">
-          <span className="text-soft">{t(choice.label)}</span>
-          <select
-            data-tutorial-id={`${id}.${choice.id}`}
-            value={choice.value}
-            onChange={(event) => {
-              const { value } = event.currentTarget;
-              attempt(() => {
-                session.execute(set(choice.with(value)));
-              });
-              // Otherwise the next letter would search the list instead of choosing a tool.
-              event.currentTarget.blur();
-            }}
-            className="field w-36 shrink-0"
-          >
-            {choice.choices.map(({ value, text }) => (
-              <option key={value} value={value}>
-                {t(text)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <ChoiceRow
+          key={choice.id}
+          {...{ choice }}
+          tutorialId={`${id}.${choice.id}`}
+          onChange={(value) => {
+            attempt(() => {
+              session.execute(set(choice.with(value)));
+            });
+          }}
+        />
       ))}
       {effectValues(info, object.transform.scale, settings).map((value) => (
-        <SlidingValue
-          key={value.id}
-          {...{ session }}
-          label={value.axis ? `${t(value.label)} ${value.axis}` : t(value.label)}
-          {...{ value: value.value, quantity: value.quantity, range: value.range }}
-          set={(next) => set(value.with(next))}
-          tutorialId={`${id}.${value.id}`}
-        />
+        <Fragment key={value.id}>
+          <SlidingValue
+            {...{ session }}
+            label={value.axis ? `${t(value.label)} ${value.axis}` : t(value.label)}
+            {...{ value: value.value, quantity: value.quantity, range: value.range }}
+            set={(next) => set(value.with(next))}
+            tutorialId={`${id}.${value.id}`}
+          />
+          {value.ready && value.ready.length > 0 && (
+            <div role="group" aria-label={t('effect.ready')} className="flex gap-1">
+              {value.ready.map((number) => (
+                <button
+                  key={number}
+                  type="button"
+                  data-tutorial-id={`${id}.${value.id}.${String(number)}`}
+                  aria-pressed={number === value.value}
+                  onClick={() => {
+                    attempt(() => {
+                      session.execute(set(value.with(number)));
+                    });
+                  }}
+                  className="button ready-number min-w-0 grow px-1"
+                >
+                  {formatCount(number, settings.language)}
+                </button>
+              ))}
+            </div>
+          )}
+        </Fragment>
       ))}
       {info.enabled && (
         <Hint

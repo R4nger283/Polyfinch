@@ -6,6 +6,7 @@ import init, {
 import { createEffects } from './effects';
 import { createJobs } from './jobs';
 import { updated } from './listing';
+import { giveBack } from './memory';
 import type { ObjectUpdate } from './generated/ObjectUpdate';
 import { callCore, toCoreError } from './problems';
 import {
@@ -149,6 +150,7 @@ export async function createSession(log?: (message: string) => void): Promise<Co
     surfaceQuery: (ray, objects) =>
       ask(() => core.surfaceQuery(JSON.stringify(ray), JSON.stringify(objects))),
     restOf: (objects) => ask(() => core.restOf(JSON.stringify(objects))),
+    roomOf: (objects) => ask(() => core.roomOf(JSON.stringify(objects))),
     boxToAlign: (objects, anchor) =>
       ask(() => core.boxToAlign(JSON.stringify(objects), JSON.stringify(anchor))),
     snapSource: (near) => ask(() => core.snapSource(JSON.stringify(near))),
@@ -177,6 +179,16 @@ export async function createSession(log?: (message: string) => void): Promise<Co
     commit: () => mustAnnounce(callCore(() => core.commit())),
     cancel: () => mustAnnounce(callCore(() => core.cancel())),
     adjustLast: (command) => send('adjustLast', command),
+    prepare(command, control) {
+      const question = callCore(() => core.prepare(JSON.stringify(command)));
+      if (!question) return null;
+      return jobs.layOut(question, control).then((answer) => {
+        callCore(() => {
+          core.takePrepared(answer);
+        });
+        giveBack(answer.buffer);
+      });
+    },
     undo: () => announce(callCore(() => core.undo())) !== null,
     redo: () => announce(callCore(() => core.redo())) !== null,
     walk: (steps) => announce(callCore(() => core.walk(steps))) !== null,
@@ -237,6 +249,12 @@ export async function createSession(log?: (message: string) => void): Promise<Co
     },
     addImage: (file, image) =>
       mustAnnounce(callCore(() => core.addImage(file, JSON.stringify(image)))),
+    setTexture: (file, on, map) => {
+      const objects = 'objects' in on ? JSON.stringify(on.objects) : null;
+      const faces = 'faces' in on && on.faces ? new Uint32Array(on.faces) : null;
+      const kind = map ? JSON.stringify(map) : null;
+      return mustAnnounce(callCore(() => core.setTexture(file, objects, faces, kind)));
+    },
     images: askAgain<readonly ImageInfo[]>(() => core.images()),
     materials: askAgain<readonly MaterialInfo[]>(() => core.materials()),
     imageBytes: (id) => callCore(() => core.imageBytes(id)) as Uint8Array<ArrayBuffer>,
@@ -254,9 +272,9 @@ export async function createSession(log?: (message: string) => void): Promise<Co
       const places = ask<EditPlaces>(() => core.prepareEdit());
       return read(viewEditBuffers(places, memory));
     },
-    withMeshDrawing(meshId, { isKnown, withLines }, read) {
+    withMeshDrawing(meshId, { isKnown, withLines, withUvs }, read) {
       const places = ask<RenderPartPlaces | null>(() =>
-        core.prepareMeshDrawing(meshId, isKnown, withLines),
+        core.prepareMeshDrawing(meshId, isKnown, withLines, withUvs),
       );
       if (places) read(viewRenderPart(places, memory));
       return places !== null;
@@ -346,6 +364,7 @@ function viewRenderPart(places: RenderPartPlaces, { buffer }: WebAssembly.Memory
     indices: new Uint32Array(buffer, ...places.indices),
     lines: new Uint32Array(buffer, ...places.lines),
     slots: new Float32Array(buffer, ...places.slots),
+    uvs: new Float32Array(buffer, ...places.uvs),
   };
 }
 

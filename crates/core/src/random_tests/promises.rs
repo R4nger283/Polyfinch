@@ -41,10 +41,12 @@ pub(super) fn check(command: &Command, before: &Document, after: &Document) {
             "an opening"
         );
     }
+    pictures_have_places(after);
     let (Some(old), Some(new)) = (edited(before), edited(after)) else {
         return;
     };
     no_new_slots(command, old, new);
+    keeps_its_picture(command, old, new);
     let is_mirrored = before.edit().is_some_and(|edit| edit.mirror);
     if keeps_closed(command, before) && open_faces(old, true) == 0 {
         let joins = joins_points(command);
@@ -92,6 +94,7 @@ fn no_new_slots(command: &Command, old: &MeshData, new: &MeshData) {
     let brings_some = matches!(
         command,
         Command::PaintFaces { .. }
+            | Command::TextureFaces { .. }
             | Command::JoinObjects { .. }
             | Command::CombineObjects { .. }
             | Command::MakeModifierPermanent { .. }
@@ -110,6 +113,37 @@ fn no_new_slots(command: &Command, old: &MeshData, new: &MeshData) {
     // The first one is for faces that have nothing around them.
     let wrong = new.find(|slot| *slot != 0 && !known.contains(slot));
     assert_eq!(wrong, None, "a slot that no face had");
+}
+
+/// Every surface with a picture has places for it, and nobody keeps a picture that nothing shows.
+fn pictures_have_places(after: &Document) {
+    let shows_one = |id| after.material(id).unwrap().look.texture.is_some();
+    for (id, object) in after.objects() {
+        if object.palette.materials().any(shows_one) {
+            for mesh in [after.mesh(object.mesh), after.mesh_of(id)] {
+                let mesh = mesh.unwrap();
+                assert_eq!(
+                    mesh.uvs().len(),
+                    mesh.corner_count(),
+                    "{id:?} has no places"
+                );
+            }
+        }
+    }
+    let kept: BTreeSet<_> = after.images().map(|(id, _)| id).collect();
+    assert_eq!(kept, after.images_in_use());
+}
+
+/// However it is changed, it goes on showing a picture.
+fn keeps_its_picture(command: &Command, old: &MeshData, new: &MeshData) {
+    let is_another = matches!(
+        command,
+        Command::StartEditing { .. } | Command::SetSelection { .. }
+    );
+    if !is_another && !old.uvs().is_empty() {
+        let is_whole = new.uvs().len() == new.corner_count();
+        assert!(is_whole, "the picture is gone");
+    }
 }
 
 /// A tool works on the object that is being edited and on nothing else.
@@ -149,6 +183,8 @@ fn keeps_places(command: &Command) -> bool {
             | Command::RenameMaterial { .. }
             | Command::RemoveMaterial { .. }
             | Command::PaintObjects { .. }
+            | Command::TextureObjects { .. }
+            | Command::UnwrapObjects { .. }
             | Command::StartEditing { .. }
             | Command::SetVisible { .. }
             | Command::SetSelection { .. }
@@ -323,7 +359,8 @@ fn keeps_closed(command: &Command, before: &Document) -> bool {
         | Command::CloseHoles { .. }
         | Command::DeleteLoose {}
         | Command::SetFacesSmooth { .. }
-        | Command::PaintFaces { .. } => true,
+        | Command::PaintFaces { .. }
+        | Command::TextureFaces { .. } => true,
         // If only some faces are meant the others stay as they are.
         Command::Bisect { keep, close, .. } => {
             let is_whole = kind != Some(ElementKind::Faces) || edited(before).is_some_and(is_all);

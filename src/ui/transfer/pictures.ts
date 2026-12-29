@@ -1,6 +1,8 @@
 import i18next from 'i18next';
 import { platform, PlatformError, type FileRef, type OpenedFile } from '../../platform';
 import type { CoreSession } from '../../session';
+import type { ScreenPoint } from '../../viewport';
+import { putPicture } from '../color/putPicture';
 import { showProblem } from '../errors/showProblem';
 import { objectName } from '../scene/objectName';
 import { useUi } from '../state/store';
@@ -12,25 +14,42 @@ const longestName = 100;
 export const isPicture = ({ name }: { name: string }): boolean =>
   /\.(png|jpe?g|jfif|webp|gif|bmp|heic|avif|tiff?)$/i.test(name);
 
+/** Lets the user choose one for this tool; null if they think better of it. */
+export function choosePicture(
+  session: CoreSession,
+  tool: 'addPicture' | 'coverWithPicture',
+): Promise<OpenedFile | null> {
+  const extensions = ['png', 'jpg', 'jpeg', 'jfif'];
+  const kind = { label: i18next.t('picture.fileKind'), extensions };
+  const title = i18next.t(`tool.${tool}.name`);
+  return readPicture(session, (limit) => platform.openFile({ title, filters: [kind], limit }));
+}
+
 /** Lets the user choose a photo or a drawing and stands it up in the scene. */
 export async function addChosenPicture(context: ToolContext): Promise<void> {
   try {
-    const extensions = ['png', 'jpg', 'jpeg', 'jfif'];
-    const kind = { label: i18next.t('picture.fileKind'), extensions };
-    const title = i18next.t('tool.addPicture.name');
-    const opened = await readPicture(context.session, (limit) =>
-      platform.openFile({ title, filters: [kind], limit }),
-    );
+    const opened = await choosePicture(context.session, 'addPicture');
     if (opened) addPicture(context, opened.file.name, opened.bytes);
   } catch (error) {
     showProblem(error);
   }
 }
 
-export async function addDroppedPicture(context: ToolContext, file: FileRef): Promise<void> {
-  const { session } = context;
+/** On a model it covers that; anywhere else it is one to model along. */
+export async function addDroppedPicture(
+  context: ToolContext,
+  file: FileRef,
+  place: ScreenPoint,
+): Promise<void> {
+  const { session, viewport } = context;
+  const on = viewport.surfaceUnder(place);
   const { bytes } = await readPicture(session, (limit) => platform.readFile(file, limit));
-  addPicture(context, file.name, bytes);
+  if (!on) {
+    addPicture(context, file.name, bytes);
+    return;
+  }
+  await putPicture(session, on, file.name, bytes);
+  useUi.getState().notify({ kind: 'coveredWith', name: file.name });
 }
 
 /**

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { byId, viewColors, waitForApp } from './app';
+import { byId, switchLanguage, viewColors, waitForApp } from './app';
 import { expect, test } from './test';
 
 /** Reloads at once, on purpose: a change must survive closing the window right after it. */
@@ -17,7 +17,7 @@ test('switching the language changes the texts and html lang, and is remembered'
   await expect(scene).toContainText('Sahne Listesi');
   await expect(scene).toContainText('Küp');
 
-  await byId(app, 'language.en').click();
+  await switchLanguage(app, 'en');
   await expect(html).toHaveAttribute('lang', 'en');
   await expect(scene).toContainText('Scene List');
   await expect(scene).toContainText('Cube');
@@ -26,9 +26,22 @@ test('switching the language changes the texts and html lang, and is remembered'
   await expect(html).toHaveAttribute('lang', 'en');
   await expect(scene).toContainText('Scene List');
 
-  await byId(app, 'language.tr').click();
+  await switchLanguage(app, 'tr');
   await expect(html).toHaveAttribute('lang', 'tr');
   await expect(scene).toContainText('Sahne Listesi');
+});
+
+test('the language is in the settings, which are found by its name in both languages', async ({
+  app,
+}) => {
+  // It is set once: the top bar keeps its room for what is used all the time.
+  await expect(app.locator('header')).not.toContainText('EN');
+  await app.keyboard.press('Space');
+  await app.keyboard.type('language');
+  await app.keyboard.press('Enter');
+  await expect(byId(app, 'dialog.settings')).toContainText('Dil (Language)');
+  await byId(app, 'settings.language.en').locator('..').click();
+  await expect(byId(app, 'dialog.settings')).toContainText('Language (Dil)');
 });
 
 test('the theme colours the interface and the 3D view, and is remembered', async ({ app }) => {

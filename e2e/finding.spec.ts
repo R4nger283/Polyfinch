@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { EditInfo } from '../src/session';
-import { byId, execute, getEditInfo, pagePoint, settle } from './app';
+import { byId, chooseFrom, execute, getEditInfo, pagePoint, settle } from './app';
 import { expect, test } from './test';
 
 async function edited(app: Page): Promise<EditInfo> {
@@ -106,7 +106,7 @@ test.describe('in the advanced mode', () => {
     await expect(byId(app, 'tool.editFaces')).toHaveAttribute('aria-pressed', 'true');
 
     // Something else instead, from what was selected before: still one step.
-    await last(app, 'which').selectOption('crowdedEdges');
+    await chooseFrom(app, 'lastOperation.which', 'crowdedEdges');
     expect(await found(app)).toEqual(['edges', 7]);
     await expect(last(app, 'angle')).toHaveCount(0);
     await press(app, 'Control+z');
@@ -184,7 +184,7 @@ test.describe('in the advanced mode', () => {
     await expect(status(app)).toBeEmpty();
     await type(app, 'angle', '25');
     expect(await found(app)).toEqual(['faces', 5]);
-    await last(app, 'by').selectOption('size');
+    await chooseFrom(app, 'lastOperation.by', 'size');
     expect(await found(app)).toEqual(['faces', 32]);
     await expect(last(app, 'difference')).toHaveValue('1 %');
 

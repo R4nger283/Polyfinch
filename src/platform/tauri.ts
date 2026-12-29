@@ -13,12 +13,13 @@ import type {
   RecentFile,
   RecoveryEntry,
   UpdateSearch,
+  UpdateState,
 } from './types';
 
 /** What the shell sends without being asked: `WindowMessage` in src-tauri/src/closing.rs. */
 type WindowMessage =
   | { kind: 'closeRequested' | 'dragEntered' | 'dragLeft' }
-  | { kind: 'filesDropped'; files: FileRef[] }
+  | { kind: 'filesDropped'; files: FileRef[]; place: [x: number, y: number] }
   | { kind: 'fileOpened'; file: FileRef }
   | { kind: 'pinched'; x: number; y: number; delta: number };
 
@@ -95,7 +96,8 @@ export function createTauriPlatform(): Platform {
       case 'filesDropped':
         for (const listener of dropListeners) {
           listener.onHover(false);
-          listener.onDrop(message.files);
+          const [x, y] = message.place;
+          listener.onDrop(message.files, { x, y });
         }
         break;
       case 'fileOpened':
@@ -221,6 +223,8 @@ export function createTauriPlatform(): Platform {
       return answer;
     },
     updates: {
+      state: () =>
+        call<UpdateState>('read_update_state').catch(() => ({ byHand: false, missed: null })),
       search: () =>
         call<UpdateSearch>('search_update').catch((): UpdateSearch => ({ kind: 'failed' })),
       plan: (plan) => call('plan_update', { plan }),

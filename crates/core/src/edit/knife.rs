@@ -785,7 +785,7 @@ impl Cut<'_> {
                 if let Some(&(_, _, point)) = known {
                     return point;
                 }
-                let point = self.draft.add_point(local);
+                let point = self.draft.add_point_in(face, local);
                 self.inside.push((face, stop.at, point));
                 point
             }

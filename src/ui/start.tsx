@@ -1,7 +1,7 @@
 import i18next from 'i18next';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { platform } from '../platform';
+import { isWebKit, platform } from '../platform';
 import { createSession } from '../session';
 import { warmUpCore } from '../session/warmUp';
 import { App } from './App';
@@ -21,6 +21,7 @@ export async function startInterface(root: HTMLElement, openGuide: OpenGuide): P
   watchForCoreCrashes();
   blockBrowserMenu();
   releaseFocusAfterClick();
+  if (isWebKit()) document.documentElement.dataset.bars = 'beside';
   const session = createSession((message) => {
     platform.log('warn', message);
   });

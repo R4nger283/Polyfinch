@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { Command, CoreError, ElementKind, ObjectId, SceneId } from '../../session';
-import type { FileErrorCode, RecoveryEntry, UpdateSearch } from '../../platform';
+import type { FileErrorCode, MissedUpdate, RecoveryEntry, UpdateSearch } from '../../platform';
 import type { DragInfo, Shading, SketchBody, Viewport, ViewTool } from '../../viewport';
 import type { FatalProblem } from '../errors/classify';
 import type { RunningJob } from '../jobs/withJob';
@@ -30,7 +30,7 @@ export type Finder =
 export type Notice =
   | { kind: 'coreError'; error: CoreError }
   | { kind: 'platformError'; code: FileErrorCode }
-  | { kind: 'saved' | 'imported' | 'pictureAdded' | 'exported'; name: string }
+  | { kind: 'saved' | 'imported' | 'pictureAdded' | 'coveredWith' | 'exported'; name: string }
   /** `materials` is a second file, without which the first one has no colours. */
   | { kind: 'exportedWith'; name: string; materials: string }
   /** One of the shapes that the user keeps for all projects. */
@@ -40,6 +40,8 @@ export type Notice =
   | { kind: 'copied'; count: number }
   /** Of the program: downloaded, and installed when the window closes. */
   | { kind: 'updateReady'; version: string; byHand?: boolean }
+  /** Was to be installed when the program was closed last, and is not there. */
+  | ({ kind: 'updateMissed' } & MissedUpdate)
   /** How much a tool that repairs the model has found. */
   | { kind: 'cleaned'; tool: Cleanup; count: number }
   /** The same search with more room, if that can help. */
@@ -79,6 +81,8 @@ export type Notice =
 export interface UiState {
   settings: Settings;
   closedPanels: readonly PanelId[];
+  /** The panels at the right. Not saved: without them the program looks broken the next day. */
+  sideIsOpen: boolean;
   /** The window in front of the program. */
   dialog: DialogId | null;
   popover: PopoverId | null;
@@ -130,11 +134,14 @@ export interface UiState {
   /** Advice that nobody asked for; a notice goes before it. */
   tip: Tip | null;
   /** What is known about newer versions; null: nobody has looked yet. */
-  update: UpdateSearch | { kind: 'searching' } | null;
+  update: UpdateSearch | { kind: 'searching' } | ({ kind: 'missed' } & MissedUpdate) | null;
+  /** Newer versions wait for a button, because the system asks for a password. */
+  updatesByHand: boolean;
   fatal: FatalProblem | null;
   changeSettings: (change: Partial<Settings>) => void;
   togglePanel: (panel: PanelId) => void;
   showPanel: (panel: PanelId) => void;
+  openSide: (sideIsOpen: boolean) => void;
   openDialog: (dialog: DialogId | null) => void;
   openPopover: (popover: PopoverId | null) => void;
   setRecoverable: (entries: readonly RecoveryEntry[]) => void;
@@ -161,8 +168,8 @@ export interface UiState {
 }
 
 const noticeMs = 6000;
-/** One that offers a wider search has to be read, and its button reached. */
-const offerMs = 20_000;
+/** Has a button that must be reached, or comes when nobody has asked for anything. */
+const longNoticeMs = 20_000;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** Interface state only. The document is never copied here; it is read from the session. */
@@ -170,6 +177,7 @@ export const useUi = create<UiState>()((set) => ({
   settings: defaultSettings('tr'),
   // Long, and rarely needed: Undo does the same step by step.
   closedPanels: ['history'],
+  sideIsOpen: true,
   dialog: null,
   popover: null,
   project: { name: '', file: null, modified: false },
@@ -198,6 +206,7 @@ export const useUi = create<UiState>()((set) => ({
   notice: null,
   tip: null,
   update: null,
+  updatesByHand: false,
   fatal: null,
   changeSettings: (change) => {
     set((state) => ({ settings: { ...state.settings, ...change } }));
@@ -210,7 +219,13 @@ export const useUi = create<UiState>()((set) => ({
     }));
   },
   showPanel: (panel) => {
-    set(({ closedPanels }) => ({ closedPanels: closedPanels.filter((id) => id !== panel) }));
+    set(({ closedPanels }) => ({
+      closedPanels: closedPanels.filter((id) => id !== panel),
+      sideIsOpen: true,
+    }));
+  },
+  openSide: (sideIsOpen) => {
+    set({ sideIsOpen });
   },
   openDialog: (dialog) => {
     // The bytes of a large file must not stay in memory for ever.
@@ -245,9 +260,10 @@ export const useUi = create<UiState>()((set) => ({
   },
   rename: (renaming) => {
     // Typing in a closed panel would be invisible.
-    set(({ closedPanels }) => ({
+    set(({ closedPanels, sideIsOpen }) => ({
       renaming,
       closedPanels: closedPanels.filter((id) => renaming === null || id !== 'scene'),
+      sideIsOpen: sideIsOpen || renaming !== null,
     }));
   },
   startAttaching: () => {
@@ -263,17 +279,18 @@ export const useUi = create<UiState>()((set) => ({
     set({ toolMenu });
   },
   checkPrint: (isCheckingPrint) => {
-    set({ isCheckingPrint });
+    set(({ sideIsOpen }) => ({ isCheckingPrint, sideIsOpen: sideIsOpen || isCheckingPrint }));
   },
   notify: (notice) => {
     clearTimeout(noticeTimer);
     set({ notice });
-    const isOffer = notice.kind === 'foundNothing' && notice.wider.length > 0;
+    const isLong =
+      notice.kind === 'updateMissed' || (notice.kind === 'foundNothing' && notice.wider.length > 0);
     noticeTimer = setTimeout(
       () => {
         set({ notice: null });
       },
-      isOffer ? offerMs : noticeMs,
+      isLong ? longNoticeMs : noticeMs,
     );
   },
   clearNotice: () => {

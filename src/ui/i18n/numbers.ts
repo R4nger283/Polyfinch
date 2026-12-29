@@ -148,7 +148,9 @@ export const pixels = (language: Language): Quantity =>
 export const count = (language: Language): Quantity => ({
   ...quantity('', language, { digits: 0 }),
   parse(text) {
-    const value = parseNumber(text);
+    // Without a fraction "5.000" can only be five thousand.
+    const isGrouped = /^\s*\d{1,3}(?:([.,])\d{3})(?:\1\d{3})*\s*$/.test(text);
+    const value = parseNumber(isGrouped ? text.replace(/[.,]/g, '') : text);
     return value !== null && Number.isInteger(value) ? value : null;
   },
 });

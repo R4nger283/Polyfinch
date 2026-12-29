@@ -134,6 +134,7 @@ impl Command {
             | Self::FlipFaces {}
             | Self::FixFacing {}
             | Self::SetFacesSmooth { .. }
+            | Self::TextureFaces { .. }
             | Self::MarkSharp { .. }
             | Self::SeparateFaces {} => {}
             Self::JoinObjects { objects, into } | Self::CombineObjects { objects, into, .. } => {
@@ -142,6 +143,7 @@ impl Command {
             }
             Self::DeleteObjects { objects }
             | Self::SetImageLook { objects, .. }
+            | Self::ImagesToPlanes { objects }
             | Self::DuplicateObjects { objects, .. }
             | Self::MoveObjects { objects, .. }
             | Self::DropToGround { objects }
@@ -156,6 +158,8 @@ impl Command {
             | Self::SetObjectsSmooth { objects, .. }
             | Self::SmoothByAngle { objects, .. }
             | Self::PaintObjects { objects, .. }
+            | Self::TextureObjects { objects, .. }
+            | Self::UnwrapObjects { objects, .. }
             | Self::RepairObjects { objects, .. }
             | Self::AddModifier { objects, .. }
             | Self::SetModifier { objects, .. }

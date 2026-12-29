@@ -213,13 +213,13 @@ describe('files', () => {
     const seen: unknown[] = [];
     const stop = platform.onFileDrop({
       onHover: (isOver) => void seen.push(isOver),
-      onDrop: (files) => void seen.push(files),
+      onDrop: (files, place) => void seen.push(files, place),
     });
     shell.send({ kind: 'dragEntered' });
-    shell.send({ kind: 'filesDropped', files: [chair] });
+    shell.send({ kind: 'filesDropped', files: [chair], place: [30, 40] });
     stop();
     shell.send({ kind: 'dragEntered' });
-    expect(seen).toEqual([true, false, [chair]]);
+    expect(seen).toEqual([true, false, [chair], { x: 30, y: 40 }]);
   });
 });
 
@@ -360,6 +360,17 @@ describe('a newer version', () => {
       throw new Error('no such command');
     };
     expect(await updates.search()).toEqual({ kind: 'failed' });
+  });
+
+  it('knows what became of the last one, and does without when the shell does not say', async () => {
+    const { updates } = createTauriPlatform();
+    const state = { byHand: true, missed: { version: '0.2.0', noPassword: false } };
+    shell.answers.read_update_state = () => state;
+    expect(await updates.state()).toEqual(state);
+    shell.answers.read_update_state = () => {
+      throw new Error('no such command');
+    };
+    expect(await updates.state()).toEqual({ byHand: false, missed: null });
   });
 
   it('starts the program again only when it may close', async () => {

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { ObjectInfo } from '../src/session';
-import { byId, execute, getCamera, getObjects, pagePoint, settle } from './app';
+import { byId, execute, getCamera, getObjects, pagePoint, settle, viewFrom } from './app';
 import { eyePosition } from '../src/viewport/camera';
 import { expect, test } from './test';
 
@@ -273,4 +273,29 @@ test('the strip at the bottom names the keys that work during a drag', async ({ 
   await expect(strip).toContainText('kilitle');
   await app.mouse.up();
   await expect(strip).toContainText('bir oku sürükle');
+});
+
+test('a click on a handle selects what is behind it, and nothing gets lost by it', async ({
+  app,
+}) => {
+  const behind = await cube(app);
+  const shape = { kind: 'cube', size: 0.2 } as const;
+  await execute(app, { name: 'object.add', params: { shape, position: [2, -2, 0.3] } });
+  await viewFrom(app, 'front');
+  const selected = async () =>
+    (await getObjects(app)).filter((object) => object.selected).map(({ id }) => id);
+  const [small] = await selected();
+  /** On the arrow that points upwards, above the small cube. */
+  const clickOnArrow = async (x: number) => {
+    const middle = await pagePoint(app, [x, -2, 0.4]);
+    await app.mouse.click(middle.x, middle.y - 50);
+  };
+  await clickOnArrow(2);
+  expect(await selected()).toEqual([small]);
+
+  const offset = [-1.9, 0, 0] as [number, number, number];
+  await execute(app, { name: 'object.move', params: { objects: [small!], offset } });
+  await settle(app);
+  await clickOnArrow(0.1);
+  expect(await selected()).toEqual([behind.id]);
 });

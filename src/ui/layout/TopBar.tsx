@@ -3,13 +3,13 @@ import { useTranslation } from 'react-i18next';
 import type { CoreSession } from '../../session';
 import { ChoiceSwitch } from '../components/ChoiceSwitch';
 import { Hint } from '../components/Hint';
-import { languages } from '../i18n/language';
 import { useUi } from '../state/store';
 import { FileMenu } from '../project/FileMenu';
 import { ProjectName } from '../project/ProjectName';
 import { startEditing, stopEditing } from '../tools/editTools';
-import type { ToolContext } from '../tools/registry';
+import { tools, type ToolContext } from '../tools/registry';
 import { attempt } from '../tools/runTool';
+import { ToolButton } from '../tools/ToolButton';
 import { useEditing } from '../tools/useEditing';
 import { HistoryButtons } from './HistoryButtons';
 import { ToolMenu } from './ToolMenu';
@@ -39,11 +39,11 @@ export function TopBar({
   context: ToolContext | null;
 }) {
   const { t } = useTranslation();
-  const { language, theme, level } = useUi((state) => state.settings);
+  const { theme, level } = useUi((state) => state.settings);
   const changeSettings = useUi((state) => state.changeSettings);
   const advanced = level === 'advanced';
   return (
-    <header className="flex shrink-0 items-center gap-5">
+    <header className="flex shrink-0 items-center gap-4">
       <nav aria-label={t('menu.label')} className="flex gap-1">
         <FileMenu context={context} />
         <ToolMenu name="edit" groups={editMenu} context={context} />
@@ -70,27 +70,8 @@ export function TopBar({
             changeSettings({ level: checked ? 'advanced' : 'basic' });
           }}
         />
-        <div role="group" aria-label={t('language.label')} className="segments">
-          {languages.map((code) => (
-            <Hint key={code} title={t(`language.${code}`)}>
-              <button
-                type="button"
-                lang={code}
-                aria-pressed={code === language}
-                aria-label={`${code.toUpperCase()}, ${t(`language.${code}`)}`}
-                data-tutorial-id={`language.${code}`}
-                data-chosen={code === language}
-                onClick={() => {
-                  changeSettings({ language: code });
-                }}
-                className="segment"
-              >
-                {code.toUpperCase()}
-              </button>
-            </Hint>
-          ))}
-        </div>
         <ChoiceSwitch
+          iconsOnly
           tutorialId="theme.switch"
           label={t('theme.label')}
           description={t('theme.description')}
@@ -101,6 +82,18 @@ export function TopBar({
             changeSettings({ theme: checked ? 'light' : 'dark' });
           }}
         />
+        {tools
+          .filter((tool) => tool.group === 'window')
+          .map((tool) => (
+            <ToolButton
+              key={tool.id}
+              {...{ tool, context }}
+              nameless
+              iconSize={18}
+              side="bottom"
+              className="window-button"
+            />
+          ))}
       </div>
     </header>
   );
@@ -136,7 +129,7 @@ function ModeButton({ mode, icon: Icon, session }: ModeButtonProps) {
         }}
         className="mode-button"
       >
-        <Icon size={20} aria-hidden />
+        <Icon size={18} aria-hidden />
         {name}
       </button>
     </Hint>

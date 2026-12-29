@@ -42,7 +42,7 @@ import { ViewControls } from './ViewControls';
 import { ViewSettings, hasOwnView } from './ViewSettings';
 
 /** The view cube and the buttons below it, with their distance from the edge. */
-const coveredWidth = 190;
+const coveredWidth = 186;
 
 interface ViewportPaneProps {
   session: CoreSession;
@@ -225,8 +225,8 @@ function ViewChips({ session, context }: { session: CoreSession; context: ToolCo
   const isShown = ([first]: typeof tools) =>
     first && (first.group !== 'hidden' || hidden > 0) && (first.group !== 'selectWay' || hasWays);
   return (
-    <div className="pointer-events-none absolute top-3 right-48 left-3 @container">
-      <div className="view-chips flex flex-wrap gap-2">
+    <div className="pointer-events-none absolute top-2 right-47 left-2 @container">
+      <div className="view-chips flex flex-wrap gap-1.5">
         {groups.filter(isShown).map((group) => (
           <Chip key={group[0]?.group}>
             {group.map((tool) =>

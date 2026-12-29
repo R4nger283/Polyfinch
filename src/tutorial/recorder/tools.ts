@@ -1,5 +1,7 @@
 /** Which button, key or field an author has used, told from what the core has carried out. */
-import type { Command, ElementKind } from '../../session';
+import type { Command, ElementKind, LookChange, Paint } from '../../session';
+import { readyColors } from '../../ui/color/readyColors';
+import { changeOf, readyMaterials } from '../../ui/color/readyMaterials';
 import { tools, type ToolDefinition } from '../../ui/tools/registry';
 import type { Facts } from '../types';
 import type { Entry } from './log';
@@ -44,8 +46,31 @@ function idOf({ name, params }: Command): string | undefined {
 
 /** Null when it was no tool, or one that this version does not know. */
 export function toolOf({ command, tool }: Entry): ToolDefinition | null {
-  const id = tool ?? idOf(command);
+  // A colour is dragged onto the model from the properties, whatever tool is on.
+  const isPulled = paintOf(command) !== null && tool !== 'takeColor';
+  const id = (isPulled ? null : tool) ?? idOf(command);
   return tools.find((candidate) => candidate.id === id) ?? null;
+}
+
+const paintOf = (command: Command): Paint | null =>
+  command.name === 'object.setMaterial' || command.name === 'mesh.setMaterial'
+    ? command.params.paint
+    : null;
+
+/** The button in the properties that paints like this; null when the author has mixed a colour. */
+function swatchOf(paint: Paint): string | null {
+  if (paint === 'plain') return 'color.plain';
+  if ('pattern' in paint) return `material.${paint.pattern}`;
+  if (!('change' in paint)) return null;
+  // What the core gives back may name more than was asked for, but then without a value.
+  const isSame = (asked: LookChange) =>
+    (
+      ['color', 'metallic', 'roughness', 'transparency', 'glow', 'glowColor', 'texture'] as const
+    ).every((part) => (paint.change[part] ?? null) === (asked[part] ?? null));
+  const material = readyMaterials.find((it) => isSame(changeOf(it)));
+  if (material) return `material.${material.key}`;
+  const color = readyColors.find((it) => isSame({ color: it.color }));
+  return color ? `color.ready.${color.id}` : null;
 }
 
 const canvas = 'viewport.canvas';
@@ -83,6 +108,12 @@ function usedFor(entry: Entry): string[] {
     if (name === 'selection.set' || name === 'edit.select') return [canvas];
     const fields = fieldsOf(entry);
     if (fields.length > 0) return fields;
+  }
+  const paint = paintOf(entry.command);
+  if (paint && entry.tool !== 'takeColor') {
+    const swatch = swatchOf(paint);
+    if (!swatch) return ['tool.mixColor', 'color.mix'];
+    return entry.tool === null ? [swatch] : [swatch, canvas];
   }
   const tool = toolOf(entry);
   return [...(tool ? [tool.tutorialId] : []), ...(entry.tool === null ? [] : [canvas])];

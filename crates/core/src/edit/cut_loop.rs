@@ -212,7 +212,7 @@ fn cut_face(cutter: &mut Cutter, face: u32, lines: &mut Vec<[u32; 2]>) {
     let cut: Vec<_> = sides.iter().map(|side| side.len() > 2).collect();
     match (&sides[..], &cut[..]) {
         (_, cut) if !cut.contains(&true) => cutter.draft.keep_face(face),
-        ([a, b, c, d], [true, true, true, true]) => cross(cutter, [a, b, c, d], look, lines),
+        ([a, b, c, d], [true, true, true, true]) => cross(cutter, [a, b, c, d], face, lines),
         ([a, b, c, d], [true, _, true, _]) => strips(cutter, [a, b, c, d], look, lines),
         ([a, b, c, d], [_, true, _, true]) => strips(cutter, [b, c, d, a], look, lines),
         // The row ends here; the face only gets more corners.
@@ -245,12 +245,8 @@ fn strips(
 }
 
 /// Two rows cross in this quad, or one crosses itself.
-fn cross(
-    cutter: &mut Cutter,
-    [a, b, c, d]: [&[u32]; 4],
-    look: FaceLook,
-    lines: &mut Vec<[u32; 2]>,
-) {
+fn cross(cutter: &mut Cutter, [a, b, c, d]: [&[u32]; 4], face: u32, lines: &mut Vec<[u32; 2]>) {
+    let look = cutter.work.topology.mesh.face_look(face as usize);
     let (last, rows) = (a.len() - 1, b.len() - 1);
     let place = |cutter: &Cutter, point: u32| exact(cutter.draft.point(point));
     // How far along its side a point is.
@@ -283,7 +279,7 @@ fn cross(
                     let [low, high] = [a[column], across[column]].map(|point| place(cutter, point));
                     let along = share(cutter, a, column).midpoint(share(cutter, &across, column));
                     let inside = left.lerp(right, along).midpoint(low.lerp(high, up));
-                    cutter.draft.add_point(inside.as_vec3().into())
+                    cutter.draft.add_point_in(face, inside.as_vec3().into())
                 };
             }
             lines.extend(line.windows(2).map(|pair| [pair[0], pair[1]]));

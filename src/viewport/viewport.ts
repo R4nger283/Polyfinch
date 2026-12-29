@@ -1,6 +1,6 @@
 import { Color, OrthographicCamera, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 
-import type { ImageId, MeshId, ObjectId, ObjectInfo, Ray } from '../session';
+import type { CoreError, ImageId, MeshId, ObjectId, ObjectInfo, Ray } from '../session';
 import { createAligner } from './aligner';
 import { createAreaSelector } from './area-select';
 import {
@@ -40,7 +40,7 @@ import { createNextTurn } from './nextTurn';
 import { createSelectionOutline } from './outline';
 import { placeForPicture } from './picture-place';
 import { createPictureCards } from './pictures';
-import { bringPaint } from './painter';
+import { bringPaint, surfaceUnder } from './painter';
 import { createPlacer } from './placer';
 import { plateUnder, withPlate, type Plate } from './plate';
 import { createElementPicker } from './picker';
@@ -51,6 +51,7 @@ import { createSketcher } from './sketcher';
 import { createSlicer } from './slicer';
 import { boxBetween, boxMode, clickMode, combineSelection, type SelectionMode } from './selection';
 import { createSceneShading } from './surface';
+import { createTextureStack } from './textures';
 import { readTheme } from './theme';
 import { createTransformer } from './transformer';
 import { createWelder } from './welder';
@@ -100,24 +101,25 @@ export function createViewport(options: ViewportOptions): Viewport {
   let coveredLeft = 0;
   const renderer = createRenderer(canvas);
   const theme = readTheme(canvas);
-  const look = createSceneShading(theme);
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const loading = {
+    onChange() {
+      sceneIsStale = true;
+      requestDraw();
+    },
+    onProblem: (error: CoreError) => options.onProblem?.(error),
+  };
+  const textures = createTextureStack({ gl, ...loading });
+  const look = createSceneShading(theme, textures);
   const grid = createGrid(theme);
   const outline = createSelectionOutline(theme);
   const overlay = createElementOverlay(theme);
   const directions = createDirectionLines(theme);
   const hintLayer = createHintLayer(theme, requestDraw);
   const markLayer = createMarkLayer(theme, requestDraw);
-  const gl = renderer.getContext() as WebGL2RenderingContext;
   const mirror = createSceneMirror(look.materials, look.paints, gl);
   const losses = createLosses(session, (loss) => options.onLoss?.(loss));
-  const pictures = createPictureCards({
-    ...{ theme, limits: renderer.capabilities },
-    onChange() {
-      sceneIsStale = true;
-      requestDraw();
-    },
-    onProblem: (error) => options.onProblem?.(error),
-  });
+  const pictures = createPictureCards({ theme, limits: renderer.capabilities, ...loading });
   const scene = new Scene();
   scene.add(mirror.group, pictures.group, grid.mesh);
 
@@ -149,6 +151,8 @@ export function createViewport(options: ViewportOptions): Viewport {
   let changedImages = new Set<ImageId>();
   /** Of `changedMeshes`: those of which the mirror has not heard yet. */
   let newlyChanged = new Set<MeshId>();
+  /** Of `changedImages`: those of which the textures have not heard yet. */
+  let newImages = new Set<ImageId>();
   let sceneIsStale = true;
   let pictureIsStale = true;
   let requestedFrame = 0;
@@ -308,7 +312,8 @@ export function createViewport(options: ViewportOptions): Viewport {
     if (isIdle()) finishIdle();
   });
 
-  const isIdle = () => requestedFrame === 0 && !nextTurn.isAsked() && !pictures.isLoading();
+  const isLoading = () => pictures.isLoading() || textures.isLoading();
+  const isIdle = () => requestedFrame === 0 && !nextTurn.isAsked() && !isLoading();
 
   function onFrame(now: number) {
     // This frame still counts as requested, so what is selected here does not ask for another.
@@ -373,12 +378,14 @@ export function createViewport(options: ViewportOptions): Viewport {
    * draw. Large shapes take several turns; until they are there, everything stays as it is.
    */
   function syncScene(mayTake = SYNC_MS) {
-    const unheard = newlyChanged;
+    const [unheard, unheardImages] = [newlyChanged, newImages];
     newlyChanged = new Set();
+    newImages = new Set();
     sceneIsStale = false;
     nextTurn.cancel();
     try {
       const edited = session.editInfo();
+      textures.sync(session, unheardImages);
       const progress = mirror.sync(session, unheard, {
         ...{ withEdges: isSeenThrough(shading), edited: edited?.object },
         withGlass: shading === 'material',
@@ -630,12 +637,14 @@ export function createViewport(options: ViewportOptions): Viewport {
     };
   }
 
+  const isSelected = (object: ObjectId) =>
+    session.objects().some(({ id, selected }) => id === object && selected);
+
   /** Selects the object there, unless it is selected already; null when there is none. */
   function takeObject(point: ScreenPoint) {
     const hit = session.rayQuery(rayAt(point));
     if (!hit) return null;
-    const isSelected = session.objects().some(({ id, selected }) => id === hit.object && selected);
-    if (!isSelected) select(session.withGroups([hit.object]), 'replace');
+    if (!isSelected(hit.object)) select(session.withGroups([hit.object]), 'replace');
     return hit;
   }
 
@@ -699,8 +708,8 @@ export function createViewport(options: ViewportOptions): Viewport {
       if (cut) return transformer.cut(cut, point);
       const handle = transformer.handleAt(point);
       const drag = handle && transformer.start(handle, point);
-      // Parts are small and close together: often the next one to select is below a handle.
-      return drag && { ...drag, mayBeClick: isEditing() };
+      // Often the next thing to select is below a handle.
+      return drag && { ...drag, mayBeClick: true };
     },
     drag: (start) =>
       areaSelector.tool() === 'lassoSelect'
@@ -726,6 +735,8 @@ export function createViewport(options: ViewportOptions): Viewport {
         return;
       }
       const hit = session.rayQuery(rayAt(point));
+      // A handle belongs to what is selected, so a click on it can only mean something else.
+      if (transformer.handleAt(point) && (!hit || isSelected(hit.object))) return;
       const mode = clickMode(modifiers);
       if (hit && mode === 'replace' && isLinedUp(hit.object)) {
         // For all objects of a group the same one, so that a second click means it again.
@@ -782,7 +793,10 @@ export function createViewport(options: ViewportOptions): Viewport {
       changedMeshes.add(id);
       newlyChanged.add(id);
     }
-    event.changedImages?.forEach((id) => changedImages.add(id));
+    event.changedImages?.forEach((id) => {
+      changedImages.add(id);
+      newImages.add(id);
+    });
     measurer.clear(); // What was measured may be gone or somewhere else.
     if (keepsPlaces(event)) knife.recheck();
     else knife.clear();
@@ -800,6 +814,7 @@ export function createViewport(options: ViewportOptions): Viewport {
     const sentAt = mirror.lastSent();
     mirror.clear();
     pictures.clear();
+    textures.clear();
     overlay.clear();
     directions.clear();
     hintLayer.clear();
@@ -814,22 +829,32 @@ export function createViewport(options: ViewportOptions): Viewport {
   canvas.addEventListener('webglcontextlost', onContextLost);
   canvas.addEventListener('webglcontextrestored', onContextRestored);
 
+  /** From a place in the window to one in the view, if it is there. */
+  function placeInView({ x, y }: ScreenPoint): ScreenPoint | null {
+    // What stands in the corners of the view is part of it, a panel beside it is not.
+    const under = document.elementFromPoint(x, y);
+    if (!under || !canvas.parentElement?.contains(under)) return null;
+    const { left, top } = canvas.getBoundingClientRect();
+    return { x: x - left, y: y - top };
+  }
+
   /** For what is pulled out of a button, whose places are those of the window. */
   function fromOutside(drag: Brought): Brought {
     return {
       ...drag,
-      move({ x, y }, modifiers) {
-        // What stands in the corners of the view is part of it, a panel beside it is not.
-        const under = document.elementFromPoint(x, y);
-        if (!under || !canvas.parentElement?.contains(under)) {
-          drag.leave();
-          return;
-        }
-        const { left, top } = canvas.getBoundingClientRect();
-        drag.move({ x: x - left, y: y - top }, modifiers);
+      move(place, modifiers) {
+        const inView = placeInView(place);
+        if (inView) drag.move(inView, modifiers);
+        else drag.leave();
       },
     };
   }
+
+  const surfaces = {
+    ...{ session, size: cssSize },
+    camera: () => camera,
+    isThrough: () => isSeenThrough(shading),
+  };
 
   function setBackground(color: Color) {
     // Three.js converts the clear colour itself, so it needs the usual linear numbers.
@@ -1028,19 +1053,19 @@ export function createViewport(options: ViewportOptions): Viewport {
       transition = null; // The scene must not swim away under the pointer.
       return fromOutside(placer.bring(shape));
     },
-    bringPaint(paint) {
+    bringPaint(paint, carryOut) {
       transition = null;
       return fromOutside(
         bringPaint(
-          {
-            ...{ session, size: cssSize },
-            camera: () => camera,
-            isThrough: () => isSeenThrough(shading),
-            onProblem: (error) => options.onProblem?.(error),
-          },
+          { ...surfaces, onProblem: (error) => options.onProblem?.(error) },
           paint,
+          carryOut,
         ),
       );
+    },
+    surfaceUnder(place) {
+      const inView = placeInView(place);
+      return inView && surfaceUnder(surfaces, inView);
     },
     async picture() {
       const picture = document.createElement('canvas');
@@ -1116,6 +1141,7 @@ export function createViewport(options: ViewportOptions): Viewport {
       alignListeners.clear();
       mirror.clear();
       pictures.clear();
+      textures.clear();
       grid.dispose();
       look.dispose();
       outline.dispose();

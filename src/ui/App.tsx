@@ -60,9 +60,9 @@ function Workspace({ work }: { work: Promise<Work> }) {
   if (fatal) return <ErrorScreen problem={fatal} />;
   return (
     <HintProvider delayDuration={400}>
-      <div className="flex h-full flex-col gap-2 p-2">
+      <div className="flex h-full flex-col gap-1 p-1">
         <TopBar session={session} context={context} />
-        <div className="flex min-h-0 grow gap-2">
+        <div className="flex min-h-0 grow gap-1">
           <Toolbar context={context} />
           <ViewportPane {...{ session, viewport, context }} onViewport={setViewport} />
           <SidePanels session={session} context={context} />

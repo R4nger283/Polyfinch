@@ -23,6 +23,8 @@ interface ToolButtonProps {
   text?: string;
   /** Leaves the name out where there is not enough room for all of them. */
   namedWithRoom?: boolean;
+  /** Only the picture; the name is in the hint, and screen readers say it. */
+  nameless?: boolean;
   /** Looks quiet but still answers, so that it can say why nothing happens. */
   idle?: boolean;
 }
@@ -37,6 +39,7 @@ export const ToolButton = memo(function ToolButton({
   note,
   text,
   namedWithRoom,
+  nameless,
   idle,
 }: ToolButtonProps) {
   const { t } = useTranslation();
@@ -53,7 +56,7 @@ export const ToolButton = memo(function ToolButton({
     <button
       ref={element}
       type="button"
-      aria-label={namedWithRoom ? name : undefined}
+      aria-label={namedWithRoom || nameless ? name : undefined}
       aria-disabled={idle}
       aria-pressed={isOn}
       data-tutorial-id={tool.tutorialId}
@@ -64,7 +67,11 @@ export const ToolButton = memo(function ToolButton({
       className={className}
     >
       <tool.icon size={iconSize} aria-hidden />
-      {namedWithRoom ? <span className="only-with-room">{text ?? name}</span> : (text ?? name)}
+      {nameless ? null : namedWithRoom ? (
+        <span className="only-with-room">{text ?? name}</span>
+      ) : (
+        (text ?? name)
+      )}
     </button>
   );
   return (

@@ -20,7 +20,7 @@ export function TipText({ tip }: { tip: Tip }) {
     <>
       <Lightbulb size={18} aria-hidden className="shrink-0 text-accent" />
       {/* Two lines fit into the strip, so that the 3D view above keeps its size. */}
-      <span data-tutorial-id={`tip.${tip.id}`} className="text-small">
+      <span data-tutorial-id={`tip.${tip.id}`} className="text-small leading-4">
         {t(`tip.text.${tip.text}`, { name, length: tip.length })}
       </span>
     </>
@@ -83,7 +83,7 @@ export function TipButtons({ tip, context }: { tip: Tip; context: ToolContext | 
           closeTip();
           notify({ kind: 'tipIsOff' });
         }}
-        className="min-h-9 rounded-lg px-2 text-small whitespace-nowrap text-soft hover:bg-raised hover:text-ink"
+        className="min-h-8 rounded-lg px-2 text-small whitespace-nowrap text-soft hover:bg-raised hover:text-ink"
       >
         {t('tip.never')}
       </button>

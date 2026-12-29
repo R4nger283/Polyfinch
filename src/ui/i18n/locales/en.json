@@ -5,6 +5,7 @@
   "job": {
     "opening": "Opening: {{name}}",
     "importing": "Importing: {{name}}",
+    "layingOut": "Laying out the surface: {{name}}",
     "saving": "Saving: {{name}}",
     "exporting": "Exporting: {{name}}",
     "calculating": "Calculating the effect…",
@@ -29,6 +30,7 @@
     "imported": "Added: {{name}}",
     "editingEnded": "Added: {{name}}. Editing has ended. To go on, select your object and press Edit.",
     "pictureAdded": "Picture added: {{name}}. You can type its real width in the properties.",
+    "coveredWith": "{{name}} covers the model. To model along with it, drop it beside the model.",
     "exported": "Exported: {{name}}",
     "exportedWith": "Exported: {{name}}. Its colors are in {{materials}}; keep both in the same folder.",
     "shapeKept": "“{{name}}” is now in My Shapes. Type another name if you like.",
@@ -52,6 +54,8 @@
       "deleteLoose_other": "{{count}} loose parts deleted."
     },
     "updateByHand": "Version {{version}} is ready. You can install it from the About window in the Help menu.",
+    "updateMissed": "Version {{version}} could not be installed. Try again from the About window in the Help menu.",
+    "updateNoPassword": "Version {{version}} was not installed, because no password was given. Try again from the About window.",
     "foundNothing": {
       "findOpenEdges": "There are no holes. Any pink lines come from a turned or extra face, or from a loose edge.",
       "findCrowdedEdges": "No edge has more than two faces.",
@@ -161,7 +165,7 @@
     "description": "Basic shows only the essentials. Advanced also shows details and the names used in Blender."
   },
   "language": {
-    "label": "Language",
+    "label": "Language (Dil)",
     "tr": "Türkçe",
     "en": "English"
   },
@@ -225,7 +229,7 @@
     },
     "importFile": {
       "name": "Import",
-      "description": "Adds a model (glTF, OBJ, STL, PLY) or a drawing (SVG) made in another program to the scene.",
+      "description": "Adds a model (glTF, OBJ, STL, PLY) or a drawing (SVG) made in another program, or another Polyfinch file, to the scene.",
       "blender": "Import"
     },
     "printCheck": {
@@ -315,6 +319,11 @@
       "description": "Choose what can be seen besides the model: the grid, the axes, the face directions and the numbers of the scene.",
       "blender": "Viewport Overlays"
     },
+    "sidePanels": {
+      "name": "Panels at the Right",
+      "description": "Hides the Scene List and the Properties to make room for the model. Press again to bring them back.",
+      "blender": "Sidebar"
+    },
     "dropToGround": {
       "name": "Drop to Ground",
       "description": "Puts an object that floats or is below the ground exactly on the ground."
@@ -391,7 +400,7 @@
     },
     "moreShapes": {
       "name": "More Shapes",
-      "description": "Star, gear, screw, nut and the shapes that you have kept.",
+      "description": "Star, gear, screw; ready furniture, trees and street parts; the shapes that you have kept.",
       "blender": "Add Mesh, Asset Browser"
     },
     "keepShape": {
@@ -461,7 +470,7 @@
     },
     "settings": {
       "name": "Settings",
-      "description": "Language, colors, unit of length and navigation.",
+      "description": "Language (Dil), colors, unit of length and navigation.",
       "blender": "Preferences"
     },
     "shortcuts": {
@@ -923,6 +932,16 @@
       "name": "Pick Up Color",
       "description": "Click a place on the model: what is selected gets the color there.",
       "blender": "Eyedropper"
+    },
+    "coverWithPicture": {
+      "name": "Cover with Picture",
+      "description": "Covers the selected objects or faces with a photo, a pattern or a label: PNG or JPEG.",
+      "blender": "Image Texture"
+    },
+    "pictureToPlane": {
+      "name": "Turn into a Plane",
+      "description": "Turns the reference picture into a real plane that stands in the same place and shows the same picture. You can edit and export it then.",
+      "blender": "Images as Planes"
     }
   },
   "command": {
@@ -947,12 +966,14 @@
       "distribute": "Equal spacing",
       "import": "Importing",
       "paste": "Pasting",
-      "addSaved": "Adding one of my shapes",
+      "addSaved": "Adding a saved shape",
       "attach": "Attaching",
       "detach": "Detaching",
       "join": "Joining",
       "combine": "Combining shapes",
       "repair": "Repairing for printing",
+      "unwrap": "Laying the surface out flat",
+      "setTexture": "Putting a picture on",
       "setHole": "Making a hole",
       "setOrigin": "Moving the center point",
       "applyTransform": "Applying the transform",
@@ -1041,12 +1062,14 @@
       "fixFacing": "Fixing the face direction",
       "setSmooth": "Surface look",
       "setMaterial": "Color",
+      "setTexture": "Putting a picture on",
       "markSharp": "Edge sharpness",
       "separate": "Separating"
     },
     "image": {
       "add": "Adding a picture",
-      "setLook": "Look of the picture"
+      "setLook": "Look of the picture",
+      "toPlane": "Turning a picture into a plane"
     }
   },
   "viewport": {
@@ -1319,6 +1342,7 @@
       "notTouching": "These two objects do not touch each other, so this effect does nothing at the moment. Move them so that they overlap.",
       "failed": "This effect could not be calculated, most likely because this computer does not have enough memory for it, so it does nothing for now. Lower its values, or close other programs and switch this effect off and on again."
     },
+    "ready": "Ready numbers",
     "makePermanent": "Make Permanent",
     "makePermanentHelp": "What you see becomes the object's own shape. You can edit every part of it then, but the effect has no settings any more. Effects above it that are on become permanent with it."
   },
@@ -1410,7 +1434,8 @@
     "bendsTowards": "Bends towards",
     "end": "End that changes",
     "endSize": "Size of that end",
-    "share": "Faces that stay"
+    "share": "Faces that stay",
+    "triangleCount": "Triangles"
   },
   "shape": {
     "cube": "Cube",
@@ -1758,6 +1783,8 @@
       "wrongSize": "The picture has another size than expected: {{width}} × {{height}} pixels.",
       "tooLarge": "This picture is too large. It may have at most {{megabytes}} MB and {{side}} pixels on a side.",
       "unreadable": "This picture could not be read; its file may be damaged. A crossed-out card stands in its place: delete it and add the picture again.",
+      "damagedOnSurface": "A picture on a surface could not be read; its file may be damaged. The surface is shown without it: put the picture there again.",
+      "tooManyOnSurfaces": "Your graphics card can show {{count}} pictures at once. The others are still in the file, but the surfaces are shown without them.",
       "opacityOutOfRange": "The opacity must be between 0% and 100%.",
       "none": "Select a reference picture for this.",
       "noGeometry": "A reference picture has no points, edges or faces, so this cannot be done with it."
@@ -1811,13 +1838,22 @@
     "wood": "Wood",
     "stone": "Stone",
     "clay": "Clay",
-    "rubber": "Rubber"
+    "rubber": "Rubber",
+    "brick": "Brick",
+    "planks": "Wooden Boards",
+    "tiles": "Tiles",
+    "concrete": "Concrete",
+    "fabric": "Fabric",
+    "leather": "Leather",
+    "panel": "Metal Plates",
+    "neon": "Glowing Plates"
   },
   "materials": {
     "title": "Material",
     "readyOnes": "Ready-made materials",
     "pullHelp": "Click one, or drag it onto your model.",
     "inColor": "{{material}}, {{color}}",
+    "pictured": "With a picture",
     "metallic": "Metallic",
     "roughness": "Roughness",
     "transparency": "Transparency",
@@ -1830,8 +1866,63 @@
     "remove": "Delete the material {{name}}",
     "removeHelp": "Objects that have it are left without a color."
   },
+  "texture": {
+    "title": "Picture",
+    "help": "Cover the surface with a photo, a pattern or a label. You can also drop the file on the model.",
+    "width": "Width of the picture",
+    "turn": "Turn",
+    "shiftX": "Move sideways",
+    "shiftY": "Move upwards",
+    "remove": "Remove the picture",
+    "maps": "Pictures for the details. The Material view (4) shows them.",
+    "map": {
+      "roughness": "Roughness",
+      "metallic": "Metallic",
+      "bumps": "Bumps",
+      "glow": "Glow"
+    },
+    "addMap": "Choose a picture: {{map}}",
+    "changeMap": "Change the picture: {{map}}",
+    "removeMap": "Remove the picture: {{map}}"
+  },
+  "shapeSections": {
+    "title": "Ready parts and your own",
+    "home": "Home",
+    "nature": "Nature",
+    "city": "City",
+    "mine": "My Shapes"
+  },
+  "readyParts": {
+    "hint": "Click a part to add it to the scene. You can change its size, its colors and its pieces.",
+    "chair": "Chair",
+    "table": "Table",
+    "sofa": "Sofa",
+    "bed": "Bed",
+    "bookshelf": "Bookshelf",
+    "floorLamp": "Floor lamp",
+    "plant": "Potted plant",
+    "door": "Door",
+    "window": "Window",
+    "tree": "Tree",
+    "pine": "Pine",
+    "palm": "Palm tree",
+    "bush": "Bush",
+    "rock": "Rocks",
+    "flower": "Flower",
+    "mushroom": "Mushroom",
+    "stump": "Tree stump",
+    "cloud": "Cloud",
+    "streetLamp": "Street lamp",
+    "bench": "Bench",
+    "crate": "Crate",
+    "barrel": "Barrel",
+    "cone": "Traffic cone",
+    "trafficLight": "Traffic light",
+    "neonSign": "Neon sign",
+    "airUnit": "Air conditioner",
+    "dish": "Satellite dish"
+  },
   "myShapes": {
-    "title": "My Shapes",
     "hint": "Click a shape to add it to the scene. They are the same in every project.",
     "empty": "Select an object or a group that you want to use again, then add it here. One click brings it into any project.",
     "keep": "Add the selection here",
@@ -1853,6 +1944,7 @@
     "updates": {
       "label": "New versions",
       "description": "Downloaded in the background and installed when you close the program. Your open work is not touched.",
+      "byHand": "Downloaded in the background. To install one, open the About window in the Help menu; it asks for the password of your computer.",
       "on": "Come by themselves",
       "off": "I will look"
     },
@@ -1883,6 +1975,8 @@
   "update": {
     "ready": "Version {{version}} is ready. It will be installed when you close the program.",
     "readyByHand": "Version {{version}} is ready. Installing it asks for the password of your computer.",
+    "missed": "Version {{version}} could not be installed; your old version is still there. You can try again.",
+    "noPassword": "Version {{version}} was not installed, because no password was given. You can try again.",
     "upToDate": "You have the newest version.",
     "searching": "Looking for a newer version…",
     "offline": "The server could not be reached. Check your internet connection and try again.",
@@ -2037,7 +2131,7 @@
     "title": "\"{{name}}\" was added",
     "keep": "OK",
     "undo": "Take it back",
-    "drop": "Drop it to add it to the scene",
+    "drop": "Drop it to add it to the scene. A picture dropped on a model covers it.",
     "unit": {
       "label": "Unit in the file",
       "note": "Files of this kind do not say their unit. If the size looks wrong, choose another one."
@@ -2381,7 +2475,6 @@
     "first": {
       "title": "Welcome to Polyfinch",
       "description": "Three short questions. If unsure, leave them as they are: you can change everything later in Settings.",
-      "language": "Language (Dil)",
       "experience": {
         "label": "Have you made 3D models before?",
         "none": {

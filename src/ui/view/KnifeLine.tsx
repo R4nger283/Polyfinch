@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import type { ScreenPoint, Viewport } from '../../viewport';
 import { useUi } from '../state/store';
-import { Places, Rimmed, Target } from './LineParts';
+import { Lines, Places, Rimmed, Target } from './LineParts';
 import { useKnife } from './useKnife';
 
 /** Where the knife will cut, and where the next click would lead it. */
@@ -15,7 +15,7 @@ export function KnifeLine({ viewport }: { viewport: Viewport }) {
   if (!knife) return null;
   const { places, line, next } = knife;
   return (
-    <svg aria-hidden data-tutorial-id="viewport.knife" className="drawn-line">
+    <Lines data-tutorial-id="viewport.knife" className="drawn-line">
       <Rimmed path={pieces(line)} kind="cut" />
       {next && <Rimmed path={pieces(next.line)} kind={next.problem ? 'refused' : 'next'} />}
       <Places places={places} />
@@ -29,7 +29,7 @@ export function KnifeLine({ viewport }: { viewport: Viewport }) {
         ) : (
           <Target {...next} />
         ))}
-    </svg>
+    </Lines>
   );
 }
 

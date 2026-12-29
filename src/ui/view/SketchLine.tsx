@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import type { ScreenPoint, SketchInfo, Viewport } from '../../viewport';
 import { formatLength, pickLengthUnit, typedUnit } from '../i18n/numbers';
 import { useUi } from '../state/store';
-import { Places, Rimmed, Target } from './LineParts';
+import { Lines, Places, Rimmed, Target } from './LineParts';
 import { useSketch } from './useSketch';
 
 /** What has been drawn with the pencil, and where the next click would lead it. */
@@ -17,12 +17,12 @@ export function SketchLine({ viewport }: { viewport: Viewport }) {
   const { line, corners, next } = sketch;
   return (
     <>
-      <svg aria-hidden data-tutorial-id="viewport.sketch" className="drawn-line">
+      <Lines data-tutorial-id="viewport.sketch" className="drawn-line">
         <Rimmed path={through(line)} kind="cut" />
         <Rimmed path={through(aheadOf(sketch))} kind="next" />
         <Places places={corners} />
         {next && <Target {...next} />}
-      </svg>
+      </Lines>
       {next && <Length {...{ next }} typed={sketch.typed} />}
     </>
   );
@@ -36,7 +36,7 @@ export function SketchBack({ viewport }: { viewport: Viewport }) {
   // What the line goes around: for something turned both halves of what is seen from the side.
   const area = [...line, ...aheadOf(sketch).slice(1), ...mirrored.toReversed()];
   return (
-    <svg aria-hidden data-tutorial-id="viewport.sketchBack" className="drawn-line">
+    <Lines data-tutorial-id="viewport.sketchBack" className="drawn-line">
       <path d={through(area)} className="area" />
       <path d={through(floor ?? [])} className="floor" />
       <path d={through(axis ?? [])} className="axis" />
@@ -45,7 +45,7 @@ export function SketchBack({ viewport }: { viewport: Viewport }) {
         <path key={index} d={through(guide)} className="guide" />
       ))}
       {patch.length > 0 && <path d={`${through(patch)} Z`} className="patch" />}
-    </svg>
+    </Lines>
   );
 }
 

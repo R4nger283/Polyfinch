@@ -302,6 +302,7 @@ impl Joint {
             }
         }
         let (mut starts, mut corners, mut face_looks) = (vec![0], vec![], vec![]);
+        let mut uvs = vec![];
         for copy in copies {
             for (index, face) in faces.iter().enumerate() {
                 if is_kept(copy, index) {
@@ -309,6 +310,7 @@ impl Joint {
                     corners.extend(points);
                     starts.push(corners.len() as u32);
                     face_looks.push(old.face_look(index));
+                    uvs.extend_from_slice(old.uvs_of(index));
                 }
             }
         }
@@ -322,7 +324,8 @@ impl Joint {
                     .into_iter()
                     .map(|(edge, look)| (new(edge), look))
                     .collect(),
-            )?;
+            )?
+            .with_uvs(uvs)?;
         Ok(Some(mesh))
     }
 

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { describeSystem } from './system';
+import { describeSystem, isWebKit } from './system';
 
 const browser = (more: object) =>
   ({ userAgent: 'Mozilla/5.0 (X11)', hardwareConcurrency: 8, ...more }) as unknown as Navigator;
@@ -32,4 +32,11 @@ it('falls back to what every browser says', async () => {
       webView: '',
     });
   }
+});
+
+it('tells WebKit from Chromium, which has its name too', () => {
+  const webKit = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+  expect(isWebKit({ userAgent: webKit })).toBe(true);
+  expect(isWebKit({ userAgent: `${webKit} Version/26.0 Safari/605.1.15` })).toBe(true);
+  expect(isWebKit({ userAgent: `${webKit} Chrome/143.0.0.0 Safari/537.36 Edg/143.0` })).toBe(false);
 });

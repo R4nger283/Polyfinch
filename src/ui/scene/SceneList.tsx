@@ -22,6 +22,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Command, CoreSession, GroupId, ObjectId, ObjectInfo, SceneId } from '../../session';
+import { Select } from '../components/Select';
 import { TextField } from '../components/ValueField';
 import { matchesSearch } from '../i18n/search';
 import { useUi } from '../state/store';
@@ -150,22 +151,19 @@ export const SceneList = memo(function SceneList(props: SceneListProps) {
             }}
             className="field"
           />
-          <select
-            aria-label={t('panel.scene.filter.label')}
-            data-tutorial-id="scene.filter"
+          <Select
+            tutorialId="scene.filter"
+            label={t('panel.scene.filter.label')}
             value={state}
-            onChange={(event) => {
-              setState(states.find((name) => name === event.currentTarget.value) ?? 'all');
-              event.currentTarget.blur();
+            text={t(`panel.scene.filter.${state}`)}
+            choices={() =>
+              states.map((name) => ({ value: name, text: t(`panel.scene.filter.${name}`) }))
+            }
+            onChange={(value) => {
+              setState(states.find((name) => name === value) ?? 'all');
             }}
-            className="field w-28 shrink-0"
-          >
-            {states.map((name) => (
-              <option key={name} value={name}>
-                {t(`panel.scene.filter.${name}`)}
-              </option>
-            ))}
-          </select>
+            className="w-28 shrink-0"
+          />
         </div>
       )}
       {shown.length === 0 && <p className="text-soft">{t('panel.scene.nothingFound')}</p>}
@@ -181,16 +179,17 @@ export const SceneList = memo(function SceneList(props: SceneListProps) {
       >
         {show(rows)}
       </ul>
-      <div className="-mx-1 mt-1 flex flex-wrap border-t border-line pt-1">
+      <div className="-mx-1 mt-1 flex flex-wrap justify-between border-t border-line pt-1">
         {visibleTools(tools, level, isEditing)
           .filter((tool) => tool.group === 'scene')
           .map((tool) => (
             <ToolButton
               key={tool.id}
               {...{ tool, context }}
-              iconSize={16}
-              side="left"
-              className="tool-row"
+              nameless
+              iconSize={18}
+              side="bottom"
+              className="icon-button"
             />
           ))}
       </div>

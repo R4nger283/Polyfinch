@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Measurement, Viewport } from '../../viewport';
 import { formatLength, pickLengthUnit } from '../i18n/numbers';
 import { useUi } from '../state/store';
+import { Lines } from './LineParts';
 
 const letters = ['X', 'Y', 'Z'] as const;
 
@@ -17,11 +18,11 @@ export function MeasureLine({ viewport }: { viewport: Viewport }) {
   const middle = { left: (from.x + to.x) / 2, top: (from.y + to.y) / 2 };
   return (
     <>
-      <svg aria-hidden className="measure-line">
+      <Lines className="measure-line">
         <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} />
         <circle cx={from.x} cy={from.y} r={4} />
         <circle cx={to.x} cy={to.y} r={4} />
-      </svg>
+      </Lines>
       <output data-tutorial-id="viewport.distance" className="drag-label" style={middle}>
         <b>{formatLength(length, language, unit)}</b>
         {level === 'advanced' &&

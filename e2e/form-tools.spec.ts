@@ -1,7 +1,7 @@
 /** The tools of the Advanced mode for the form and the triangles of what is being edited. */
 import type { Page } from '@playwright/test';
 import type { CoreSession, EditInfo } from '../src/session';
-import { byId, execute, getEditInfo, getObjects, settle } from './app';
+import { byId, chooseFrom, execute, getEditInfo, getObjects, settle } from './app';
 import { expect, test } from './test';
 
 test.use({ settings: { level: 'advanced' } });
@@ -106,7 +106,7 @@ test('relaxing flattens a bump and leaves the rim alone, unless it is asked to',
   expect(await height()).toBeCloseTo(0, 4);
 
   // The corners of the sheet are cut off.
-  await byId(app, 'lastOperation.rim').selectOption('yes');
+  await chooseFrom(app, 'lastOperation.rim', 'yes');
   await settle(app);
   const corners = (await points(app)).filter(([x, y]) => Math.abs(x) + Math.abs(y) > 1.9);
   expect(corners).toEqual([]);
@@ -173,13 +173,13 @@ test('faces become triangles, also around a tip, and pairs become faces again', 
   await editCube(app);
   await byId(app, 'tool.triangulate').click();
   expect(await edited(app)).toMatchObject({ points: 8, faces: 12, selected: 12, openEdges: 0 });
-  await byId(app, 'lastOperation.triangles').selectOption('center');
+  await chooseFrom(app, 'lastOperation.triangles', 'center');
   await settle(app);
   expect(await edited(app)).toMatchObject({ points: 14, faces: 24, openEdges: 0 });
   expect(await size(app)).toEqual(near([1, 1, 1]));
   await adjust(app, 'height', '25 cm');
   expect(await size(app)).toEqual(near([1.5, 1.5, 1.5]));
-  await byId(app, 'lastOperation.triangles').selectOption('corners');
+  await chooseFrom(app, 'lastOperation.triangles', 'corners');
   await settle(app);
   expect(await edited(app)).toMatchObject({ points: 8, faces: 12 });
 

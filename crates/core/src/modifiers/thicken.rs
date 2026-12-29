@@ -1,10 +1,10 @@
 //! The effect that gives faces a thickness: a second surface beside the first one, and walls
 //! between the two wherever the first one ends.
 
-use glam::{DMat3, DVec3};
+use glam::{DMat3, DVec3, Vec2};
 
 use super::{WallSide, exact};
-use crate::edit::{Sets, Topology, clear_normal};
+use crate::edit::{Faces, Sets, Topology, clear_normal, lay_rest};
 use crate::mesh::{EdgeLook, MeshData, MeshError};
 
 /// `thickness` is what is seen of an object that is stretched by `scale`. Where the surface bends
@@ -130,10 +130,26 @@ pub(super) fn thicken(
     looks.dedup();
     let wires = old.loose_edges().iter();
     let wires = wires.map(|edge| edge.map(|end| kept[end as usize]));
+    // The same picture on both sides; the walls go on where the front ends.
+    let uvs = if old.uvs().is_empty() {
+        vec![]
+    } else {
+        let shown = |face: usize| old.uvs_of(face).iter().map(|&uv| Vec2::from(uv).as_dvec2());
+        let fronts = (0..old.face_count()).map(|face| Some(shown(face).collect()));
+        let backs = (0..old.face_count()).map(|face| Some(shown(face).rev().collect()));
+        let walls = std::iter::repeat_n(None, rim);
+        let faces = Faces {
+            points: &points,
+            starts: &starts,
+            corners: &corners,
+        };
+        lay_rest(faces, fronts.chain(backs).chain(walls).collect(), || 1.0)
+    };
     MeshData::new(points, starts, corners)?
         .with_loose_edges(wires.collect())?
         .with_face_looks(face_looks)?
-        .with_edge_looks(looks)
+        .with_edge_looks(looks)?
+        .with_uvs(uvs)
 }
 
 struct Shape<'a> {

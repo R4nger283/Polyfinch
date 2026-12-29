@@ -89,7 +89,7 @@
     "ref": {
       "type": "string",
       "pattern": "^(@[a-z][a-z0-9-]*|name:.+)$",
-      "description": "@alias from an earlier bind, @start for the first object of the start scene, name:Lamp for a named one. In auto also @last."
+      "description": "@alias from an earlier bind, @start for the first object of the start scene, @start-2 for the second one, name:Lamp for a named one. In auto also @last."
     },
     "vector": {
       "type": "array",
@@ -245,6 +245,7 @@
                 "object.place",
                 "object.turn",
                 "object.effects",
+                "object.look",
                 "object.text",
                 "object.hole",
                 "object.within",
@@ -469,6 +470,22 @@
           "properties": {
             "ui": {
               "const": "print.check"
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ui", "params"],
+          "properties": {
+            "ui": {
+              "const": "view.materials"
             },
             "params": {
               "type": "object",

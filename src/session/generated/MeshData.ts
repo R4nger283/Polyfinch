@@ -38,6 +38,12 @@ soft?: Array<[number, number]>,
  */
 slots?: Array<number>, 
 /**
+ * Where every corner of every face lies on the pictures of the materials, in the order of
+ * `faces`: to the right and upwards. The material says how large its picture is there. Left
+ * out if no picture was laid on it.
+ */
+uvs?: Array<[number, number]>, 
+/**
  * What it was written from, so that the words can still be changed.
  */
 text?: Text, };

@@ -16,6 +16,7 @@ use crate::file::{FileError, Packing, Parcel, Source};
 use crate::journal::{self, Entry, Journal, JournalError, Patch};
 use crate::screen::{ScreenArea, ScreenView};
 use crate::sharing::Meshes;
+use crate::unwrap::{self, Layouts, Preparations};
 
 /// In bytes of geometry. A longer journal line would take more time as text than a frame has;
 /// what is larger is left to a copy of the document, see [`Session::needs_copy`].
@@ -168,6 +169,7 @@ pub struct Session {
     links: [Option<Arc<Links>>; 2],
     patience: Patience,
     errands: Errands,
+    preparations: Preparations,
 }
 
 impl Default for Session {
@@ -209,6 +211,7 @@ impl Session {
             links: [None, None],
             patience,
             errands: Errands::default(),
+            preparations: Preparations::default(),
         }
     }
 
@@ -363,6 +366,7 @@ impl Session {
         // Its answer may still come, and must not be taken for another one.
         self.errands = old.errands;
         self.errands.forget_what_was_too_large();
+        self.preparations = old.preparations.begin_again();
         self.change(ChangeKind::Reset, None, &old.document)
     }
 
@@ -514,10 +518,35 @@ impl Session {
         }
     }
 
+    /// What to calculate elsewhere before `command` is carried out, if that would hold up the
+    /// window: a question for [`lay_out_ahead`]. Its answer goes to [`take_prepared`], and then the
+    /// command is quick. `None` if it is quick already, or if nobody has asked not to wait
+    /// ([`let_effects_wait`]).
+    ///
+    /// [`lay_out_ahead`]: crate::lay_out_ahead
+    /// [`take_prepared`]: Session::take_prepared
+    /// [`let_effects_wait`]: Session::let_effects_wait
+    pub fn prepare(&mut self, command: &Command) -> Result<Option<Parcel>, CoreError> {
+        let Patience(Some(patience)) = self.patience else {
+            return Ok(None);
+        };
+        let document = self.settled();
+        let (ids, layout) = command.lays_out(document)?;
+        let surfaces = unwrap::surfaces_of(document, &ids, layout)?;
+        let surfaces: Vec<_> = surfaces.into_values().collect();
+        self.preparations.ask(&surfaces, patience)
+    }
+
+    /// Only makes the command quicker for which it was calculated: nothing changes, and nobody has
+    /// to call this.
+    pub fn take_prepared(&mut self, answer: impl Source) -> Result<(), CoreError> {
+        self.preparations.take(answer)
+    }
+
     /// Carries a command out as one step. On an error nothing has changed.
     pub fn execute(&mut self, command: Command) -> Result<Change, CoreError> {
         self.refuse_while_dragging()?;
-        let (after, finished) = applied(&self.document, &command)?;
+        let (after, finished) = applied(&self.document, &command, &self.preparations.known)?;
         if let Command::SetModifierEnabled { enabled: true, .. } = command {
             // Whoever switches an effect on wants to see it, and other programs may be closed now.
             self.errands.forget_what_was_too_large();
@@ -535,7 +564,7 @@ impl Session {
     /// [`commit`]: Session::commit
     /// [`cancel`]: Session::cancel
     pub fn preview(&mut self, command: Command) -> Result<Change, CoreError> {
-        let (after, finished) = applied(self.settled(), &command)?;
+        let (after, finished) = applied(self.settled(), &command, &self.preparations.known)?;
         let shown = self.show(after);
         let change = self.change(ChangeKind::Preview, Some(&command), &shown);
         // The first preview starts from what is on the screen.
@@ -717,7 +746,7 @@ impl Session {
         let last = last
             .filter(|step| step.command.name() == command.name() && is_adjustable(&command))
             .ok_or(CoreError::NotAdjustable(command.name()))?;
-        let (after, finished) = match applied(&last.document, &command) {
+        let (after, finished) = match applied(&last.document, &command, &self.preparations.known) {
             // Its numbers can be turned down until nothing is left of it, and up again.
             Err(CoreError::NothingChanges) => {
                 let mut same = last.document.clone();
@@ -939,8 +968,10 @@ fn is_adjustable(command: &Command) -> bool {
 fn applied(
     document: &Document,
     command: &Command,
+    layouts: &Layouts,
 ) -> Result<(Document, Vec<Arc<Outcome>>), CoreError> {
     let mut copy = document.clone();
+    copy.layouts = layouts.clone();
     let mut finished = vec![];
     if command.reads_results() {
         // Those of an old step may be forgotten.
@@ -948,6 +979,7 @@ fn applied(
         finished = copy.finish_results();
     }
     command.apply(&mut copy)?;
+    copy.layouts = Layouts::default();
     // Only a manipulated file can begin with ids as high as that. What is added then could be
     // saved, but the file could not be opened any more.
     if copy.last_id() > MAX_ID {
@@ -1463,6 +1495,29 @@ mod tests {
     }
 
     #[test]
+    fn doing_the_last_step_again_as_it_was_is_no_change() {
+        use crate::edit::SelectBy;
+        let (mut session, id) = session();
+        let kind = ElementKind::Faces;
+        let divide = |cuts| Command::SubdivideElements { cuts };
+        session
+            .execute(Command::StartEditing { object: id, kind })
+            .unwrap();
+        let by = SelectBy::All;
+        session.execute(Command::SelectBy { by }).unwrap();
+        session.execute(divide(1)).unwrap();
+        session.save(None).unwrap();
+        session.mark_saved();
+        // The mesh is made anew, but there is nothing in it that the file does not have.
+        session.adjust_last(divide(1)).unwrap();
+        assert!(!session.is_modified());
+        session.adjust_last(divide(2)).unwrap();
+        assert!(session.is_modified());
+        session.adjust_last(divide(1)).unwrap();
+        assert!(!session.is_modified());
+    }
+
+    #[test]
     fn a_save_that_failed_or_was_overtaken_marks_nothing() {
         let (mut session, id) = session();
         session.execute(shift(id, 1.0)).unwrap();
@@ -1501,6 +1556,7 @@ mod tests {
                 materials: vec![],
             }],
             materials: vec![],
+            images: vec![],
             group: None,
         };
         assert!(command.geometry_bytes() > LONGEST_LINE);
@@ -1936,10 +1992,10 @@ mod tests {
 
         let journal_error = |error| Err(CoreError::Journal(error));
         let newer = JournalError::TooNew {
-            version: 4,
-            supported: 3,
+            version: 5,
+            supported: 4,
         };
-        let first = r#"{"n":0,"do":"begin","journal":4}"#;
+        let first = r#"{"n":0,"do":"begin","journal":5}"#;
         assert_eq!(
             damaged(&|lines| lines[0] = first.into()),
             journal_error(newer)

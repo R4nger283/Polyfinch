@@ -1,8 +1,9 @@
 /** Contract between the Rust core (through WASM) and everything that shows it. */
-import type { Jobs } from './jobs';
+import type { JobControl, Jobs } from './jobs';
 import type { Axes } from './generated/Axes';
 import type { Change } from './generated/Change';
 import type { Command } from './generated/Command';
+import type { MapKind } from './generated/MapKind';
 import type { Companion } from './generated/Companion';
 import type { CutHit } from './generated/CutHit';
 import type { EditInfo } from './generated/EditInfo';
@@ -57,6 +58,12 @@ export type { MaterialInfo, PaintHit };
 export type { MaterialId } from './generated/MaterialId';
 export type { LookChange } from './generated/LookChange';
 export type { MaterialLook } from './generated/MaterialLook';
+export type { MapKind } from './generated/MapKind';
+export type { Pattern } from './generated/Pattern';
+export type { Maps } from './generated/Maps';
+export type { Texture } from './generated/Texture';
+export type { TextureAdjustment } from './generated/TextureAdjustment';
+export type { TextureChange } from './generated/TextureChange';
 export type { Paint } from './generated/Paint';
 export type { Palette } from './generated/Palette';
 export type { PrintFinding } from './generated/PrintFinding';
@@ -104,6 +111,9 @@ export type CommandName = Command['name'];
 /** The parameters of one command, e.g. `CommandParams<'object.move'>`. */
 export type CommandParams<Name extends CommandName> = Extract<Command, { name: Name }>['params'];
 
+/** Whole objects, or faces of the edited one; `null` means the selected ones. */
+export type Surfaces = { objects: ObjectId[] } | { faces: number[] | null };
+
 /**
  * Views into WASM memory, in the mesh's own space. They are only valid inside the callback that
  * receives them: the next core call may grow the memory and detach them. Copy, never keep.
@@ -124,6 +134,8 @@ export interface RenderRoom {
   lineEnds: number;
   /** As many as vertices, or none if all faces have the first slot. */
   slots: number;
+  /** Two for each vertex; none if nobody has asked for them or the mesh has none. */
+  uvs: number;
 }
 
 /**
@@ -145,6 +157,8 @@ export interface RenderPart {
   lines: Uint32Array;
   /** For each vertex the place of its material in `ObjectInfo.materials`, if there is room for it. */
   slots: Float32Array;
+  /** Two numbers for each vertex: where it is in a picture, in metres. */
+  uvs: Float32Array;
 }
 
 /** For the buffers of a mesh: first the room, once, and then all that belongs in there. */
@@ -279,6 +293,11 @@ export interface CoreSession {
   surfaceQuery(ray: Ray, objects: readonly ObjectId[]): Surface | null;
   /** How these objects stand: on the lowest side, or on one that touches something. */
   restOf(objects: readonly ObjectId[]): Rest;
+  /**
+   * How much room these objects take together, holes and partners aside. Looks at every point:
+   * the boxes in `ObjectInfo` are quicker, but too large for what is turned.
+   */
+  roomOf(objects: readonly ObjectId[]): ObjectInfo['size'];
   /** The box with which `object.align` lines these objects up; null without two of them. */
   boxToAlign(objects: readonly ObjectId[], anchor: ObjectId | null): Box | null;
   /** The point of the selection nearest to a place: the one that docks. */
@@ -316,6 +335,13 @@ export interface CoreSession {
   cancel(): Change;
   /** Repeats the last step with other values; it stays one step. */
   adjustLast(command: Command): Change;
+  /**
+   * To be awaited before `execute` when a command may lay surfaces out flat, which takes seconds
+   * for a large model: it is calculated beside the window, and the command then is quick. Changes
+   * nothing by itself. The document should stay as it is until then, or all was for nothing. Null
+   * when there is nothing to wait for.
+   */
+  prepare(command: Command, control?: JobControl): Promise<void> | null;
   /** False when there was nothing to undo. */
   undo(): boolean;
   redo(): boolean;
@@ -397,6 +423,11 @@ export interface CoreSession {
   imageSize(file: Uint8Array): [width: number, height: number];
   /** Puts a reference picture into the scene as one step and selects it. */
   addImage(file: Uint8Array, image: NewImage): Change;
+  /**
+   * Puts a picture on something as one step. Large surfaces should be prepared before (`prepare`;
+   * there the picture itself may be missing). With `map` it is not for the colours.
+   */
+  setTexture(file: Uint8Array, on: Surfaces, map?: MapKind): Change;
   /** Every picture that an object shows, once each. */
   images(): readonly ImageInfo[];
   /** Every material of the document, sorted by id. */
@@ -438,7 +469,7 @@ export interface CoreSession {
    */
   withMeshDrawing(
     meshId: MeshId,
-    view: { isKnown: boolean; withLines: boolean },
+    view: { isKnown: boolean; withLines: boolean; withUvs: boolean },
     read: (part: RenderPart) => void,
   ): boolean;
   /**

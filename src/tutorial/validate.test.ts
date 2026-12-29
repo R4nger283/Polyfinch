@@ -100,6 +100,22 @@ describe('lessonProblems', () => {
     expect(begins({ forPrinting: true, startScene: 'lesson.json' })).toHaveLength(1);
   });
 
+  it('knows the further objects of a scene that is there from the beginning', () => {
+    const withSecond = (scene: object) =>
+      problemsWith((lesson, [, second]) => {
+        Object.assign(lesson, scene);
+        if (second) second.viewport = { focus: ['@start', '@start-2'] };
+      });
+    expect(withSecond({ startScene: 'lesson.json' })).toEqual([]);
+    // A new document has one cube and nothing else.
+    expect(withSecond({})).toEqual([expect.stringContaining('@start-2 daha önce verilmedi')]);
+    expect(
+      problemsWith((_, [first]) => {
+        if (first) first.complete = { type: 'command', name: 'object.add', bind: 'start-2' };
+      }),
+    ).toContain('adım 1 (ekle) · complete.bind: @start-2 motorun kendi adı');
+  });
+
   it('lets a name be used only after the step that gives it', () => {
     const problems = problemsWith((lesson) => lesson.steps.reverse());
     expect(problems.filter((problem) => problem.includes('@kup daha önce verilmedi'))).toHaveLength(

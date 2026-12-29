@@ -27,10 +27,16 @@ export interface EffectValue {
   axis?: 'X' | 'Y' | 'Z';
   value: number;
   quantity: Quantity;
-  range: SliderRange;
+  /** Without one there is only the field: another slider sets the same. */
+  range?: SliderRange;
+  /** Numbers to choose with one click. */
+  ready?: readonly number[];
   /** The same effect with another number. */
   with(value: number): Modifier;
 }
+
+/** From a small part of a game up to what a slicer still opens quickly. */
+const readyTriangles = [1_000, 5_000, 20_000, 100_000];
 
 type Vector = readonly [number, number, number];
 type Side = 0 | 1 | 2;
@@ -64,7 +70,7 @@ export function rangeAround(low: number, high: number, value: number, otherwise 
 
 /** `scale` is that of the object: an effect counts in the measure from before it. */
 export function effectValues(
-  { modifier, inputMin, inputMax }: ModifierInfo,
+  { modifier, inputMin, inputMax, inputTriangles }: ModifierInfo,
   scale: Vector,
   { language, lengthUnit }: Pick<Settings, 'language' | 'lengthUnit'>,
 ): EffectValue[] {
@@ -247,6 +253,17 @@ export function effectValues(
           ...{ id: 'share', label: 'field.share', value, quantity: percent(language) },
           range: { min: 0, max: 1, step: 0.01 },
           with: (next) => ({ ...modifier, share: next }),
+        },
+        {
+          ...{ id: 'triangles', label: 'field.triangleCount' },
+          value: Math.round(inputTriangles * (modifier.share ?? 0.5)),
+          quantity: counted(language),
+          ready: readyTriangles.filter((it) => it < inputTriangles),
+          // More than there are is simply all of them.
+          with: (next) => ({
+            ...modifier,
+            share: inputTriangles > 0 ? Math.min(next / inputTriangles, 1) : 1,
+          }),
         },
       ];
     }

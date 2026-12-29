@@ -75,6 +75,7 @@ fn once(old: &MeshData) -> Result<MeshData, CoreError> {
         }
     }
     let starts = (0..=count as u32).map(|face| face * 4).collect();
+    let uvs = uvs(old);
     // The new points come after the old ones, so the lower ends are sorted already.
     let mut looks: Vec<EdgeLook> = Vec::with_capacity(old.edge_looks().len() * 2);
     for &([a, b], look) in old.edge_looks() {
@@ -89,7 +90,29 @@ fn once(old: &MeshData) -> Result<MeshData, CoreError> {
     Ok(mesh
         .with_loose_edges(old.loose_edges().to_vec())?
         .with_face_looks(face_looks)?
-        .with_edge_looks(looks)?)
+        .with_edge_looks(looks)?
+        .with_uvs(uvs)?)
+}
+
+/// The picture is cut like the faces and does not move: it keeps its rim, also at the seams.
+fn uvs(old: &MeshData) -> Vec<[f32; 2]> {
+    let mut uvs = Vec::with_capacity(old.uvs().len() * 4);
+    let half = |a: [f32; 2], b: [f32; 2]| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+    for face in 0..old.face_count() {
+        let own = old.uvs_of(face);
+        let Some(&last) = own.last() else {
+            return vec![];
+        };
+        let sum = |axis: usize| own.iter().map(|uv| f64::from(uv[axis])).sum::<f64>();
+        let middle = [0, 1].map(|axis| (sum(axis) / own.len() as f64) as f32);
+        let mut before = half(last, own[0]);
+        for (number, &uv) in own.iter().enumerate() {
+            let after = half(uv, own[(number + 1) % own.len()]);
+            uvs.extend([uv, after, middle, before]);
+            before = after;
+        }
+    }
+    uvs
 }
 
 fn place_of(mesh: &MeshData, point: u32) -> DVec3 {

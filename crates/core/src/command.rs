@@ -13,14 +13,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::arrange::{self, AlignTo, Axis};
 use crate::clip::{Clip, Geometry};
-use crate::document::{Document, GroupId, MAX_NAME_LENGTH, Object, ObjectId, ObjectName};
+use crate::document::{Document, GroupId, ImageId, MAX_NAME_LENGTH, Object, ObjectId, ObjectName};
 use crate::edit::{
     self, AxisSide, BisectKeep, Combining, ElementKind, ElementTrait, Elements, ExtrudeWay,
     KnifePlace, MergeAt, OriginAt, Repair, SelectBy, SelectHow, SimilarBy, Soft, TriangleWay,
 };
 use crate::error::CoreError;
 use crate::frames::{self, Around, Axes};
-use crate::image::{self, Facing, ImageBytes, ImageDepth, ImageError, ImageLook, NewImage};
+use crate::image::{self, Facing, Image, ImageBytes, ImageDepth, ImageError, ImageLook, NewImage};
 use crate::io::{ImportError, MAX_MATERIALS, MAX_OBJECTS, new_material};
 use crate::material::{MaterialId, MaterialLook, Paint};
 use crate::mesh::MeshData;
@@ -30,7 +30,9 @@ use crate::relations::{GROUP_NAME, Group};
 use crate::shapes::{SIZE_RANGE, Shape};
 use crate::surfaces::{self, Footing, Side};
 use crate::text::{self, Text, TextAlign, TextChange};
+use crate::texture::MapKind;
 use crate::transform::Transform;
+use crate::unwrap::{self, Layout};
 
 /// i18n key of the default name for objects that are no ready-made shape.
 const UNNAMED: &str = "object.unnamed";
@@ -68,7 +70,8 @@ pub struct ImportedMaterial {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     #[cfg_attr(test, ts(optional, as = "Option<String>"))]
     pub name: String,
-    /// What a surface with it looks like.
+    /// What a surface with it looks like. `image` in its `texture` is one of the pictures that come
+    /// along, counted from 0.
     pub look: MaterialLook,
 }
 
@@ -161,6 +164,13 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[cfg_attr(test, ts(optional, as = "Option<Vec<ImportedMaterial>>"))]
         materials: Vec<ImportedMaterial>,
+        /// The pictures on the materials: the unchanged bytes of PNG or JPEG files as base64 text,
+        /// with the same limits as for `image.add`. Those that nothing shows are left out.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        // Not in the catalogue: a program that writes text cannot write a picture down.
+        #[cfg_attr(feature = "catalog", schemars(skip))]
+        #[cfg_attr(test, ts(optional, type = "Array<string>"))]
+        images: Vec<ImageBytes>,
         /// The name of a group that they all go into; an empty text gives the default name. Only
         /// for two objects or more.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -247,6 +257,15 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
         locked: Option<bool>,
+    },
+    /// Turns reference pictures into ordinary flat objects that show the same picture in the same
+    /// place and size, so that they can be edited and exported. Objects in the list that are no
+    /// pictures stay as they are.
+    #[serde(rename = "image.toPlane")]
+    #[cfg_attr(feature = "catalog", schemars(skip))]
+    ImagesToPlanes {
+        /// At least one of them a picture.
+        objects: Vec<ObjectId>,
     },
     /// Removes objects from the scene. What is attached to them stays where it is.
     #[serde(rename = "object.delete")]
@@ -595,9 +614,39 @@ pub enum Command {
     PaintObjects {
         /// At least one.
         objects: Vec<ObjectId>,
-        /// `"plain"`, `{ "material": 12 }`, `{ "look": { "color": "#d0342c" } }`, or
-        /// `{ "change": { "roughness": 0.1 } }` to keep the rest.
+        /// `"plain"`, `{ "material": 12 }`, `{ "look": { "color": "#d0342c" } }`,
+        /// `{ "pattern": "brick" }`, or `{ "change": { "roughness": 0.1 } }` to keep the rest.
         paint: Paint,
+    },
+    /// Puts a picture on whole objects, so that it covers each of them once. Its size and place are
+    /// changed afterwards with `object.setMaterial`: `{ "change": { "texture": { "adjust":
+    /// { "width": 0.2 } } } }`. Linked copies keep their own look.
+    // Not in the catalogue for the same reason as `image.add`, nor is `mesh.setTexture`.
+    #[serde(rename = "object.setTexture")]
+    #[cfg_attr(feature = "catalog", schemars(skip))]
+    TextureObjects {
+        /// At least one.
+        objects: Vec<ObjectId>,
+        /// The unchanged bytes of a PNG or JPEG file as base64 text, with the same limits as for
+        /// `image.add`. Stored once, however often it is used.
+        #[cfg_attr(test, ts(type = "string"))]
+        data: ImageBytes,
+        /// What the picture says about the surface, if that is not its colours. It lies like the
+        /// picture with the colours, and is multiplied with the number of the material.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        map: Option<MapKind>,
+    },
+    /// Lays the surface of whole objects out flat again, like a paper model that is unfolded, for
+    /// the pictures on it. That happens by itself the first time; this is for a shape that has
+    /// changed much since. It is cut where it bends sharply or could not be laid flat, all at one
+    /// scale. The shape does not change. Works on their own geometry, below effects; linked copies
+    /// change along.
+    #[serde(rename = "object.unwrap")]
+    UnwrapObjects {
+        /// At least one.
+        objects: Vec<ObjectId>,
+        layout: Layout,
     },
     /// Repairs whole objects that are to be solid bodies, for example to be printed. Works on
     /// their own geometry, below effects; linked copies change along.
@@ -1155,9 +1204,27 @@ pub enum Command {
     /// Linked copies have the same faces, so they are painted too.
     #[serde(rename = "mesh.setMaterial")]
     PaintFaces {
-        /// `"plain"`, `{ "material": 12 }`, `{ "look": { "color": "#d0342c" } }`, or
-        /// `{ "change": { "roughness": 0.1 } }` to keep the rest.
+        /// `"plain"`, `{ "material": 12 }`, `{ "look": { "color": "#d0342c" } }`,
+        /// `{ "pattern": "brick" }`, or `{ "change": { "roughness": 0.1 } }` to keep the rest.
         paint: Paint,
+        /// These faces instead of the selected ones, whether they are selected or not.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        faces: Option<Vec<u32>>,
+    },
+    /// Puts a picture on the selected faces, or on all if none is selected: once over all of them
+    /// where they are flat together. The others keep what they have. Linked copies have the same
+    /// faces, so they show it too.
+    #[serde(rename = "mesh.setTexture")]
+    #[cfg_attr(feature = "catalog", schemars(skip))]
+    TextureFaces {
+        /// The unchanged bytes of a PNG or JPEG file as base64 text, like in `object.setTexture`.
+        #[cfg_attr(test, ts(type = "string"))]
+        data: ImageBytes,
+        /// What the picture says about the surface, like in `object.setTexture`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        map: Option<MapKind>,
         /// These faces instead of the selected ones, whether they are selected or not.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
@@ -1207,6 +1274,7 @@ impl Command {
             Self::AddSaved { .. } => "object.addSaved",
             Self::AddImage { .. } => "image.add",
             Self::SetImageLook { .. } => "image.setLook",
+            Self::ImagesToPlanes { .. } => "image.toPlane",
             Self::DeleteObjects { .. } => "object.delete",
             Self::DuplicateObjects { .. } => "object.duplicate",
             Self::MoveObjects { .. } => "object.move",
@@ -1241,6 +1309,8 @@ impl Command {
             Self::RenameMaterial { .. } => "material.rename",
             Self::RemoveMaterial { .. } => "material.remove",
             Self::PaintObjects { .. } => "object.setMaterial",
+            Self::TextureObjects { .. } => "object.setTexture",
+            Self::UnwrapObjects { .. } => "object.unwrap",
             Self::RepairObjects { .. } => "object.repair",
             Self::AddModifier { .. } => "modifier.add",
             Self::SetModifier { .. } => "modifier.set",
@@ -1296,6 +1366,7 @@ impl Command {
             Self::FixFacing {} => "mesh.fixFacing",
             Self::SetFacesSmooth { .. } => "mesh.setSmooth",
             Self::PaintFaces { .. } => "mesh.setMaterial",
+            Self::TextureFaces { .. } => "mesh.setTexture",
             Self::MarkSharp { .. } => "mesh.markSharp",
             Self::SeparateFaces {} => "mesh.separate",
             Self::SetSelection { .. } => "selection.set",
@@ -1359,6 +1430,7 @@ impl Command {
                 meshes: Vec::new(),
                 objects: objects.clone(),
                 materials: materials.clone(),
+                images: Vec::new(),
                 group: group.clone(),
             },
             Self::PasteObjects { offset, .. } => Self::PasteObjects {
@@ -1370,9 +1442,12 @@ impl Command {
                 name: name.clone(),
                 offset: *offset,
             },
-            Self::AddImage { .. } => {
+            Self::AddImage { .. } | Self::TextureObjects { .. } | Self::TextureFaces { .. } => {
                 let mut light = self.clone();
-                if let Self::AddImage { data, .. } = &mut light {
+                if let Self::AddImage { data, .. }
+                | Self::TextureObjects { data, .. }
+                | Self::TextureFaces { data, .. } = &mut light
+                {
                     *data = ImageBytes::from(&[][..]);
                 }
                 light
@@ -1381,12 +1456,15 @@ impl Command {
         }
     }
 
-    /// How much geometry the command brings along. Pictures do not count: a line of the journal
-    /// takes them as they are.
+    /// How much geometry the command brings along. A single picture does not count: a line of the
+    /// journal takes it as it is.
     pub(crate) fn geometry_bytes(&self) -> usize {
         let size = |mesh: &MeshData| mesh.bytes_beyond(None);
         match self {
-            Self::ImportObjects { meshes, .. } => meshes.iter().map(size).sum(),
+            Self::ImportObjects { meshes, images, .. } => {
+                let images = images.iter().map(|image| image.as_slice().len());
+                meshes.iter().map(size).chain(images).sum()
+            }
             Self::PasteObjects { clip, .. } | Self::AddSaved { clip, .. } => {
                 let meshes = clip.document().meshes();
                 meshes.map(|(_, mesh)| size(mesh)).sum()
@@ -1402,7 +1480,19 @@ impl Command {
                 | Self::PasteObjects { .. }
                 | Self::AddSaved { .. }
                 | Self::AddImage { .. }
+                | Self::TextureObjects { .. }
+                | Self::TextureFaces { .. }
         )
+    }
+
+    /// The file of the picture that it brings along.
+    pub(crate) fn picture(&self) -> Option<&ImageBytes> {
+        match self {
+            Self::AddImage { data, .. }
+            | Self::TextureObjects { data, .. }
+            | Self::TextureFaces { data, .. } => Some(data),
+            _ => None,
+        }
     }
 
     /// Works on a copy: when this fails, `document` may be half changed. Use
@@ -1416,6 +1506,8 @@ impl Command {
         let materials = document.materials_in_use();
         self.change(document)?;
         document.drop_abandoned(&materials);
+        document.drop_unused_images();
+        document.lay_out_textured()?;
         #[cfg(debug_assertions)]
         {
             document.results.is_closed = false;
@@ -1447,6 +1539,33 @@ impl Command {
             | Self::MakeModifierPermanent { .. } => true,
             _ => false,
         }
+    }
+
+    /// The objects whose surface it is going to lay out flat, and how. That takes long for large
+    /// ones, so somebody may want to do it beforehand. What is missing here is only slow.
+    pub(crate) fn lays_out(
+        &self,
+        document: &Document,
+    ) -> Result<(BTreeSet<ObjectId>, Layout), CoreError> {
+        let edited = || Ok::<_, CoreError>([document.editing()?.object]);
+        let ids = match self {
+            Self::UnwrapObjects { objects, layout } => {
+                let ids = document.without_cards(targets(document, objects)?)?;
+                return Ok((ids, *layout));
+            }
+            Self::TextureObjects { objects, .. } => {
+                let ids = document.without_cards(targets(document, objects)?)?;
+                document.without_places(ids)?
+            }
+            Self::TextureFaces { .. } => document.without_places(edited()?)?,
+            Self::PaintObjects { objects, paint } => {
+                let ids = document.without_cards(targets(document, objects)?)?;
+                document.without_places_for(*paint, ids)?
+            }
+            Self::PaintFaces { paint, .. } => document.without_places_for(*paint, edited()?)?,
+            _ => BTreeSet::new(),
+        };
+        Ok((ids, Layout::Pieces))
     }
 
     fn change(&self, document: &mut Document) -> Result<(), CoreError> {
@@ -1496,9 +1615,11 @@ impl Command {
                 meshes,
                 objects,
                 materials,
+                images,
                 group,
             } => {
-                let ids = import(document, meshes, objects, materials, group.as_deref())?;
+                let looks = (&materials[..], &images[..]);
+                let ids = import(document, meshes, objects, looks, group.as_deref())?;
                 document.select(ids);
             }
             Self::PasteObjects { clip, offset } => {
@@ -1547,6 +1668,10 @@ impl Command {
                     look.mirrored = mirrored.unwrap_or(look.mirrored);
                     look.locked = locked.unwrap_or(look.locked);
                 })?;
+            }
+            Self::ImagesToPlanes { objects } => {
+                let ids = targets(document, objects)?;
+                document.cards_to_planes(&ids)?;
             }
             Self::DeleteObjects { objects } => {
                 let ids = targets(document, objects)?;
@@ -1754,7 +1879,7 @@ impl Command {
                 document.new_material(custom_name(text)?, *look)?;
             }
             Self::SetMaterial { material, look } => {
-                document.material_mut(*material)?.look = look.checked()?;
+                document.material_mut(*material)?.look = document.checked_look(*look)?;
             }
             Self::RenameMaterial { material, text } => {
                 let mut name = ObjectName {
@@ -1768,6 +1893,14 @@ impl Command {
             Self::PaintObjects { objects, paint } => {
                 let ids = document.without_cards(targets(document, objects)?)?;
                 document.paint_objects(&ids, *paint)?;
+            }
+            Self::TextureObjects { objects, data, map } => {
+                let ids = document.without_cards(targets(document, objects)?)?;
+                document.texture_objects(&ids, Image::new(data.clone())?, *map)?;
+            }
+            Self::UnwrapObjects { .. } => {
+                let (ids, layout) = self.lays_out(document)?;
+                unwrap::lay_out(document, &ids, layout)?;
             }
             Self::RepairObjects { objects, repair } => {
                 let ids = document.without_cards(targets(document, objects)?)?;
@@ -1954,6 +2087,9 @@ impl Command {
                 document.edit_mesh(|work| edit::set_smooth(work, *smooth))?;
             }
             Self::PaintFaces { paint, faces } => document.paint_faces(*paint, faces.as_deref())?,
+            Self::TextureFaces { data, map, faces } => {
+                document.texture_faces(Image::new(data.clone())?, *map, faces.as_deref())?;
+            }
             Self::MarkSharp { sharp } => {
                 document.edit_mesh(|work| edit::mark_sharp(work, *sharp))?;
             }
@@ -2015,7 +2151,7 @@ fn import(
     document: &mut Document,
     meshes: &[MeshData],
     objects: &[ImportedObject],
-    materials: &[ImportedMaterial],
+    (materials, images): (&[ImportedMaterial], &[ImageBytes]),
     group: Option<&str>,
 ) -> Result<BTreeSet<ObjectId>, CoreError> {
     if objects.is_empty() {
@@ -2051,7 +2187,19 @@ fn import(
         if let Some(id) = *known {
             return Ok(id);
         }
-        let material = new_material(custom_name(&material.name)?, material.look.checked()?);
+        let mut look = material.look;
+        if let Some(texture) = &mut look.texture {
+            *texture = texture.with_images(|ImageId(number)| {
+                let image = usize::try_from(number).ok().and_then(|it| images.get(it));
+                let image = image.ok_or_else(|| {
+                    CoreError::InvalidCommand(format!("there is no picture {number}"))
+                })?;
+                let image = Image::new(image.clone())?;
+                Ok::<_, CoreError>(document.add_image(Arc::new(image)))
+            })?;
+        }
+        let look = document.checked_look(look)?;
+        let material = new_material(custom_name(&material.name)?, look);
         Ok(*known.insert(document.find_or_add_material(&material)))
     };
     let mut added = Vec::with_capacity(objects.len());
@@ -2119,6 +2267,7 @@ mod tests {
     use super::*;
     use crate::document::ObjectInfo;
     use crate::examples;
+    use crate::texture::{Maps, Texture};
 
     const CUBE: Shape = Shape::Cube { size: 1.0 };
 
@@ -2205,6 +2354,7 @@ mod tests {
                 command,
                 Command::RenameGroup { .. }
                     | Command::SetImageLook { .. }
+                    | Command::ImagesToPlanes { .. }
                     | Command::SetText { .. }
                     | Command::AddMaterial { .. }
                     | Command::SetMaterial { .. }
@@ -2381,6 +2531,58 @@ mod tests {
             let slots = (0..meshes[0].face_count() as u16).collect();
             meshes[0] = meshes[0].clone().with_slots(slots).unwrap();
         }));
+    }
+
+    #[test]
+    fn imported_materials_bring_their_pictures() {
+        let import = |number: u64, picture: &[u8]| {
+            let mut command = import_command(2);
+            if let Command::ImportObjects {
+                materials, images, ..
+            } = &mut command
+            {
+                materials[0].look.texture = Some(Texture {
+                    image: ImageId(number),
+                    size: [0.5, 0.25],
+                    turn: 0.0,
+                    shift: [0.0; 2],
+                    maps: Maps::default(),
+                });
+                // Nobody shows the first one.
+                *images = vec![[7; 9][..].into(), picture.into()];
+            }
+            command
+        };
+        let mut document = Document::default();
+        run(&mut document, import(1, examples::PIXEL));
+        run(&mut document, import(1, examples::PIXEL));
+        assert_eq!(document.images().count(), 1);
+        assert_eq!(document.materials().count(), 1);
+        let (_, material) = document.materials().next().unwrap();
+        let texture = material.look.texture.unwrap();
+        assert_eq!(texture.size, [0.5, 0.25]);
+        let image = document.image(texture.image).unwrap();
+        assert_eq!(image.bytes(), examples::PIXEL);
+        // The shape came without places for it.
+        for id in document.object_ids() {
+            let mesh = document.mesh_of(id).unwrap();
+            assert_eq!(mesh.uvs().len(), mesh.corner_count());
+        }
+
+        for command in [
+            import(2, examples::PIXEL),
+            import(u64::MAX, examples::PIXEL),
+            import(1, b"no picture"),
+        ] {
+            let answer = command.apply(&mut document.clone());
+            assert!(answer.is_err(), "{answer:?}");
+        }
+        let command = import(1, examples::PIXEL);
+        let json = serde_json::to_string(&command).unwrap();
+        assert_eq!(serde_json::from_str::<Command>(&json).unwrap(), command);
+        let light = serde_json::to_string(&command.without_geometry()).unwrap();
+        assert!(!light.contains("images"), "{light}");
+        assert!(command.geometry_bytes() > examples::PIXEL.len());
     }
 
     #[test]

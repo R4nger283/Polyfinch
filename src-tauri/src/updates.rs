@@ -7,9 +7,14 @@
 //!
 //! In Linux an AppImage is one file, which is replaced without a word. A `.deb` belongs to the
 //! system: replacing it asks for a password, so that only happens when the user says so.
+//!
+//! Installing is the last thing that happens before the program ends, so nobody is left to say
+//! that it went wrong. A note stays behind instead, and the next start reads it.
 
+use std::fs;
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::utils::config::BundleType;
@@ -17,11 +22,15 @@ use tauri::utils::platform::bundle_type;
 use tauri::{AppHandle, Manager, async_runtime};
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
-use crate::test_data_dir;
+use crate::{data_dir, settings, test_data_dir};
 
 const TIME_TO_ANSWER: Duration = Duration::from_secs(30);
 /// Slow lines exist, and nobody waits for it.
 const TIME_TO_DOWNLOAD: Duration = Duration::from_secs(30 * 60);
+/// The setup of Windows works by itself, and the old program can be opened again meanwhile.
+const TIME_TO_INSTALL: Duration = Duration::from_secs(2 * 60);
+
+const ATTEMPT: &str = "update.json";
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(
@@ -55,6 +64,46 @@ pub enum Plan {
     Never,
 }
 
+/// What the interface has to know before it searches.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Standing {
+    /// Nothing is installed when the program closes, because that asks for a password.
+    by_hand: bool,
+    missed: Option<Missed>,
+}
+
+/// A version that was to be installed when the program ended, and is not there.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Missed {
+    version: String,
+    /// Nothing is broken: the window that asks for the password was closed.
+    no_password: bool,
+}
+
+/// The note for the next start.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Attempt {
+    /// The version that was running. If it still is, nothing was installed.
+    from: String,
+    version: String,
+    /// In seconds since 1970.
+    at: u64,
+    /// `None` until something is known, and always in Windows, where the setup ends this process.
+    failure: Option<Failure>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Failure {
+    NoPassword,
+    Broken,
+}
+
+type Installed = Result<(), (Failure, String)>;
+
 #[derive(Default)]
 pub struct Updates {
     ready: Mutex<Option<Ready>>,
@@ -72,6 +121,55 @@ impl Updates {
     pub fn plan(&self, plan: Plan) {
         *lock(&self.plan) = plan;
     }
+}
+
+/// Tells of a missed version once.
+pub fn standing(app: &AppHandle) -> Standing {
+    let running = app.package_info().version.to_string();
+    Standing {
+        by_hand: asks_for_password(bundle_type()),
+        missed: data_dir(app)
+            .ok()
+            .and_then(|dir| take_missed(&dir, &running, now())),
+    }
+}
+
+fn take_missed(dir: &Path, running: &str, now: u64) -> Option<Missed> {
+    let note = settings::read(dir, ATTEMPT).ok()??;
+    let attempt: Option<Attempt> = serde_json::from_str(&note).ok();
+    let missed = attempt.filter(|attempt| attempt.from == running);
+    if let Some(Attempt {
+        at, failure: None, ..
+    }) = missed
+        && now.saturating_sub(at) < TIME_TO_INSTALL.as_secs()
+    {
+        return None;
+    }
+    if let Err(error) = fs::remove_file(dir.join(ATTEMPT)) {
+        log::warn!("The note about the last update stays: {error}");
+    }
+    let attempt = missed?;
+    log::warn!("Version {} was not installed", attempt.version);
+    Some(Missed {
+        version: attempt.version,
+        no_password: attempt.failure == Some(Failure::NoPassword),
+    })
+}
+
+fn remember(app: &AppHandle, attempt: &Attempt) {
+    let written = data_dir(app).and_then(|dir| {
+        let note = serde_json::to_string(attempt).map_err(|error| error.to_string())?;
+        settings::write(&dir, ATTEMPT, &note).map_err(|error| error.to_string())
+    });
+    if let Err(error) = written {
+        log::warn!("The next start will not know of this update: {error}");
+    }
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs())
 }
 
 pub async fn search(app: &AppHandle) -> Search {
@@ -131,14 +229,25 @@ pub fn install_if_ready(app: &AppHandle) {
         return;
     }
     log::info!("Installing version {}", update.version);
+    let mut attempt = Attempt {
+        from: app.package_info().version.to_string(),
+        version: update.version.clone(),
+        at: now(),
+        failure: None,
+    };
+    remember(app, &attempt);
     let update = update.restart_after_install(plan == Plan::Restart);
     let installed = match install_deb(app, &setup) {
         Some(installed) => installed,
-        None => update.install(setup).map_err(|error| error.to_string()),
+        None => update
+            .install(setup)
+            .map_err(|error| (Failure::Broken, error.to_string())),
     };
-    if let Err(error) = installed {
-        // The old version stays whole, and the next start tries again.
+    if let Err((failure, error)) = installed {
+        // The old version stays whole. The next start says so, and tries again.
         log::error!("The new version could not be installed: {error}");
+        attempt.failure = Some(failure);
+        remember(app, &attempt);
     }
     // The setup of Windows opens the program by itself. Elsewhere nobody does, and whoever asked
     // for a restart gets the program back also when no password was given.
@@ -152,9 +261,13 @@ pub fn install_if_ready(app: &AppHandle) {
 /// asking whoever refuses, in windows of its own. `None`: this is not a `.deb`, or the system
 /// has no such window, so the plugin has to find a way.
 #[cfg(target_os = "linux")]
-fn install_deb(app: &AppHandle, setup: &[u8]) -> Option<Result<(), String>> {
+fn install_deb(app: &AppHandle, setup: &[u8]) -> Option<Installed> {
     use std::io::ErrorKind;
-    use std::{fs, process::Command};
+    use std::process::Command;
+
+    /// What `pkexec` gives when its window was closed (its manual, "RETURN VALUE").
+    const DISMISSED: i32 = 126;
+    let broken = |error: String| Some(Err((Failure::Broken, error)));
 
     if bundle_type() != Some(BundleType::Deb) {
         return None;
@@ -163,7 +276,7 @@ fn install_deb(app: &AppHandle, setup: &[u8]) -> Option<Result<(), String>> {
     let folder = app.path().app_cache_dir().ok()?;
     let package = folder.join("update.deb");
     if let Err(error) = fs::create_dir_all(&folder).and_then(|()| fs::write(&package, setup)) {
-        return Some(Err(error.to_string()));
+        return broken(error.to_string());
     }
     let status = Command::new("pkexec")
         .args(["dpkg", "-i"])
@@ -172,14 +285,18 @@ fn install_deb(app: &AppHandle, setup: &[u8]) -> Option<Result<(), String>> {
     let _ = fs::remove_file(&package);
     match status {
         Ok(status) if status.success() => Some(Ok(())),
-        Ok(status) => Some(Err(format!("pkexec: {status}"))),
+        Ok(status) if status.code() == Some(DISMISSED) => Some(Err((
+            Failure::NoPassword,
+            "no password was given".to_owned(),
+        ))),
+        Ok(status) => broken(format!("pkexec: {status}")),
         Err(error) if error.kind() == ErrorKind::NotFound => None,
-        Err(error) => Some(Err(error.to_string())),
+        Err(error) => broken(error.to_string()),
     }
 }
 
 #[cfg(not(target_os = "linux"))]
-fn install_deb(_: &AppHandle, _: &[u8]) -> Option<Result<(), String>> {
+fn install_deb(_: &AppHandle, _: &[u8]) -> Option<Installed> {
     None
 }
 
@@ -213,6 +330,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use polyfinch_files::testing::TempDir;
 
     #[test]
     fn a_program_that_was_only_built_is_left_alone() {
@@ -257,6 +375,82 @@ mod tests {
         ] {
             assert_eq!(is_wanted(plan, Some(bundle)), expected);
         }
+    }
+
+    /// What a start of `running` says, `seconds` after 0.4.0 has tried to install 0.5.0.
+    fn next_start(
+        dir: &TempDir,
+        failure: Option<Failure>,
+        running: &str,
+        seconds: u64,
+    ) -> Option<Missed> {
+        let (from, version) = ("0.4.0".to_owned(), "0.5.0".to_owned());
+        let attempt = Attempt {
+            from,
+            version,
+            at: 1000,
+            failure,
+        };
+        let note = serde_json::to_string(&attempt).unwrap();
+        settings::write(&dir.0, ATTEMPT, &note).unwrap();
+        take_missed(&dir.0, running, 1000 + seconds)
+    }
+
+    #[test]
+    fn the_next_start_says_once_what_was_not_installed() {
+        let dir = TempDir::new("missed");
+        for (failure, no_password) in [(Failure::NoPassword, true), (Failure::Broken, false)] {
+            let version = "0.5.0".to_owned();
+            assert_eq!(
+                next_start(&dir, Some(failure), "0.4.0", 1),
+                Some(Missed {
+                    version,
+                    no_password
+                })
+            );
+            assert_eq!(take_missed(&dir.0, "0.4.0", 1002), None);
+        }
+        assert_eq!(dir.files(), [""; 0]);
+    }
+
+    #[test]
+    fn a_version_that_was_installed_is_not_missed() {
+        let dir = TempDir::new("installed");
+        assert_eq!(next_start(&dir, None, "0.5.0", 1), None);
+        // Somebody has helped with the setup file of a later version.
+        assert_eq!(next_start(&dir, Some(Failure::Broken), "0.6.0", 9000), None);
+        assert_eq!(dir.files(), [""; 0]);
+    }
+
+    #[test]
+    fn a_setup_that_may_still_be_working_gets_time() {
+        let dir = TempDir::new("working");
+        assert_eq!(next_start(&dir, None, "0.4.0", 5), None);
+        assert_eq!(dir.files(), [ATTEMPT]);
+        let missed = next_start(&dir, None, "0.4.0", 600).unwrap();
+        assert!(!missed.no_password);
+    }
+
+    #[test]
+    fn a_damaged_note_is_thrown_away() {
+        let dir = TempDir::new("damaged");
+        assert_eq!(take_missed(&dir.0, "0.4.0", 0), None);
+        settings::write(&dir.0, ATTEMPT, "{").unwrap();
+        assert_eq!(take_missed(&dir.0, "0.4.0", 0), None);
+        assert_eq!(dir.files(), [""; 0]);
+    }
+
+    #[test]
+    fn the_standing_has_the_names_of_the_interface_contract() {
+        let missed = Some(Missed {
+            version: "0.5.0".to_owned(),
+            no_password: true,
+        });
+        let by_hand = true;
+        assert_eq!(
+            serde_json::to_string(&Standing { by_hand, missed }).unwrap(),
+            r#"{"byHand":true,"missed":{"version":"0.5.0","noPassword":true}}"#
+        );
     }
 
     #[test]

@@ -1,6 +1,13 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { createSession, type Command, type CoreSession, type ObjectInfo } from '../../session';
+import {
+  createSession,
+  type Command,
+  type CoreSession,
+  type LookChange,
+  type ObjectInfo,
+} from '../../session';
 import commandSource from '../../session/generated/Command.ts?raw';
+import { changeOf, readyMaterials } from '../../ui/color/readyMaterials';
 import { initI18n } from '../../ui/i18n';
 import en from '../../ui/i18n/locales/en.json';
 import tr from '../../ui/i18n/locales/tr.json';
@@ -402,7 +409,7 @@ it('finds a button for whatever has one, and only what is on the screen', async 
   expect(looksOf(played.objects())).toEqual(looks(session.objects()));
 });
 
-it('says which objects of a prepared scene need a name', async () => {
+it('calls the objects of a prepared scene by their name, or by their place in it', async () => {
   const { session, recorder, run } = await openDesk();
   run({ name: 'object.add', params: { shape: cylinder, position: [3, 0, 0] } });
   const nameless = lastOf(session);
@@ -414,7 +421,37 @@ it('says which objects of a prepared scene need a name', async () => {
   run(move(lamp, 1), move(nameless, 1));
   const draft = draftOf(recorder);
   expect(draft.lesson.steps[0]?.complete).toMatchObject({ target: 'name:Lamba' });
-  const problems = problemsOf(draft);
-  expect(problems.some((problem) => problem.includes('@adsiz-'))).toBe(true);
-  expect(problems.every((problem) => !problem.includes('Lamba'))).toBe(true);
+  expect(draft.lesson.steps[1]?.complete).toMatchObject({ target: '@start-2' });
+  expect(problemsOf(draft)).toEqual([]);
+});
+
+it('knows how something was painted', async () => {
+  const { session, run, drag, finish } = await openDesk();
+  const cube = firstOf(session);
+  const paint = (change: LookChange): Command => ({
+    ...{ name: 'object.setMaterial', params: { objects: [cube], paint: { change } } },
+  });
+  const gold = readyMaterials.find(({ key }) => key === 'gold')!;
+  run(select(cube), paint({ color: '#d2433c' }));
+  run({ name: 'object.add', params: { shape: cylinder, position: [3, 0, 0] } });
+  // From the panel onto the model, while the tool for moving is on.
+  drag('move', paint(changeOf(gold)));
+  run(move(lastOf(session), 1));
+  drag('move', paint({ color: '#123456' }));
+  drag('move', {
+    ...{ name: 'object.setMaterial', params: { objects: [cube], paint: { pattern: 'brick' } } },
+  });
+  const steps = await finish();
+  const about = steps.filter(({ highlight }) =>
+    highlight?.some((id) => /^(color|material)\./.test(id)),
+  );
+  expect(about.map(({ highlight }) => highlight?.filter((id) => id !== 'viewport.canvas'))).toEqual(
+    [['color.ready.red'], ['material.gold'], ['tool.mixColor', 'color.mix'], ['material.brick']],
+  );
+  expect(about.map(({ complete }) => complete)).toMatchObject([
+    { check: 'object.look', target: '@start', where: { changed: { eq: true } } },
+    { check: 'object.look', target: '@start', where: { metallic: { gt: 0.5 } } },
+    { check: 'object.look', target: '@start', where: { changed: { eq: true } } },
+    { check: 'object.look', target: '@start', where: { pictured: { eq: true } } },
+  ]);
 });

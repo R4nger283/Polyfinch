@@ -830,6 +830,14 @@ export const MixColorIcon = icon(
     <path d="M7.500 12.500h.01M8.500 8h.01M13 6.700h.01M17 9.500h.01" strokeWidth={2.5} />
   </>,
 );
+/** A box with a landscape on its front. */
+export const CoverIcon = icon(
+  'CoverIcon',
+  <>
+    <path d="M3 8h13v13H3zM3 8l5-5h13v13l-5 5M16 8l5-5" />
+    <path d="M3 18.500l3.500-4 2.500 2.500 2.500-3 4.500 5" />
+  </>,
+);
 /** A pipette with a drop. */
 export const TakeColorIcon = icon(
   'TakeColorIcon',

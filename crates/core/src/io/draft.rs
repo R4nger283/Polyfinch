@@ -6,16 +6,19 @@ use std::collections::{BTreeMap, HashMap};
 use glam::{DMat3, DVec3, Vec3};
 
 use crate::command::{ImportedMaterial, ImportedObject};
-use crate::document::MAX_NAME_LENGTH;
-use crate::edit::Topology;
+use crate::document::{ImageId, MAX_NAME_LENGTH};
+use crate::edit::{Faces, Topology, plain};
+use crate::image::{Image, ImageBytes};
 use crate::io::Progress;
 use crate::io::finish::{is_only_a_color, within};
+use crate::io::pictures::incoming;
 use crate::io::problem::{ImportError, Loss};
 use crate::io::space::{Space, to_f32, to_f64};
 use crate::material::{Color, MaterialLook};
 use crate::mesh::{Bounds, Look, MeshData, MeshError};
 use crate::render::{face_normal, face_normals, looks_sharp};
 use crate::shapes::SIZE_RANGE;
+use crate::texture::Maps;
 use crate::transform::Transform;
 use crate::triangulate::triangulate;
 
@@ -29,11 +32,17 @@ pub(crate) const MAX_OBJECTS: usize = 10_000;
 /// Naming one takes a look at all others.
 pub(crate) const MAX_MATERIALS: usize = 1_000;
 
+/// All pictures of a file together, in bytes. They stay in the memory and in every saved project.
+const MAX_PICTURE_BYTES: usize = 256 << 20;
+
 /// Cutting an outline into triangles takes the square of its corners: half a second here.
 const MAX_FACE_CORNERS: usize = 10_000;
 
 /// A normal of which the file says nothing.
 pub(super) const NO_NORMAL: Vec3 = Vec3::NAN;
+
+/// A place in a picture of which the file says nothing.
+pub(super) const NO_PLACE: [f32; 2] = [f32::NAN; 2];
 
 /// Files have only a few digits, and some programs write the normal of every corner again. The
 /// square of the distance; it stands for 0.06 degrees.
@@ -48,6 +57,8 @@ pub(super) struct Draft<'a> {
     pub meshes: Vec<MeshData>,
     pub objects: Vec<ImportedObject>,
     pub materials: Vec<ImportedMaterial>,
+    /// Those on the materials, which mention them by their number here.
+    pub images: Vec<ImageBytes>,
     pub losses: BTreeMap<Loss, u32>,
     /// The text of the files that belong to this one.
     pub companions: &'a [String],
@@ -62,7 +73,13 @@ pub(super) struct Draft<'a> {
 }
 
 /// The name of a material and the bits of its look.
-type MaterialKey = (String, Color, [u32; 4], Option<Color>);
+type MaterialKey = (
+    String,
+    Color,
+    [u32; 4],
+    Option<Color>,
+    Option<(ImageId, Maps, [u32; 5])>,
+);
 
 impl<'a> Draft<'a> {
     pub fn new(space: Space, default_name: &str, progress: Progress<'a>) -> Self {
@@ -71,6 +88,7 @@ impl<'a> Draft<'a> {
             meshes: Vec::new(),
             objects: Vec::new(),
             materials: Vec::new(),
+            images: Vec::new(),
             losses: BTreeMap::new(),
             companions: &[],
             is_one: false,
@@ -152,7 +170,13 @@ impl<'a> Draft<'a> {
             ..look
         };
         let numbers = [look.metallic, look.roughness, look.glow, look.transparency];
-        let key = (name, look.color, numbers.map(f32::to_bits), look.glow_color);
+        let picture = look.texture.map(|texture| {
+            let ([width, height], [x, y]) = (texture.size, texture.shift);
+            let place = [width, height, texture.turn, x, y].map(f32::to_bits);
+            (texture.image, texture.maps, place)
+        });
+        let numbers = numbers.map(f32::to_bits);
+        let key = (name, look.color, numbers, look.glow_color, picture);
         if let Some(&known) = self.material_numbers.get(&key) {
             return Some(known);
         }
@@ -167,6 +191,24 @@ impl<'a> Draft<'a> {
         });
         self.material_numbers.insert(key, number);
         Some(number)
+    }
+
+    /// The number of a picture for the materials that show it, from the bytes of its file. It is
+    /// there once however often the file has it. `None` if it is damaged, of a kind that nobody can
+    /// show here, or if there are too many.
+    pub fn add_picture(&mut self, bytes: &[u8]) -> Option<ImageId> {
+        Image::read_header(bytes).ok()?;
+        let bytes = incoming(bytes);
+        let known = self.images.iter().position(|it| *it.as_slice() == *bytes);
+        let number = known.unwrap_or(self.images.len());
+        if known.is_none() {
+            let so_far: usize = self.images.iter().map(|it| it.as_slice().len()).sum();
+            if so_far + bytes.len() > MAX_PICTURE_BYTES {
+                return None;
+            }
+            self.images.push(ImageBytes::from(&*bytes));
+        }
+        Some(ImageId(number as u64))
     }
 
     /// An empty name is replaced by the default one, which is usually that of the file. The
@@ -216,12 +258,9 @@ impl<'a> Draft<'a> {
             [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0, min[2]]
         });
         let points = points.iter().map(|&point| to_f32(point - to_f64(origin)));
-        let mesh = mesh(
-            points.collect(),
-            builder.starts,
-            builder.corners,
-            builder.slots,
-        )?;
+        let points: Vec<_> = points.collect();
+        let uvs = builder.uvs(&points);
+        let mesh = mesh(points, builder.starts, builder.corners, builder.slots, uvs)?;
         let mesh = with_surfaces(mesh, &builder.surfaces, &builder.corner_normals)?;
         let transform = Transform::at(origin)
             .checked()
@@ -242,8 +281,9 @@ impl<'a> Draft<'a> {
         self.lose(Loss::BrokenFaces, builder.broken);
         self.lose(Loss::SplitFaces, builder.split);
         let points = builder.placed(&self.space)?;
-        let points = points.into_iter().map(to_f32).collect();
-        mesh(points, builder.starts, builder.corners, builder.slots)
+        let points: Vec<_> = points.into_iter().map(to_f32).collect();
+        let uvs = builder.uvs(&points);
+        mesh(points, builder.starts, builder.corners, builder.slots, uvs)
     }
 }
 
@@ -254,9 +294,10 @@ fn mesh(
     starts: Vec<u32>,
     corners: Vec<u32>,
     slots: Vec<u16>,
+    uvs: Vec<[f32; 2]>,
 ) -> Result<MeshData, ImportError> {
     let mesh = MeshData::new(points, starts, corners);
-    let mesh = mesh.and_then(|mesh| mesh.with_slots(slots));
+    let mesh = mesh.and_then(|mesh| mesh.with_slots(slots)?.with_uvs(uvs));
     mesh.map_err(|error| match error {
         MeshError::PointNotFinite { .. } => ImportError::size_out_of_range(),
         _ => ImportError::WrongFormat,
@@ -320,17 +361,21 @@ pub(super) fn bake(original: &MeshData, linear: DMat3) -> Result<MeshData, Impor
         .collect::<Result<_, _>>()?;
     let mut starts = vec![0];
     let mut corners = Vec::with_capacity(original.corner_count());
-    for face in original.faces() {
+    let mut uvs = Vec::with_capacity(original.uvs().len());
+    for (number, face) in original.faces().enumerate() {
+        let shown = original.uvs_of(number);
         // Mirroring turns faces inside out; walking around them the other way turns them back.
         if linear.determinant() < 0.0 {
             corners.extend(face.iter().rev());
+            uvs.extend(shown.iter().rev());
         } else {
             corners.extend(face);
+            uvs.extend(shown);
         }
         starts.push(corners.len() as u32);
     }
     let slots = (0..original.face_count()).map(|face| original.slot(face));
-    mesh(points, starts, corners, slots.collect())
+    mesh(points, starts, corners, slots.collect(), uvs)
 }
 
 fn in_range(point: DVec3) -> Result<DVec3, ImportError> {
@@ -376,6 +421,11 @@ pub(super) struct MeshBuilder {
     pub normals: Vec<Vec3>,
     /// Those of all corners so far. May end earlier.
     corner_normals: Vec<Vec3>,
+    /// Where the corners of the next face are in a picture, from the left and from below; empty or
+    /// [`NO_PLACE`] if the file says nothing.
+    pub places: Vec<[f32; 2]>,
+    /// Those of all corners so far. May end earlier.
+    corner_places: Vec<[f32; 2]>,
     /// The last face that used each point, counted from 1; finds repeats in one pass.
     last_face: Vec<u32>,
     face_number: u32,
@@ -398,6 +448,8 @@ impl Default for MeshBuilder {
             slots: Vec::new(),
             normals: Vec::new(),
             corner_normals: Vec::new(),
+            places: Vec::new(),
+            corner_places: Vec::new(),
             last_face: Vec::new(),
             face_number: 0,
             broken: 0,
@@ -442,20 +494,23 @@ impl MeshBuilder {
     /// Adds a face of points that this builder gave out.
     pub fn face(&mut self, corners: &[u32]) {
         if (3..=MAX_FACE_CORNERS).contains(&corners.len()) && !self.repeats(corners) {
-            self.push(corners);
+            self.push(corners, 0..corners.len());
             return;
         }
-        let mut outline: Vec<u32> = corners.to_vec();
-        outline.dedup();
-        while outline.len() > 1 && outline.first() == outline.last() {
+        // The points that are left, and which corners of the file they are.
+        let mut outline: Vec<(u32, usize)> = corners.iter().copied().zip(0..).collect();
+        outline.dedup_by_key(|(point, _)| *point);
+        let point_of = |corner: Option<&(u32, usize)>| corner.map(|(point, _)| *point);
+        while outline.len() > 1 && point_of(outline.first()) == point_of(outline.last()) {
             outline.pop();
         }
         if outline.len() < 3 || outline.len() > MAX_FACE_CORNERS {
             self.broken += 1;
             return;
         }
+        let (outline, numbers): (Vec<u32>, Vec<usize>) = outline.into_iter().unzip();
         if !self.repeats(&outline) {
-            self.push(&outline);
+            self.push(&outline, numbers.into_iter());
             return;
         }
 
@@ -464,24 +519,35 @@ impl MeshBuilder {
         let positions: Vec<_> = outline.iter().filter_map(place).collect();
         let mut triangles = Vec::new();
         triangulate(&positions, face_normal(&positions).map(f64::from), |t| {
-            triangles.push(t.map(|corner| outline.get(corner as usize).copied().unwrap_or(0)));
+            triangles.push(t.map(|corner| {
+                let corner = corner as usize;
+                let point = outline.get(corner).copied().unwrap_or(0);
+                (point, numbers.get(corner).copied().unwrap_or(0))
+            }));
         });
-        triangles.retain(|&[a, b, c]| a != b && b != c && c != a);
+        triangles.retain(|&[(a, _), (b, _), (c, _)]| a != b && b != c && c != a);
         if triangles.is_empty() {
             self.broken += 1;
         } else {
             self.split += 1;
         }
         for triangle in triangles {
-            self.push(&triangle);
+            let numbers = triangle.map(|(_, number)| number);
+            self.push(&triangle.map(|(point, _)| point), numbers.into_iter());
         }
     }
 
-    fn push(&mut self, outline: &[u32]) {
+    /// `numbers`: which corners of the file these are.
+    fn push(&mut self, outline: &[u32], numbers: impl Iterator<Item = usize>) {
         // A face that had to be repaired has fewer corners than the file gives normals for.
         if self.normals.len() == outline.len() {
             self.corner_normals.resize(self.corners.len(), NO_NORMAL);
             self.corner_normals.extend_from_slice(&self.normals);
+        }
+        if !self.places.is_empty() {
+            self.corner_places.resize(self.corners.len(), NO_PLACE);
+            let place = |number| self.places.get(number).copied().unwrap_or(NO_PLACE);
+            self.corner_places.extend(numbers.map(place));
         }
         self.corners.extend_from_slice(outline);
         self.starts.push(self.corners.len() as u32);
@@ -518,6 +584,37 @@ impl MeshBuilder {
             }
         }
         self.points = used;
+    }
+
+    /// Where the corners are in a picture. Faces of which the file does not say it are seen
+    /// straight on, unless it says nothing at all: then there is nothing.
+    fn uvs(&mut self, points: &[[f32; 3]]) -> Vec<[f32; 2]> {
+        let mut places = std::mem::take(&mut self.corner_places);
+        let is_known = |place: &[f32; 2]| place.iter().all(|value| value.is_finite());
+        if !places.iter().any(is_known) {
+            return vec![];
+        }
+        places.resize(self.corners.len(), NO_PLACE);
+        if places.iter().all(is_known) {
+            return places;
+        }
+        let (starts, corners) = (&self.starts, &self.corners);
+        let plain = plain(Faces {
+            points,
+            starts,
+            corners,
+        });
+        for ends in starts.windows(2) {
+            let &[start, end] = ends else { continue };
+            let face = start as usize..end as usize;
+            let (Some(own), Some(plain)) = (places.get_mut(face.clone()), plain.get(face)) else {
+                continue;
+            };
+            if !own.iter().all(is_known) {
+                own.copy_from_slice(plain);
+            }
+        }
+        places
     }
 
     fn placed(&self, space: &Space) -> Result<Vec<DVec3>, ImportError> {
@@ -688,6 +785,62 @@ mod tests {
         assert_eq!(slots(&mesh), [0, 2, 0]);
         let baked = bake(&mesh, DMat3::from_diagonal([-1.0, 2.0, 1.0].into())).unwrap();
         assert_eq!(slots(&baked), [0, 2, 0]);
+    }
+
+    #[test]
+    fn corners_keep_their_places_in_the_picture_also_in_repaired_faces() {
+        let place = |[x, y, _]: [f32; 3]| [x / 2.0, y / 2.0];
+        let mut builder = builder_with(&SQUARE);
+        builder.places = [0, 1, 1, 2, 3, 0].map(|at: usize| place(SQUARE[at])).into();
+        builder.face(&[0, 1, 1, 2, 3, 0]);
+        let mesh = draft().finish_mesh(builder).unwrap();
+        assert_eq!(mesh.uvs(), SQUARE.map(place));
+
+        let hole = SQUARE.map(|[x, y, z]| [0.5 + x / 2.0, 0.5 + y / 2.0, z]);
+        let points = [SQUARE, hole].concat();
+        let outline = [0, 1, 2, 3, 0, 4, 7, 6, 5, 4];
+        let mut builder = builder_with(&points);
+        builder.places = outline.map(|at| place(points[at as usize])).into();
+        builder.face(&outline);
+        let mesh = draft().finish_mesh(builder).unwrap();
+        let expected = mesh
+            .corners()
+            .iter()
+            .map(|&at| place(mesh.points()[at as usize]));
+        assert_eq!(mesh.uvs(), expected.collect::<Vec<_>>());
+
+        let baked = bake(&mesh, DMat3::from_diagonal([-1.0, 1.0, 1.0].into())).unwrap();
+        for (number, face) in baked.faces().enumerate() {
+            let there = face.iter().map(|&at| {
+                let [x, y, z] = baked.points()[at as usize];
+                place([-x, y, z])
+            });
+            assert_eq!(baked.uvs_of(number), there.collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn faces_without_places_are_seen_straight_on_beside_those_that_have_some() {
+        let mut builder = builder_with(&SQUARE);
+        builder.face(&[0, 1, 2]);
+        builder.places = vec![[0.25, 0.5], [f32::NAN, 0.0], [1.0, 1.0]];
+        builder.face(&[0, 2, 3]);
+        let nothing = draft().finish_mesh(builder).unwrap();
+        // One corner that is known makes the others worth a guess.
+        assert_eq!(nothing.uvs().len(), 6);
+
+        let mut builder = builder_with(&SQUARE);
+        builder.face(&[0, 1, 2]);
+        builder.places = vec![[0.25, 0.5], [0.5, 0.5], [1.0, 1.0]];
+        builder.face(&[0, 2, 3]);
+        let mesh = draft().finish_mesh(builder).unwrap();
+        assert_eq!(mesh.uvs_of(0), [[0.0, 0.0], [2.0, 0.0], [2.0, 2.0]]);
+        assert_eq!(mesh.uvs_of(1), [[0.25, 0.5], [0.5, 0.5], [1.0, 1.0]]);
+
+        let mut builder = builder_with(&SQUARE);
+        builder.places = vec![NO_PLACE; 4];
+        builder.face(&[0, 1, 2, 3]);
+        assert!(draft().finish_mesh(builder).unwrap().uvs().is_empty());
     }
 
     #[test]

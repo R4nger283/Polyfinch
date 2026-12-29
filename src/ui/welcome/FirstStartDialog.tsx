@@ -54,7 +54,7 @@ export function FirstStartDialog(props: FirstStartDialogProps) {
       <div className="flex flex-col gap-4">
         <Question
           tutorialId="firstStart.language"
-          label={t('welcome.first.language')}
+          label={t('language.label')}
           value={settings.language}
           choices={languages.map((value) => ({
             ...{ value, name: t(`language.${value}`), lang: value },

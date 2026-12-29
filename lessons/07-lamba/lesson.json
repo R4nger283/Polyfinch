@@ -1,0 +1,310 @@
+{
+  "$schema": "../schema.json",
+  "id": "07-lamba",
+  "version": 1,
+  "kind": "guided",
+  "title": { "tr": "Renk ve malzeme: lamba", "en": "Color and material: a lamp" },
+  "summary": {
+    "tr": "Boyasız bir masa lambasını renge, metale ve cama çevir, ampulünü yak.",
+    "en": "Give a plain table lamp color, metal and glass, and switch its bulb on."
+  },
+  "minutes": 8,
+  "level": "basic",
+  "requires": ["03-bardak"],
+  "startScene": "start.polyfinch",
+  "steps": [
+    {
+      "id": "sapka",
+      "text": {
+        "tr": "Bu masa lambasının hiç rengi yok. Şapkasına tıkla, sonra sağdaki **Renk** bölümünden **Sarı** kutusuna bas.",
+        "en": "This table lamp has no color at all. Click its shade, then press **Yellow** under **Color** on the right."
+      },
+      "hint": {
+        "tr": "Fareyi bir rengin üstünde tutunca adı yazar. Başka bir renk de olur.",
+        "en": "Rest the pointer on a color to see its name. Any other color is fine, too."
+      },
+      "highlight": ["viewport.canvas", "color.ready.yellow"],
+      "viewport": { "focus": ["@start", "@start-2", "@start-3", "@start-4"] },
+      "complete": {
+        "type": "scene",
+        "check": "object.look",
+        "target": "@start",
+        "where": { "painted": { "eq": true } }
+      },
+      "auto": [
+        { "name": "selection.set", "params": { "objects": ["@start"] } },
+        {
+          "name": "object.setMaterial",
+          "params": { "objects": ["@start"], "paint": { "change": { "color": "#f1c445" } } }
+        }
+      ]
+    },
+    {
+      "id": "kendi-rengin",
+      "text": {
+        "tr": "Hazır renklerle sınırlı değilsin: **Başka Renk** düğmesine bas ve karede hoşuna giden yere tıkla. Altındaki şerit, rengin kendisini değiştirir.",
+        "en": "You are not limited to the ready colors: press **Other Color** and click a place in the square that you like. The strip below it changes the color itself."
+      },
+      "hint": {
+        "tr": "Şapka seçili olmalı: değilse üstüne tıkla. **Geri Al** önceki rengi geri getirir.",
+        "en": "The shade must be selected: if it is not, click it. **Undo** brings the color before back."
+      },
+      "highlight": ["tool.mixColor", "color.mix"],
+      "complete": {
+        "type": "scene",
+        "check": "object.look",
+        "target": "@start",
+        "where": { "changed": { "eq": true } }
+      },
+      "auto": [
+        { "name": "selection.set", "params": { "objects": ["@start"] } },
+        {
+          "name": "object.setMaterial",
+          "params": { "objects": ["@start"], "paint": { "change": { "color": "#f0a93a" } } }
+        }
+      ]
+    },
+    {
+      "id": "celik",
+      "text": {
+        "tr": "Şimdi lambanın ayağına tıkla ve **Malzeme** bölümünden **Çelik** kutusuna bas. Görünüm de değişir, çünkü metal ancak **Malzeme** görünümünde parlar.",
+        "en": "Now click the foot of the lamp and press **Steel** under **Material**. The view changes as well, because metal only shines in the **Material** view."
+      },
+      "hint": {
+        "tr": "Ayak, lambanın yerde duran yuvarlak parçası. Renk yalnız boyar; malzeme, yüzeyin neden yapıldığını da söyler.",
+        "en": "The foot is the round part that stands on the ground. A color is only paint; a material also says what the surface is made of."
+      },
+      "highlight": ["viewport.canvas", "material.steel"],
+      "complete": {
+        "type": "scene",
+        "check": "object.look",
+        "target": "@start-2",
+        "where": { "metallic": { "gt": 0.5 } }
+      },
+      "auto": [
+        { "name": "selection.set", "params": { "objects": ["@start-2"] } },
+        {
+          "name": "object.setMaterial",
+          "params": {
+            "objects": ["@start-2"],
+            "paint": {
+              "change": {
+                "color": "#c4c9cf",
+                "metallic": 1,
+                "roughness": 0.36,
+                "transparency": 0,
+                "glow": 0
+              }
+            }
+          }
+        },
+        { "ui": "view.materials", "params": {} }
+      ]
+    },
+    {
+      "id": "surukle",
+      "text": {
+        "tr": "Seçmeden de olur: **Bakır** kutusunu tut, lambanın gövdesine sürükle ve bırak. Bırakmadan önce nasıl duracağını görürsün.",
+        "en": "You do not even have to select anything: drag **Copper** onto the stem of the lamp and let go. Before you do, you can see what it will look like."
+      },
+      "hint": {
+        "tr": "Gövde, ayakla ampulün arasındaki ince parça. Tutturmak zorsa ona tıkla ve **Bakır** kutusuna bas.",
+        "en": "The stem is the thin part between the foot and the bulb. If it is hard to hit, click it and press **Copper**."
+      },
+      "highlight": ["material.copper", "viewport.canvas"],
+      "complete": {
+        "type": "scene",
+        "check": "object.look",
+        "target": "@start-3",
+        "where": { "painted": { "eq": true } }
+      },
+      "auto": [
+        {
+          "name": "object.setMaterial",
+          "params": {
+            "objects": ["@start-3"],
+            "paint": {
+              "change": {
+                "color": "#eb9a72",
+                "metallic": 1,
+                "roughness": 0.27,
+                "transparency": 0,
+                "glow": 0
+              }
+            }
+          }
+        },
+        { "ui": "view.materials", "params": {} }
+      ]
+    },
+    {
+      "id": "ampul",
+      "text": {
+        "tr": "Ampul, şapkanın altından görünüyor: ona tıkla ve **Işık Saçan** kutusuna bas. Artık kendisi parlıyor.",
+        "en": "The bulb peeks out below the shade: click it and press **Glowing**. Now it shines by itself."
+      },
+      "hint": {
+        "tr": "Ampulü tutturamıyorsan fare tekerleğiyle yakınlaş.",
+        "en": "If the bulb is hard to hit, move closer with the mouse wheel."
+      },
+      "highlight": ["viewport.canvas", "material.glowing"],
+      "complete": {
+        "type": "scene",
+        "check": "object.look",
+        "target": "@start-4",
+        "where": { "glow": { "gt": 0 } }
+      },
+      "auto": [
+        { "name": "selection.set", "params": { "objects": ["@start-4"] } },
+        {
+          "name": "object.setMaterial",
+          "params": {
+            "objects": ["@start-4"],
+            "paint": {
+              "change": { "metallic": 0, "roughness": 0.6, "transparency": 0, "glow": 1.2 }
+            }
+          }
+        },
+        { "ui": "view.materials", "params": {} }
+      ]
+    },
+    {
+      "id": "cam",
+      "text": {
+        "tr": "Şapka ampulü saklıyor: şapkaya tıkla ve **Renkli Cam** kutusuna bas. Rengi kalır, ama içi görünür.",
+        "en": "The shade hides the bulb: click the shade and press **Colored Glass**. It keeps its color, but you can see through it."
+      },
+      "hint": {
+        "tr": "**Cam** ve **Buzlu Cam** da saydamdır, ama onların kendi rengi var.",
+        "en": "**Glass** and **Frosted Glass** are transparent as well, but they have a color of their own."
+      },
+      "highlight": ["viewport.canvas", "material.colouredGlass"],
+      "complete": {
+        "type": "scene",
+        "check": "object.look",
+        "target": "@start",
+        "where": { "transparency": { "gt": 0.2 } }
+      },
+      "auto": [
+        { "name": "selection.set", "params": { "objects": ["@start"] } },
+        {
+          "name": "object.setMaterial",
+          "params": {
+            "objects": ["@start"],
+            "paint": {
+              "change": { "metallic": 0, "roughness": 0.04, "transparency": 0.8, "glow": 0 }
+            }
+          }
+        },
+        { "ui": "view.materials", "params": {} }
+      ]
+    },
+    {
+      "id": "duzenle",
+      "text": {
+        "tr": "Bir nesnenin her yüzü başka renk olabilir. Ayağa tıkla, sonra üstteki **Düzenle** düğmesine bas.",
+        "en": "Every face of an object can have another color. Click the foot, then press **Edit** at the top."
+      },
+      "hint": {
+        "tr": "Klavyedeki [Tab] de seçili nesneyi düzenlemeye başlar.",
+        "en": "The [Tab] key also begins to edit the selected object."
+      },
+      "highlight": ["viewport.canvas", "mode.edit"],
+      "complete": {
+        "type": "scene",
+        "check": "edit.mode",
+        "target": "@start-2",
+        "where": { "editing": { "eq": true } }
+      },
+      "auto": [
+        { "name": "selection.set", "params": { "objects": ["@start-2"] } },
+        { "name": "edit.start", "params": { "object": "@start-2", "kind": "faces" } }
+      ]
+    },
+    {
+      "id": "ust-yuz",
+      "text": { "tr": "Ayağın üst yüzüne tıkla.", "en": "Click the upper face of the foot." },
+      "hint": {
+        "tr": "Nokta ya da kenar seçiliyorsa önce soldan **Yüz** düğmesine bas.",
+        "en": "If points or edges are selected instead, press **Face** on the left first."
+      },
+      "highlight": ["tool.editFaces", "viewport.canvas"],
+      "viewport": { "pick": { "face": "top", "of": "@start-2", "at": [0.5, 0.1, 1] } },
+      "complete": {
+        "type": "scene",
+        "check": "edit.selection",
+        "target": "@start-2",
+        "where": {
+          "kind": { "eq": "faces" },
+          "count": { "eq": 1 },
+          "up": { "gt": 0.9 },
+          "height": { "gt": 0.9 }
+        }
+      },
+      "auto": [
+        { "name": "edit.selectKind", "params": { "kind": "faces" } },
+        {
+          "name": "edit.select",
+          "params": {
+            "elements": { "faces": [{ "face": "top", "of": "@start-2", "at": [0.5, 0.1, 1] }] }
+          }
+        }
+      ]
+    },
+    {
+      "id": "yuzu-boya",
+      "text": {
+        "tr": "Şimdi **Renk** bölümünden **Lacivert** kutusuna bas: yalnız bu yüz boyanır. Çelik gibi parlaması sürer, çünkü renk malzemeyi değiştirmez.",
+        "en": "Now press **Navy** under **Color**: only this face is painted. It still shines like steel, because a color does not change the material."
+      },
+      "hint": {
+        "tr": "Hepsi boyandıysa hiçbir yüz seçili değildi: **Geri Al** düğmesine bas ve üst yüze tıklayıp yeniden dene.",
+        "en": "If all of it was painted, no face was selected: press **Undo**, click the upper face and try again."
+      },
+      "highlight": ["color.ready.navy"],
+      "complete": {
+        "type": "scene",
+        "check": "object.look",
+        "target": "@start-2",
+        "where": { "kinds": { "gt": 1 } }
+      },
+      "auto": [
+        {
+          "name": "edit.select",
+          "params": {
+            "elements": { "faces": [{ "face": "top", "of": "@start-2", "at": [0.5, 0.1, 1] }] }
+          }
+        },
+        { "name": "mesh.setMaterial", "params": { "paint": { "change": { "color": "#2d4a8c" } } } }
+      ]
+    },
+    {
+      "id": "nesne",
+      "text": {
+        "tr": "Boyama bitti: üstteki **Nesne** düğmesine bas.",
+        "en": "The painting is done: press **Object** at the top."
+      },
+      "hint": {
+        "tr": "Yeniden [Tab] tuşuna basmak da aynı işi yapar.",
+        "en": "Pressing [Tab] again does the same."
+      },
+      "highlight": ["mode.object"],
+      "complete": {
+        "type": "scene",
+        "check": "edit.mode",
+        "target": "@start-2",
+        "where": { "editing": { "eq": false } }
+      },
+      "auto": [{ "name": "edit.stop", "params": {} }]
+    },
+    {
+      "id": "bak",
+      "text": {
+        "tr": "Lamban hazır: görünümü çevir ve metalin her yandan başka parladığını gör. Bir boyayı silmek istersen nesneye tıkla ve **Renksiz** kutusuna bas.",
+        "en": "Your lamp is ready: turn the view and watch the metal shine differently from every side. To take paint off, click the object and press **No color**."
+      },
+      "highlight": ["nav.orbit"],
+      "complete": { "type": "manual" }
+    }
+  ]
+}

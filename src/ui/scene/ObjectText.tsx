@@ -111,6 +111,7 @@ function WordsField({ session, object, words }: WordsFieldProps) {
   useEffect(
     () => () => {
       latest.current();
+      setTyped(null);
     },
     [],
   );

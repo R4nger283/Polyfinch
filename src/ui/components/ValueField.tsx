@@ -1,9 +1,22 @@
 import { Minus, Plus } from 'lucide-react';
-import { useState, type KeyboardEvent } from 'react';
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Quantity } from '../i18n/numbers';
 import { useUi } from '../state/store';
 import { attempt } from '../tools/runTool';
+
+/**
+ * What the fields inside are about, e.g. the number of an object. When that changes while someone
+ * types, the text was meant for the last one and is not used for the new one.
+ */
+export const FieldsAbout = createContext<number | string | null>(null);
 
 interface TextFieldProps {
   label: string;
@@ -24,7 +37,18 @@ interface TextFieldProps {
 /** Enter or leaving the field takes the text over, Esc brings the old one back. */
 export function TextField(props: TextFieldProps) {
   const { label, shown, onEnter, tutorialId, className = '', autoFocus, onDone, onStep } = props;
-  const [typed, setTyped] = useState<string | null>(null);
+  const about = useContext(FieldsAbout);
+  const [last, setLast] = useState<{ text: string; about: typeof about } | null>(null);
+  const typed = last?.about === about ? last.text : null;
+  const isShown = useRef(false);
+  useLayoutEffect(() => {
+    isShown.current = true;
+    return () => {
+      // Hidden or gone while someone types: what it was about may be gone too.
+      isShown.current = false;
+      setLast(null);
+    };
+  }, []);
 
   function finish(accept: boolean) {
     // An untouched text is not entered: the field may show fewer digits than the value has.
@@ -33,19 +57,19 @@ export function TextField(props: TextFieldProps) {
         onEnter(typed);
       });
     }
-    setTyped(null);
+    setLast(null);
     onDone?.();
   }
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'Enter') event.currentTarget.blur();
     else if (event.key === 'Escape') {
       // `blur` below must not enter the text that is being thrown away.
-      setTyped(null);
+      setLast(null);
       event.currentTarget.value = shown;
       event.currentTarget.blur();
     } else if (onStep && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
       event.preventDefault();
-      setTyped(null);
+      setLast(null);
       onStep(event.key === 'ArrowUp' ? 1 : -1);
     }
   }
@@ -64,10 +88,10 @@ export function TextField(props: TextFieldProps) {
         event.currentTarget.scrollIntoView({ block: 'nearest' });
       }}
       onChange={(event) => {
-        setTyped(event.currentTarget.value);
+        setLast({ text: event.currentTarget.value, about });
       }}
       onBlur={(event) => {
-        finish(event.currentTarget.value !== shown);
+        finish(isShown.current && event.currentTarget.value !== shown);
       }}
       onKeyDown={onKeyDown}
       className={`field ${className}`}

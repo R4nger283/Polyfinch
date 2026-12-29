@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { CoreSession, ObjectId, ObjectInfo } from '../../session';
+import { Select } from '../components/Select';
 import { attempt } from '../tools/runTool';
 import { objectName } from './objectName';
 import { useSceneObjects } from './useSessionValue';
@@ -20,6 +21,9 @@ export function AttachField({
   const [leader] = leaders;
   const value = leaders.size > 1 ? MIXED : String(leader ?? '');
   const ids = selected.map(({ id }) => id);
+  const followed = objects.find(({ id }) => id === leader);
+  const one = followed ? objectName(t, followed.name) : t('object.followsNothing');
+  const text = value === MIXED ? t('object.followsMixed') : one;
 
   function change(next: string) {
     attempt(() => {
@@ -28,31 +32,25 @@ export function AttachField({
     });
   }
   return (
-    <label className="flex flex-col gap-1">
-      <span className="text-small font-semibold text-soft">{t('object.follows')}</span>
-      <select
-        data-tutorial-id="object.follows"
+    <div className="flex flex-col gap-1">
+      <span aria-hidden className="text-small font-semibold text-soft">
+        {t('object.follows')}
+      </span>
+      <Select
+        tutorialId="object.follows"
+        label={t('object.follows')}
         value={value}
-        onChange={(event) => {
-          change(event.currentTarget.value);
-          // Otherwise the next letter would search the list instead of choosing a tool.
-          event.currentTarget.blur();
-        }}
-        className="field"
-      >
-        <option value="">{t('object.followsNothing')}</option>
-        {value === MIXED && (
-          <option value={MIXED} disabled>
-            {t('object.followsMixed')}
-          </option>
-        )}
-        {possibleLeaders(objects, new Set(ids)).map(({ id, name }) => (
-          <option key={id} value={id}>
-            {objectName(t, name)}
-          </option>
-        ))}
-      </select>
-    </label>
+        text={text}
+        choices={() => [
+          { value: '', text: t('object.followsNothing') },
+          ...possibleLeaders(objects, new Set(ids)).map(({ id, name }) => ({
+            value: String(id),
+            text: objectName(t, name),
+          })),
+        ]}
+        onChange={change}
+      />
+    </div>
   );
 }
 

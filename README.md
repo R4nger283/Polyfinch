@@ -2,7 +2,7 @@
 
 Polyfinch is a free and open source 3D modeling program for Windows and Linux. I'm making it for people who have never done any 3D modeling. If you once opened Blender, saw all those buttons and closed it again, give this a try.
 
-It comes with a few short lessons. You start by finding your way around, then you build a table, a cup and a toy plane. In the last one you make a name tag for a 3D printer. Not into lessons? Skip them and just poke around.
+It comes with nine short lessons. You start by finding your way around, then you build things like a table, a cup and a toy plane. One is about making a name tag for a 3D printer, and in the last two you use colors and pictures. Not into lessons? Skip them and just poke around.
 
 There are a few finished models in it too, like this rocket. Open one and take it apart if you want to see how it's made. You can also [turn the rocket around on the website](https://r4nger283.github.io/Polyfinch/).
 
@@ -26,7 +26,7 @@ A Mac version is in the works. There's nothing to download for it yet.
 
 The program looks for new versions on its own, and you can turn that off in the settings. Apart from that it never goes online, and there's no account to create.
 
-It opens and saves glTF, OBJ, STL and PLY, so you can take your model to a game engine or another 3D program. For something with colors, glTF is the best choice. It can open SVG drawings too, and it saves 3MF for 3D printing. The 3MF and STL files I tried open fine in PrusaSlicer, but I haven't printed anything on a real printer yet.
+It opens and saves glTF, OBJ, STL and PLY, so you can take your model to a game engine or another 3D program. For something with colors or pictures, glTF is the best choice. It can open SVG drawings too, and it saves 3MF for 3D printing. The 3MF and STL files I tried open fine in PrusaSlicer, but I haven't printed anything on a real printer yet.
 
 ![The cup lesson: the step on the left, a cylinder in the middle](images/lesson.webp)
 
@@ -34,17 +34,17 @@ It's still an early version and something will break. When it does, [tell me her
 
 ### What's new
 
-0.4.0 brings color. You can color a whole object or just some of its faces, and there are ready-made materials like gold, glass and porcelain. When you export a model its colors go along, and models you open bring theirs.
+You can put pictures on a model now, like a label on a box. There are also ready-made patterns like brick and wooden boards, and 27 ready-made parts for a home, nature and a city.
 
-You can also drag a shape from its button straight into the 3D view, and put things on the faces of other objects.
+The buttons and panels take less room, so you see more of your model. Several things that were wrong in 0.4.0 are fixed too.
 
-A file with colors in it doesn't open in 0.3.0 or older. Files without colors still do.
+A file with pictures in it doesn't open in 0.4.0 or older. Other files still do.
 
 [All versions](../../releases)
 
 ### What I'm working on
 
-Next you'll be able to put pictures on a model, like a label on a box, and paint on it with a brush.
+Next you'll be able to paint on a model with a brush, and to lay its surface out flat and fit a picture to it by hand.
 
 ### What you need
 
@@ -61,7 +61,7 @@ On Windows the program uses Microsoft's WebView2, which most computers already h
 - English
 - Turkish
 
-You can switch between them with the TR / EN button at the top of the program. The lessons are in both languages too.
+The program asks which one you want the first time you open it. You can change it later in Settings (F9). The lessons are in both languages too.
 
 ### Building it yourself
 

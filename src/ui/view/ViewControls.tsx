@@ -21,9 +21,9 @@ export function ViewControls({ viewport, context }: ViewControlsProps) {
   const changeSettings = useUi((state) => state.changeSettings);
   return (
     <>
-      <div className="absolute top-3 right-3 flex flex-col items-stretch gap-2">
+      <div className="absolute top-2 right-2 flex flex-col items-center gap-1">
         <ViewCube viewport={viewport} />
-        <div role="group" aria-label={t('nav.label')} className="overlay flex flex-col">
+        <div role="group" aria-label={t('nav.label')} className="overlay nav-pad">
           <DragButton
             tutorialId="nav.orbit"
             nameKey="nav.orbit.name"
@@ -59,15 +59,15 @@ export function ViewControls({ viewport, context }: ViewControlsProps) {
                 {...{ tool, context }}
                 iconSize={18}
                 side="left"
-                className="overlay-button"
+                className="nav-tile"
               />
             ))}
         </div>
       </div>
       <GridScale viewport={viewport} />
-      <div className="overlay absolute bottom-3 left-3 flex items-center gap-2 pl-3 text-small">
-        <span aria-hidden>{t('nav.device.title')}</span>
+      <div className="absolute bottom-2 left-2">
         <ChoiceSwitch
+          iconsOnly
           tutorialId="nav.device"
           label={t('nav.device.label')}
           description={t('nav.device.description')}
@@ -102,7 +102,7 @@ function GridScale({ viewport }: { viewport: Viewport }) {
   return (
     <p
       data-tutorial-id="viewport.gridScale"
-      className="pointer-events-none absolute right-4 bottom-3 text-small text-soft"
+      className="pointer-events-none absolute right-3 bottom-2 text-small text-soft"
     >
       {t('viewport.gridScale', { spacing })}
     </p>

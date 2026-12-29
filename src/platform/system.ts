@@ -28,6 +28,10 @@ interface ChromiumNavigator {
 /** For the few sentences that name something of Windows. */
 export const isWindows = (): boolean => navigator.userAgent.includes('Windows');
 
+/** What draws the window in Linux and macOS. Chromium says that it is WebKit too. */
+export const isWebKit = ({ userAgent }: Pick<Navigator, 'userAgent'> = navigator): boolean =>
+  userAgent.includes('AppleWebKit') && !userAgent.includes('Chrome');
+
 /** Never fails: what cannot be found out is left empty. */
 export async function describeSystem(
   source: Navigator & ChromiumNavigator = navigator,

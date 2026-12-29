@@ -1,5 +1,5 @@
 /** What a lesson file contains, and what the engine knows while it runs. */
-import type { CommandName, EditInfo, ObjectId, ObjectInfo } from '../session';
+import type { CommandName, EditInfo, MaterialInfo, ObjectId, ObjectInfo } from '../session';
 import type { Verdict } from '../ui/printing/rows';
 import type { CameraState } from '../viewport';
 
@@ -13,8 +13,8 @@ export interface LessonText {
 
 /**
  * An object of the scene, never by its number: `@alias` from the `bind` of an earlier step,
- * `@start` for the first object of the scene in which the lesson began, or `name:Lamp` for one
- * that has this name in the start scene.
+ * `@start` for the first object of the scene in which the lesson began, `@start-2` for the second
+ * one, or `name:Lamp` for one that has this name in the start scene.
  */
 export type Ref = `@${string}` | `name:${string}`;
 
@@ -98,7 +98,10 @@ export type AutoAction =
   | { ui: 'camera.zoom'; params: { times: number } }
   | { ui: 'camera.slide'; params: { share: number } }
   | { ui: 'camera.side'; params: { side: FaceSide } }
-  | { ui: 'camera.showAll' | 'history.undo' | 'print.check'; params: Record<string, never> };
+  | {
+      ui: 'camera.showAll' | 'history.undo' | 'print.check' | 'view.materials';
+      params: Record<string, never>;
+    };
 
 /** Hints in the 3D view. */
 export interface ViewportHints {
@@ -152,6 +155,7 @@ export interface LessonIndex {
 /** Everything that conditions look at, at one moment. Plain data. */
 export interface Facts {
   objects: readonly ObjectInfo[];
+  materials: readonly MaterialInfo[];
   edit: EditInfo | null;
   /** How many steps can be undone and redone. */
   history: { done: number; undone: number };

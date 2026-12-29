@@ -30,7 +30,7 @@ export const ToolGroup = memo(function ToolGroup({ title, group, context }: Tool
         </h4>
       )}
       {/* A single one gets the whole width, so that its name fits. */}
-      <div className={`mt-1 grid gap-1 ${shown.length > 1 ? 'grid-cols-2' : ''}`}>
+      <div className={`mt-1 grid gap-1 ${shown.length > 1 ? 'paired-rows grid-cols-2' : ''}`}>
         {shown.map((tool) => {
           const Button = tool.menu ? ToolChoices : ToolButton;
           return (

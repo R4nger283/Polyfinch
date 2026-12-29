@@ -29,7 +29,7 @@ Polyfinch without a window, for scripts and AI programs.
       [{\"name\": \"object.add\", \"params\": {...}, \"as\": \"Seat\"}, ...]; \"-\" reads it from
       standard input. Then, in this order:
         --open FILE       begin with this .polyfinch file instead of an empty scene
-        --dry-run         only tell what would happen
+        --dry-run         only tell what would happen; none of the following is done
         --check           look whether it can be printed in 3D
         --save FILE       save as .polyfinch
         --export FILE     write .glb, .gltf, .obj, .3mf, .stl or .ply; can be given several times
@@ -115,6 +115,19 @@ impl Options {
         folder.ok_or_else(|| Failure::Usage("--folder is missing.".into()))
     }
 
+    /// What a dry run leaves out although it was asked for.
+    fn left_out(&self) -> Vec<&'static str> {
+        [
+            ("--check", self.is_checked),
+            ("--save", self.save.is_some()),
+            ("--export", !self.exports.is_empty()),
+            ("--picture", !self.views.is_empty()),
+        ]
+        .into_iter()
+        .filter_map(|(name, is_asked)| is_asked.then_some(name))
+        .collect()
+    }
+
     fn workshop(&self) -> Result<Workshop, Failure> {
         Ok(Workshop::new(self.folder()?, self.language)?)
     }
@@ -198,7 +211,16 @@ fn run(options: &Options, steps: &str) -> Result<(), Failure> {
     }
     let dry_run = options.is_dry_run;
     let mut answers = vec![workshop.run(RunInput { steps, dry_run })?.value];
-    if !dry_run {
+    if dry_run {
+        let left_out = options.left_out();
+        // Silence would look like a check that has found nothing.
+        if !left_out.is_empty() {
+            answers.push(json!({
+                "notDone": left_out,
+                "why": "With --dry-run nothing is checked, saved, exported or drawn.",
+            }));
+        }
+    } else {
         let mut note = |answer: Answer| answers.push(answer.value);
         let replace = options.may_replace;
         if options.is_checked {

@@ -296,6 +296,7 @@ const POLISH: Paint = Paint::Change(LookChange {
     glow: None,
     glow_color: None,
     transparency: None,
+    texture: None,
 });
 
 fn is_shiny(document: &Document) -> bool {

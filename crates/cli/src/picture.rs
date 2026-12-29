@@ -574,7 +574,8 @@ fn paint_of(document: &Document, palette: &Palette, slot: u16) -> Result<Option<
     let Some(material) = palette.material(slot) else {
         return Ok(None);
     };
-    let [red, green, blue] = document.material(material)?.look.color.0;
+    let look = document.material(material)?.look;
+    let [red, green, blue] = document.tone_of(&look).0;
     Ok(Some(Vec3::from([red, green, blue].map(f32::from))))
 }
 

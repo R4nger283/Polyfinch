@@ -315,7 +315,7 @@ impl Document {
     pub(crate) fn modifier_reports(&self, id: ObjectId) -> Result<Vec<StepReport>, CoreError> {
         let object = self.object(id)?;
         let outcome = self.results.of_object(id);
-        let result = self.evaluated(id)?.mesh.bounds().unwrap_or_default();
+        let result = self.evaluated(id)?.mesh;
         let mut before = 0;
         let reports = object.modifiers.iter().map(|step| {
             let report = outcome.and_then(|outcome| outcome.made.steps.get(before));
@@ -323,7 +323,12 @@ impl Document {
             StepReport {
                 // One that is switched off gets what the next active one gets. Behind the last
                 // of them lies the result.
-                input: report.map_or(result, |report| report.input),
+                input: report.map_or_else(
+                    || result.bounds().unwrap_or_default(),
+                    |report| report.input,
+                ),
+                triangles: report
+                    .map_or_else(|| result.triangle_count() as u32, |report| report.triangles),
                 problem: report.and_then(|it| it.problem).filter(|_| step.enabled),
             }
         });

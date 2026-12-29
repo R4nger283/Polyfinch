@@ -34,6 +34,7 @@ mod mesh;
 mod mesh_json;
 mod modifiers;
 mod outline;
+mod patterns;
 mod pen;
 mod picking;
 mod placement;
@@ -50,8 +51,10 @@ mod sharing;
 mod surfaces;
 mod table;
 mod text;
+mod texture;
 mod transform;
 mod triangulate;
+mod unwrap;
 
 pub use arrange::{AlignTo, Axis};
 #[cfg(feature = "catalog")]
@@ -65,7 +68,7 @@ pub use document::{
     Difference, Document, GroupId, ImageId, MeshId, ModifierInfo, Object, ObjectId, ObjectInfo,
     ObjectName,
 };
-pub use drawing::{Drawing, Drawn, EditUpdate, More, RenderPart, Room};
+pub use drawing::{Drawing, Drawn, EditUpdate, More, RenderPart, Room, Wanted};
 pub use edit::{
     AxisSide, BisectKeep, Combining, CutHit, Edit, EditBuffers, EditInfo, EditPart, ElementHit,
     ElementKind, Elements, ExtrudeWay, Falloff, KnifeHit, KnifePlace, MergeAt, OriginAt, PartName,
@@ -89,6 +92,7 @@ pub use material::{
 pub use mesh::{Bounds, EdgeLook, FaceLook, Look, MeshData, MeshError};
 pub use modifiers::{Beside, End, Modifier, ModifierProblem, StackedModifier, WallSide};
 pub use outline::{Outline, OutlineBody};
+pub use patterns::Pattern;
 pub use picking::{Ray, RayHit};
 pub use printing::{
     PrintCheck, PrintFinding, PrintFlaw, PrintOptions, PrintPlace, PrintReport, fits_plate,
@@ -101,4 +105,6 @@ pub use session::{
 };
 pub use surfaces::{Footing, Rest, Side, Surface};
 pub use text::{Text, TextAlign};
+pub use texture::{Texture, TextureAdjustment, TextureChange};
 pub use transform::Transform;
+pub use unwrap::{Layout, Unwrapped, lay_out_ahead, unwrap};

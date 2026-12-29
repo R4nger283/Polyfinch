@@ -202,6 +202,9 @@ struct MeshContent {
     /// Whether the slots of the faces follow. Since version 3.
     #[serde(default)]
     slots: bool,
+    /// Whether the places of the corners in a picture follow. Since version 4.
+    #[serde(default)]
+    uvs: bool,
     /// What it was written from.
     #[serde(default)]
     text: Option<Text>,
@@ -231,8 +234,9 @@ pub(crate) fn pack(mesh: &MeshData) -> (&'static str, Value, Vec<u8>) {
 /// The raw numbers of a mesh. All of them are little endian: x, y, z of every point (`f32`), then
 /// where each face starts and where the last one ends, the point of every corner, the two points
 /// of every loose edge, one bit for each face that is smooth, lowest bit first, the two points of
-/// every edge that is marked as sharp and of every one marked as soft (`u32`), and the slot of every
-/// face (`u16`, filled up with a 0 if their number is odd).
+/// every edge that is marked as sharp and of every one marked as soft (`u32`), the slot of every
+/// face (`u16`, filled up with a 0 if their number is odd), and the place of every corner in a
+/// picture, u and v (`f32`).
 pub(crate) struct Numbers<'a> {
     mesh: &'a MeshData,
     smooth: Vec<u32>,
@@ -295,6 +299,9 @@ impl<'a> Numbers<'a> {
         if !self.slots.is_empty() {
             content["slots"] = true.into();
         }
+        if !mesh.uvs().is_empty() {
+            content["uvs"] = true.into();
+        }
         if let Some(text) = mesh.text() {
             content["text"] = json!(**text);
         }
@@ -316,26 +323,37 @@ impl<'a> Numbers<'a> {
     /// In bytes.
     pub fn length(&self) -> usize {
         let whole: usize = self.whole().iter().map(|it| it.len()).sum();
-        4 * (3 * self.mesh.point_count() + whole)
+        4 * (3 * self.mesh.point_count() + whole + 2 * self.mesh.uvs().len())
     }
 
     /// Gives them to `take` piece by piece.
     pub fn write(&self, take: &mut dyn FnMut(&[u8])) {
         let mut piece = vec![0; self.length().min(PIECE)];
-        for values in self.mesh.points().as_flattened().chunks(PIECE / 4) {
-            let (places, _) = piece.as_chunks_mut::<4>();
-            for (place, value) in places.iter_mut().zip(values) {
-                *place = value.to_le_bytes();
-            }
-            take(&piece[..4 * values.len()]);
+        write_numbers(self.mesh.points().as_flattened(), &mut piece, take, |it| {
+            it.to_le_bytes()
+        });
+        for values in self.whole() {
+            write_numbers(values, &mut piece, take, |it| it.to_le_bytes());
         }
-        for values in self.whole().iter().flat_map(|it| it.chunks(PIECE / 4)) {
-            let (places, _) = piece.as_chunks_mut::<4>();
-            for (place, value) in places.iter_mut().zip(values) {
-                *place = value.to_le_bytes();
-            }
-            take(&piece[..4 * values.len()]);
+        write_numbers(self.mesh.uvs().as_flattened(), &mut piece, take, |it| {
+            it.to_le_bytes()
+        });
+    }
+}
+
+/// `piece` is where they are put together, as large as all of them or [`PIECE`].
+fn write_numbers<T: Copy>(
+    values: &[T],
+    piece: &mut [u8],
+    take: &mut dyn FnMut(&[u8]),
+    bytes: impl Fn(T) -> [u8; 4],
+) {
+    for values in values.chunks(PIECE / 4) {
+        let (places, _) = piece.as_chunks_mut::<4>();
+        for (place, &value) in places.iter_mut().zip(values) {
+            *place = bytes(value);
         }
+        take(&piece[..4 * values.len()]);
     }
 }
 
@@ -407,6 +425,7 @@ pub(crate) fn read_mesh(
         true => content.faces.div_ceil(2),
         false => 0,
     };
+    let places = if content.uvs { content.corners } else { 0 };
 
     // Compared with what is really there before anything is reserved for it.
     let pairs = [content.edges, content.sharp, content.soft].map(|it| it.checked_mul(2));
@@ -421,6 +440,7 @@ pub(crate) fn read_mesh(
         sharp,
         soft,
         Some(slot_words),
+        places.checked_mul(2),
     ];
     let count = counts
         .into_iter()
@@ -442,6 +462,7 @@ pub(crate) fn read_mesh(
         [word as u16, (word >> 16) as u16]
     })?;
     let slots = slots.as_flattened().get(..content.faces);
+    let uvs = read_numbers(source, places, |it| it.map(f32::from_le_bytes))?;
 
     let text = content.text.map(Text::checked).transpose();
     let text = text.map_err(|error| damaged(&error.to_string()))?;
@@ -459,6 +480,7 @@ pub(crate) fn read_mesh(
             Some(slots) => mesh.with_slots(slots.to_vec()),
             None => Ok(mesh),
         })
+        .and_then(|mesh| mesh.with_uvs(uvs))
         .and_then(|mesh| mesh.with_looks(sharp, soft))
         .map(|mesh| mesh.with_text(text.map(Into::into)))
         .map_err(|error| FileError::Mesh { id, error })

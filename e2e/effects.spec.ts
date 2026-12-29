@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import type { Command } from '../src/session/types.ts';
 import {
   byId,
+  chooseFrom,
   colorDistance,
   execute,
   getEditInfo,
@@ -107,9 +108,9 @@ test('effects are added, set, ordered and made permanent in the properties', asy
   await place.press('Enter');
   expect(await mirrorOf(app)).toMatchObject({ offset: 1.5 });
   await expect(byId(app, 'object.size.x')).toHaveValue(/^4/);
-  await byId(app, 'effect.1.side').selectOption('left');
+  await chooseFrom(app, 'effect.1.side', 'left');
   expect(await mirrorOf(app)).toMatchObject({ keep: 'negative', offset: 1.5 });
-  await byId(app, 'effect.1.sides').selectOption('z');
+  await chooseFrom(app, 'effect.1.sides', 'z');
   expect(await mirrorOf(app)).toMatchObject({ axis: 'z', keep: 'negative' });
   await undo(app);
   await undo(app);
@@ -163,9 +164,9 @@ test('copies stand in a row or around a centre, and grow together where they tou
   await enter('count', '5');
   await enter('gapX', '0');
   expect(await only(app)).toMatchObject({ faceCount: 22, size: [5, 1, 1] });
-  await byId(app, 'effect.1.join').selectOption('no');
+  await chooseFrom(app, 'effect.1.join', 'no');
   expect(await only(app)).toMatchObject({ faceCount: 30, size: [5, 1, 1] });
-  await byId(app, 'effect.1.beside').selectOption('top');
+  await chooseFrom(app, 'effect.1.beside', 'top');
   await enter('gapX', '50 cm');
   expect(await only(app)).toMatchObject({ faceCount: 30, size: [3, 1, 5] });
   const slider = byId(app, 'effect.1.count.slider');
@@ -183,7 +184,7 @@ test('copies stand in a row or around a centre, and grow together where they tou
   circle = await only(app);
   expect(circle.modifiers[0]?.modifier).toMatchObject({ kind: 'repeatAround', count: 6 });
   expect(circle.size[1]).toBeLessThan(2.6);
-  await byId(app, 'effect.1.axis').selectOption('y');
+  await chooseFrom(app, 'effect.1.axis', 'y');
   await expect(byId(app, 'effect.1.centerZ')).toBeVisible();
   await expect(byId(app, 'effect.1.centerY')).toBeHidden();
   await enter('rise', '2');
@@ -213,8 +214,8 @@ test('a rough shape becomes round, and is still edited as the cage around it', a
   const places = [
     [0, -0.5, 0.35],
     // Inside the cube, but beside what became of it.
-    [0.47, -0.5, 0.9],
-    [0.9, -0.5, 0.9],
+    [-0.47, -0.5, 0.9],
+    [-0.75, -0.5, 0.9],
   ].map((place) => pagePoint(app, place));
   const [middle, corner, outside] = await viewColors(
     app,
@@ -255,7 +256,7 @@ test('a box without a lid gets walls that stay as thick when it is stretched', a
   await thickness.press('Enter');
   await execute(app, { name: 'object.setSize', params: { object: id, size: [3, 1, 1] } });
   await expect(thickness).toHaveValue('10 cm');
-  await byId(app, 'effect.1.wall').selectOption('outside');
+  await chooseFrom(app, 'effect.1.wall', 'outside');
   expect(await size()).toEqual([3.2, 1.2, 1.1]);
   // Asked for the size of the whole, it stands for the whole.
   await execute(app, { name: 'object.setSize', params: { object: id, size: [3, 2, 1] } });
@@ -296,7 +297,7 @@ test('a pole is bent, twisted and tapered without being divided before', async (
   const size = async () => (await only(app)).size;
   await add('bend');
   // It lies on its side, so the right end goes up.
-  await expect(byId(app, 'effect.1.end')).toHaveValue('right');
+  await expect(byId(app, 'effect.1.end')).toHaveAttribute('data-value', 'right');
   await expect(byId(app, 'effect.1.angle')).toHaveValue('90°');
   expect((await only(app)).faceCount).toBe(4 * 12 + 2);
   const radius = 3 / (Math.PI / 2);
@@ -343,6 +344,23 @@ test('effects for the advanced make a fine shape lighter', async ({ app }) => {
   await expect.poll(async () => (await only(app)).faceCount).toBe(faceCount / 10);
   const { size } = await only(app);
   for (const side of size) expect(side).toBeCloseTo(2, 1);
+
+  // The same as a number, typed or ready.
+  const triangles = byId(app, 'effect.1.triangles');
+  await expect(triangles).toHaveValue(String(faceCount / 10));
+  // A separator of the thousands.
+  await triangles.fill('1.200');
+  await triangles.press('Enter');
+  await expect.poll(async () => (await only(app)).triangleCount).toBe(1200);
+  await triangles.fill('300');
+  await triangles.press('Enter');
+  await expect.poll(async () => (await only(app)).triangleCount).toBe(300);
+  const ready = byId(app, 'effect.1.triangles.1000');
+  await expect(ready).toHaveAttribute('aria-pressed', 'false');
+  await ready.click();
+  await expect(ready).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await only(app)).triangleCount).toBe(1000);
+  await expect(triangles).toHaveValue('1000');
 });
 
 test('the slider shows every place on the way and is one step in the history', async ({ app }) => {

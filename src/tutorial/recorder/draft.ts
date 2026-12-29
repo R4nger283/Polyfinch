@@ -12,6 +12,7 @@ import type {
   Ref,
   ViewportHints,
 } from '../types';
+import { startNames } from '../names';
 import { unwritten } from '../validate';
 import {
   conditionFor,
@@ -112,7 +113,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const looksSame = (a: Facts, b: Facts) => {
   const withoutSelection = ({ objects }: Facts) =>
     objects.map((it) => ({ ...it, selected: false }));
-  return same([withoutSelection(a), a.edit], [withoutSelection(b), b.edit]);
+  const parts = (facts: Facts) => [withoutSelection(facts), facts.materials, facts.edit];
+  return same(parts(a), parts(b));
 };
 const selectedIn = ({ objects }: Facts) =>
   objects.flatMap(({ id, selected }) => (selected ? [id] : []));
@@ -244,13 +246,14 @@ function createBook({ start, entries }: Recording, works: readonly Entry[][]): B
   const refs = new Map<ObjectId, Ref>();
   /** Of which object something is a copy. */
   const models = new Map<ObjectId, ObjectId>();
-  const newAlias = createNamer(['start', 'last']);
+  const newAlias = createNamer([...startNames, 'last']);
   const newStepId = createNamer([]);
   let now: Facts = start;
 
   start.objects.forEach(({ id, name }, index) => {
-    if (index === 0) refs.set(id, '@start');
-    else if (name.custom !== null) refs.set(id, `name:${name.custom}`);
+    const place = startNames[index];
+    if (index > 0 && name.custom !== null) refs.set(id, `name:${name.custom}`);
+    else if (place !== undefined) refs.set(id, `@${place}`);
   });
   /** What the author has called it in the end, or what it is. */
   function wordFor({ id, name }: ObjectInfo): string {

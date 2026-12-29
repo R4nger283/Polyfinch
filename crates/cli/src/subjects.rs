@@ -52,8 +52,13 @@ pub const SUBJECTS: [Subject; 9] = [
     },
     Subject {
         name: "materials",
-        about: "Colours and materials: paint whole objects or the selected faces, in any colour, as metal, glass or a lamp; give materials names and change them everywhere at once.",
-        commands: &["material.", "object.setMaterial", "mesh.setMaterial"],
+        about: "Colours and materials: paint whole objects or the selected faces, in any colour, as metal, glass or a lamp, or with a ready pattern like brick or wood; lay a surface out flat for a picture; give materials names and change them everywhere at once.",
+        commands: &[
+            "material.",
+            "object.setMaterial",
+            "mesh.setMaterial",
+            "object.unwrap",
+        ],
     },
     Subject {
         name: "effects",

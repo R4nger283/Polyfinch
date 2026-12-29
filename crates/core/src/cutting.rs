@@ -299,6 +299,15 @@ impl Document {
         }
     }
 
+    /// How much room these objects take together: like the other sizes, without holes and partners
+    /// as long as there is anything else. What has been deleted takes none.
+    pub fn room_of(&self, objects: &[ObjectId]) -> Result<[f32; 3], CoreError> {
+        let ids = objects.iter().copied();
+        let ids = ids.filter(|&id| self.object(id).is_ok()).collect();
+        let bounds = self.exact_bounds_of_model(&ids, self.solids())?;
+        Ok(bounds.unwrap_or_default().size())
+    }
+
     /// Whether an effect may have this partner; `ids` have the effect already.
     pub(crate) fn check_partner(
         &self,

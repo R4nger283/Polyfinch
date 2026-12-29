@@ -17,6 +17,7 @@ import {
   viewFrom,
   waitForApp,
 } from './app';
+import { pictureFile, shows } from './looks';
 import { expect, test } from './test';
 
 /** What is on the test picture: four quarters, so that turning and mirroring can be told apart. */
@@ -24,31 +25,6 @@ const RED: Color = [220, 40, 40];
 const GREEN: Color = [40, 180, 60];
 const BLUE: Color = [40, 70, 220];
 const YELLOW: Color = [240, 210, 40];
-
-interface Drawing {
-  width: number;
-  height: number;
-  /** Upper left, upper right, lower left, lower right; a fourth number is the alpha, 0 to 1. */
-  quarters: readonly (readonly number[])[];
-  type?: 'image/png' | 'image/jpeg';
-}
-
-/** Draws a picture in the page and gives the bytes of its file. */
-async function pictureFile(app: Page, change: Partial<Drawing> = {}): Promise<number[]> {
-  const drawing = { width: 60, height: 40, quarters: [RED, GREEN, BLUE, YELLOW], ...change };
-  return app.evaluate(async ({ width, height, quarters, type = 'image/png' }) => {
-    const canvas = new OffscreenCanvas(width, height);
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('no 2D canvas');
-    quarters.forEach(([red = 0, green = 0, blue = 0, alpha = 1], index) => {
-      context.fillStyle = `rgba(${[red, green, blue, alpha].join()})`;
-      const [column, row] = [index % 2, Math.floor(index / 2)];
-      context.fillRect((column * width) / 2, (row * height) / 2, width / 2, height / 2);
-    });
-    const blob = await canvas.convertToBlob({ type, quality: 1 });
-    return [...new Uint8Array(await blob.arrayBuffer())];
-  }, drawing);
-}
 
 /** The note of a camera that was held on its side: turn the picture a quarter clockwise. */
 const TURNED = [
@@ -593,6 +569,32 @@ test('stays in every shading and after the graphics card was lost', async ({ app
   });
   await settle(app);
   await expectQuarters(app, QUARTERS);
+});
+
+test('a picture becomes a plane that shows the same and can be edited', async ({ app }) => {
+  await viewFrom(app, 'front');
+  await addCard(app, await pictureFile(app));
+  const { id, boundsMin, boundsMax } = await card(app);
+  await execute(app, { name: 'selection.set', params: { objects: [id] } });
+  await byId(app, 'tool.pictureToPlane').click();
+
+  const plane = (await getObjects(app)).find((object) => object.id === id);
+  expect(plane?.image).toBeUndefined();
+  expect(plane).toMatchObject({ faceCount: 1, selected: true });
+  expect(plane).toMatchObject({ boundsMin, boundsMax });
+  // Now it is lit like the model; its colors are still the same ones.
+  const part = (axis: 0 | 2, share: number) =>
+    boundsMin[axis] + (boundsMax[axis] - boundsMin[axis]) * share;
+  for (const [index, color] of QUARTERS.entries()) {
+    const [column, row] = [index % 2, Math.floor(index / 2)];
+    const place = [part(0, 0.25 + column / 2), boundsMin[1], part(2, 0.75 - row / 2)];
+    await expect.poll(() => shows(app, place, color), `quarter ${String(index)}`).toBe(true);
+  }
+  // It has the properties of a surface instead of those of a picture.
+  await expect(byId(app, 'texture.width')).toBeVisible();
+  await expect(byId(app, 'picture.opacity')).toBeHidden();
+  await undo(app);
+  expect((await card(app)).id).toBe(id);
 });
 
 test('nothing is drawn while a picture just stands there', async ({ app }) => {

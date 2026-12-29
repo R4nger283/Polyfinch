@@ -3,6 +3,7 @@
  * write the lessons, in Turkish. Node can run this file directly: see `checks/index.ts`.
  */
 import { checks, operators } from './checks/index.ts';
+import { startNames } from './names.ts';
 
 /** What the program has. A list that is missing is not checked. */
 export interface Known {
@@ -24,7 +25,7 @@ type Data = Record<string, unknown>;
 type Report = (where: string, problem: string) => void;
 
 const languages = ['tr', 'en'] as const;
-const reserved = { start: '@start', last: '@last' };
+const last = 'last';
 const faceSides = ['top', 'bottom', 'front', 'back', 'left', 'right'];
 const uiActions: Record<string, readonly string[]> = {
   'camera.turn': ['yaw', 'pitch'],
@@ -34,6 +35,7 @@ const uiActions: Record<string, readonly string[]> = {
   'camera.showAll': [],
   'history.undo': [],
   'print.check': [],
+  'view.materials': [],
 };
 export const uiActionNames = Object.keys(uiActions);
 
@@ -103,7 +105,8 @@ export function lessonProblems(lesson: unknown, known: Known): string[] {
   }
   const ids = new Set<unknown>();
   /** Grows from step to step: a name can only be used after the step that gives it. */
-  const aliases = new Set([reserved.start]);
+  const there = lesson.startScene === undefined ? startNames.slice(0, 1) : startNames;
+  const aliases = new Set(there.map((name) => `@${name}`));
   steps.forEach((step, index) => {
     const id = isData(step) && isText(step.id) ? step.id : '?';
     const place = `adım ${String(index + 1)} (${id})`;
@@ -121,7 +124,7 @@ export function lessonProblems(lesson: unknown, known: Known): string[] {
     if (isChallenge) {
       checkPart(step, inStep);
       // "Do it for me" does all parts one after another.
-      aliases.add(reserved.last);
+      aliases.add(`@${last}`);
     }
   });
   return problems;
@@ -264,7 +267,7 @@ function checkName(
     return null;
   }
   const alias = `@${name}`;
-  if (Object.values(reserved).includes(alias)) report(where, `${alias} motorun kendi adı`);
+  if ([...startNames, last].includes(name)) report(where, `${alias} motorun kendi adı`);
   else if (aliases.has(alias)) report(where, `${alias} daha önceki bir adımda verildi`);
   else return [alias];
   return null;
@@ -331,7 +334,7 @@ function checkAuto(auto: unknown, aliases: ReadonlySet<string>, known: Known, re
       return;
     }
     checkCommandName(action.name, where, known, report);
-    const usable = index === 0 ? aliases : new Set([...aliases, reserved.last]);
+    const usable = index === 0 ? aliases : new Set([...aliases, `@${last}`]);
     for (const ref of refsIn(action.params)) checkRef(ref, usable, `${where}.params`, report);
     checkShapes(action.params, `${where}.params`, report);
   });
