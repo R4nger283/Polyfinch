@@ -150,6 +150,35 @@ fn damaged_and_too_large_pictures_are_refused_without_a_panic() {
 }
 
 #[test]
+fn a_file_that_ends_too_early_is_noticed() {
+    let photo = [
+        &jpeg(3, 2, Some((6, true)))[..],
+        b"\xff\xda\0\x02pixels\xff\0",
+    ]
+    .concat();
+    let whole = [&photo[..], b"\xff\xd9"].concat();
+    for file in [examples::PIXEL, crate::texture::WHITE_PICTURE, &whole] {
+        assert_eq!(Image::check_whole(file), Ok(()));
+        let more = [file, b"what a camera adds"].concat();
+        assert_eq!(Image::check_whole(&more), Ok(()));
+        for length in 0..file.len() {
+            assert!(Image::check_whole(&file[..length]).is_err(), "{length}");
+        }
+    }
+    assert_eq!(Image::check_whole(&photo), Err(ImageError::Damaged));
+
+    // The small picture that a camera keeps among its notes has an end of its own.
+    let small = b"\xff\xe1\0\x06\xff\xd8\xff\xd9";
+    let noted = [&photo[..2], small, &photo[2..]].concat();
+    assert_eq!(Image::check_whole(&noted), Err(ImageError::Damaged));
+
+    // Behind the header: the length, the kind and then the pixels.
+    let mut pixels = crate::texture::WHITE_PICTURE.to_vec();
+    pixels[42] ^= 1;
+    assert_eq!(Image::check_whole(&pixels), Err(ImageError::Damaged));
+}
+
+#[test]
 fn a_picture_becomes_a_card_of_the_right_size() {
     let mut session = Session::default();
     let id = add(&mut session, &png(200, 100));

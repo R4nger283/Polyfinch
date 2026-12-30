@@ -268,6 +268,48 @@ mod tests {
     }
 
     #[test]
+    fn what_lies_exactly_below_is_hidden_from_straight_above() {
+        let all = outline(&[[0.0, 0.0], [200.0, 0.0], [200.0, 100.0], [0.0, 100.0]]);
+        // Where it stands decides how the corners are rounded.
+        for place in [[0.0; 3], [0.1, 0.2, 0.3], [-3.7, 1.3, 2.9]] {
+            let document = editing(cube(1.0).unwrap(), Transform::at(place));
+            let count = |through| {
+                KINDS.map(|kind| {
+                    let found = document.elements_in_area(flat_view(through), &all, kind);
+                    found.unwrap().len()
+                })
+            };
+            assert_eq!(count(false), [4, 4, 1], "{place:?}");
+            assert_eq!(count(true), [8, 12, 6], "{place:?}");
+        }
+    }
+
+    #[test]
+    fn what_lies_beside_something_exactly_above_is_seen() {
+        // A step: the lower tread ends exactly below the rim of the upper one.
+        let points = vec![
+            [-1.0, -0.5, 0.0],
+            [0.0, -0.5, 0.0],
+            [0.0, 0.5, 0.0],
+            [-1.0, 0.5, 0.0],
+            [0.0, -0.5, 1.0],
+            [0.0, 0.5, 1.0],
+            [1.0, -0.5, 1.0],
+            [1.0, 0.5, 1.0],
+        ];
+        let corners = vec![0, 1, 2, 3, 2, 1, 4, 5, 4, 6, 7, 5];
+        let step = MeshData::new(points, vec![0, 4, 8, 12], corners).unwrap();
+        let document = editing(step, Transform::at([0.1, 0.2, 0.3]));
+        let all = outline(&[[0.0, 0.0], [200.0, 0.0], [200.0, 100.0], [0.0, 100.0]]);
+        let found = KINDS.map(|kind| {
+            let found = document.elements_in_area(flat_view(false), &all, kind);
+            found.unwrap().len()
+        });
+        // Only the upright face and its two sides are hidden.
+        assert_eq!(found, [8, 8, 2]);
+    }
+
+    #[test]
     fn a_brush_takes_the_edge_and_the_face_below_it() {
         // One square of 4 m, 40 pixels on the screen, from 80 to 120 and from 30 to 70.
         let document = editing(plane_grid(4.0, 1).unwrap(), Transform::default());

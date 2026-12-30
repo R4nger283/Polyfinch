@@ -3,11 +3,11 @@
 
 use std::ops::Range;
 
-use glam::DVec3;
+use glam::{DVec2, DVec3};
 use serde::{Deserialize, Serialize};
 
 use super::beam::Beam;
-use super::space::{Space, exact};
+use super::space::{Space, area_normal, exact};
 use super::topology::Topology;
 use super::{ElementKind, Elements};
 use crate::boxes::{BoxTree, around};
@@ -15,6 +15,7 @@ use crate::document::Document;
 use crate::error::CoreError;
 use crate::mesh::{MeshData, sides};
 use crate::picking::{Line, Plane, Ray, face_distance, first_face, side_planes};
+use crate::screen::nearest_on;
 
 /// How the user looks at the scene.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -234,6 +235,8 @@ pub(super) struct Shade {
     /// Faces nearer to a place than this touch it, for example because the same point is there
     /// twice.
     touching: f64,
+    /// A line that comes nearer than this to the rim of a face goes along it.
+    rim: f64,
 }
 
 impl<'a> Blinds<'a> {
@@ -254,6 +257,14 @@ impl<'a> Blinds<'a> {
     }
 }
 
+/// How far from an element towards the middle of a face one looks when it lies exactly behind the
+/// rim of something else.
+const ASIDE: f64 = 1e-2;
+/// How much of what still touches is still the rim.
+const RIM: f64 = 0.1;
+/// The sine of the angle below which a face is seen from the side, like a sheet of paper.
+const EDGE_ON: f64 = 1e-5;
+
 /// Which faces an element belongs to: those with both points (twice the same for a single one),
 /// or itself.
 #[derive(Clone, Copy)]
@@ -262,13 +273,28 @@ pub(super) enum Own {
     Face(u32),
 }
 
+impl Own {
+    fn has(self, mesh: &MeshData, face: u32) -> bool {
+        match self {
+            Self::Points(ends) => {
+                let around = mesh.face(face as usize).unwrap_or_default();
+                ends.iter().all(|end| around.contains(end))
+            }
+            Self::Face(own) => face == own,
+        }
+    }
+}
+
 impl Shade {
     pub(super) fn new(mesh: &MeshData, space: Space, sight: Sight) -> Self {
+        let touching = touching(mesh);
+        let rim = touching * RIM;
         Self {
             space,
             sight,
-            tree: (!sight.through).then(|| Tree::new(mesh)),
-            touching: touching(mesh),
+            tree: (!sight.through).then(|| Tree::new(mesh, rim)),
+            touching,
+            rim,
         }
     }
 
@@ -277,15 +303,48 @@ impl Shade {
         let Some(tree) = &self.tree else {
             return true;
         };
-        let is_own = |face: u32| match element {
-            Own::Points(ends) => {
-                let around = mesh.face(face as usize).unwrap_or_default();
-                ends.iter().all(|end| around.contains(end))
-            }
-            Own::Face(own) => face == own,
-        };
         let (line, range) = line_to_eye(self.space, self.sight, place, self.touching);
-        !tree.is_hit(mesh, &line, &range, is_own)
+        match tree.look(mesh, &line, &range, self.rim, element) {
+            Met::Nothing => true,
+            Met::Face => false,
+            Met::Rims(rims, sides) => self.shows_aside(tree, mesh, element, &line, &rims, &sides),
+        }
+    }
+
+    /// Straight from above, the corners of a cube lie exactly behind each other, and whether a
+    /// line still meets the face there is up to the rounding. So this looks a little beside the
+    /// place, on the faces to which the element belongs. What belongs to none is on the rim itself,
+    /// in plain sight.
+    fn shows_aside(
+        &self,
+        tree: &Tree,
+        mesh: &MeshData,
+        element: Own,
+        line: &Line,
+        rims: &[u32],
+        sides: &Sides,
+    ) -> bool {
+        let mut corners = vec![];
+        let mut shows = |face: u32, towards: DVec3| {
+            let place = line.origin.lerp(towards, ASIDE);
+            let place = self.space.to_world_exact(place);
+            let (line, range) = line_to_eye(self.space, self.sight, place, self.touching);
+            // Nearly always it is one of the faces around the rim that hides the place, and they
+            // are known already: looking for them again takes most of the time.
+            let mut is_hidden =
+                |other: &u32| *other != face && meets(mesh, &line, &range, *other, &mut corners);
+            !rims.iter().any(&mut is_hidden)
+                && !tree.is_hit(mesh, &line, &range, |other| other == face)
+        };
+        let mut is_open = |&face: &u32| {
+            let around = mesh.face(face as usize).unwrap_or_default();
+            let mut corners = around.iter().map(|&at| exact(mesh.points()[at as usize]));
+            match element {
+                Own::Points(_) => shows(face, corners.sum::<DVec3>() / around.len() as f64),
+                Own::Face(_) => corners.any(|corner| shows(face, corner)),
+            }
+        };
+        sides.is_alone || sides.open.iter().any(&mut is_open)
     }
 }
 
@@ -319,14 +378,100 @@ pub(super) fn line_to_eye(
     (line, start..end)
 }
 
+/// What a line from a place to the eye comes by.
+enum Met {
+    Nothing,
+    /// It only goes along the rims of these faces.
+    Rims(Vec<u32>, Sides),
+    Face,
+}
+
+/// The faces to which an element belongs, at a place where a line goes by.
+struct Sides {
+    /// It belongs to none.
+    is_alone: bool,
+    /// Those that are not seen exactly from the side.
+    open: Vec<u32>,
+}
+
 /// The faces of a mesh, for lines that look for them.
 struct Tree(BoxTree);
 
 impl Tree {
-    fn new(mesh: &MeshData) -> Self {
+    /// Also finds lines that go by not farther than `slack` away.
+    fn new(mesh: &MeshData, slack: f64) -> Self {
         let place = |&point: &u32| exact(mesh.points()[point as usize]);
-        let boxes = mesh.faces().map(|face| around(face.iter().map(place)));
+        let boxes = mesh.faces().map(|face| {
+            let (min, max) = around(face.iter().map(place));
+            (min - slack, max + slack)
+        });
         Self(BoxTree::of(&boxes.collect::<Vec<_>>()))
+    }
+
+    fn sides(&self, mesh: &MeshData, line: &Line, element: Own) -> Sides {
+        let (mut is_alone, mut open, mut corners) = (true, vec![], vec![]);
+        self.0.for_each_near((line.origin, line.origin), |face| {
+            if !element.has(mesh, face) {
+                return;
+            }
+            is_alone = false;
+            corners.clear();
+            let around = mesh.face(face as usize).unwrap_or_default().iter();
+            corners.extend(around.map(|&at| exact(mesh.points()[at as usize])));
+            let normal = area_normal(&corners);
+            let turn = normal.dot(line.direction).abs();
+            if turn > normal.length() * line.direction.length() * EDGE_ON {
+                open.push(face);
+            }
+        });
+        Sides { is_alone, open }
+    }
+
+    /// What the line meets apart from the faces to which the element belongs.
+    fn look(
+        &self,
+        mesh: &MeshData,
+        line: &Line,
+        range: &Range<f64>,
+        rim: f64,
+        element: Own,
+    ) -> Met {
+        let Some(direction) = line.direction.try_normalize() else {
+            return Met::Nothing;
+        };
+        let across = direction.any_orthonormal_pair();
+        let length_squared = line.direction.length_squared();
+        let (mut corners, mut spots, mut rims) = (vec![], vec![], vec![]);
+        let mut sides: Option<Sides> = None;
+        let is_hidden = self.0.any_along(line, range, |face| {
+            corners.clear();
+            let points = mesh.face(face as usize).unwrap_or_default().iter();
+            corners.extend(points.map(|&p| exact(mesh.points()[p as usize]) - line.origin));
+            spots.clear();
+            spots.extend(corners.iter().map(|corner| {
+                let spot = DVec2::new(corner.dot(across.0), corner.dot(across.1));
+                (spot, corner.dot(line.direction) / length_squared)
+            }));
+            if goes_by(&spots, rim) {
+                return false;
+            }
+            if let Some(distance) = distance_at_rim(&spots, range, rim) {
+                if !range.contains(&distance) || element.has(mesh, face) {
+                    return false;
+                }
+                rims.push(face);
+                // Nothing beside the place is seen either if it is all seen from the side.
+                let sides = sides.get_or_insert_with(|| self.sides(mesh, line, element));
+                return !sides.is_alone && sides.open.is_empty();
+            }
+            let distance = face_distance(&corners, line.direction, across);
+            distance.is_some_and(|distance| range.contains(&distance)) && !element.has(mesh, face)
+        });
+        match sides {
+            _ if is_hidden => Met::Face,
+            Some(sides) => Met::Rims(rims, sides),
+            None => Met::Nothing,
+        }
     }
 
     /// Whether the line meets a face that does not count as its own.
@@ -337,19 +482,61 @@ impl Tree {
         range: &Range<f64>,
         is_own: impl Fn(u32) -> bool,
     ) -> bool {
-        let Some(direction) = line.direction.try_normalize() else {
-            return false;
-        };
-        let across = direction.any_orthonormal_pair();
         let mut corners = vec![];
         self.0.any_along(line, range, |face| {
-            corners.clear();
-            let points = mesh.face(face as usize).unwrap_or_default().iter();
-            corners.extend(points.map(|&p| exact(mesh.points()[p as usize]) - line.origin));
-            let distance = face_distance(&corners, line.direction, across);
-            distance.is_some_and(|distance| range.contains(&distance)) && !is_own(face)
+            meets(mesh, line, range, face, &mut corners) && !is_own(face)
         })
     }
+}
+
+/// Whether the line meets this face within the range. `corners` is only room to work in.
+fn meets(
+    mesh: &MeshData,
+    line: &Line,
+    range: &Range<f64>,
+    face: u32,
+    corners: &mut Vec<DVec3>,
+) -> bool {
+    let Some(direction) = line.direction.try_normalize() else {
+        return false;
+    };
+    let across = direction.any_orthonormal_pair();
+    corners.clear();
+    let points = mesh.face(face as usize).unwrap_or_default().iter();
+    corners.extend(points.map(|&p| exact(mesh.points()[p as usize]) - line.origin));
+    let distance = face_distance(corners, line.direction, across);
+    distance.is_some_and(|distance| range.contains(&distance))
+}
+
+/// A corner as somebody sees it who looks along a line, with the line at (0, 0), and how far along
+/// it the corner is.
+type Spot = (DVec2, f64);
+
+/// Whether all corners are on one side of the line, so that it cannot meet the face.
+fn goes_by(spots: &[Spot], rim: f64) -> bool {
+    let places = || spots.iter().map(|(place, _)| *place);
+    [DVec2::X, DVec2::Y, DVec2::NEG_X, DVec2::NEG_Y]
+        .iter()
+        .any(|side| places().all(|place| place.dot(*side) > rim))
+}
+
+/// How far along the line it goes by the rim of a face, if it does; rather a place in the range
+/// than another one.
+fn distance_at_rim(spots: &[Spot], range: &Range<f64>, rim: f64) -> Option<f64> {
+    let next = spots.iter().cycle().skip(1);
+    let mut found = None;
+    for (&(a, from), &(b, to)) in spots.iter().zip(next) {
+        let share = nearest_on(a, b, DVec2::ZERO);
+        if a.lerp(b, share).length() > rim {
+            continue;
+        }
+        let distance = from + (to - from) * share;
+        found = Some(distance);
+        if range.contains(&distance) {
+            break;
+        }
+    }
+    found
 }
 
 #[cfg(test)]

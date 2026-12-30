@@ -421,6 +421,11 @@ export interface CoreSession {
    * `addImage` would throw.
    */
   imageSize(file: Uint8Array): [width: number, height: number];
+  /**
+   * Throws when a picture is not all there. `addImage` takes it nevertheless, and what a browser
+   * then shows is up to that.
+   */
+  checkImage(file: Uint8Array): void;
   /** Puts a reference picture into the scene as one step and selects it. */
   addImage(file: Uint8Array, image: NewImage): Change;
   /**

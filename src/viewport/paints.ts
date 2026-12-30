@@ -170,7 +170,7 @@ function texelsOf({ color, glowColor, ...look }: MaterialLook): number[] {
   ];
 }
 
-/** Like `TextureStack.layerOf`. */
+/** Like `TextureStacks.layerOf`. */
 type LayerOf = (image: ImageId, isNumbers?: boolean) => number | null;
 
 /** `layerOf` says where a picture is in the stack, if it is there. */

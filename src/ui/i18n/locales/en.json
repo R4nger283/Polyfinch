@@ -1780,6 +1780,7 @@
     },
     "image": {
       "notAnImage": "This file could not be opened. Choose a PNG or JPEG picture.",
+      "damaged": "Part of this picture file is missing or damaged. Download the picture again or try another copy.",
       "wrongSize": "The picture has another size than expected: {{width}} × {{height}} pixels.",
       "tooLarge": "This picture is too large. It may have at most {{megabytes}} MB and {{side}} pixels on a side.",
       "unreadable": "This picture could not be read; its file may be damaged. A crossed-out card stands in its place: delete it and add the picture again.",
@@ -2196,6 +2197,7 @@
     "up": "Axis that points up",
     "tooLarge": "Too large for the plate of the printer ({{plate}}).",
     "withoutPictures": "Reference pictures are not written to the file.",
+    "withoutTextures": "The pictures on your model are not written to this kind of file. Choose glTF to keep them.",
     "onlyPictures": "There is only a reference picture here, and it is not written to the file. Add or select an object to write."
   },
   "print": {

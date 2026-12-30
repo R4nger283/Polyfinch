@@ -247,6 +247,11 @@ export async function createSession(log?: (message: string) => void): Promise<Co
       const [width = 0, height = 0] = callCore(() => Session.imageSize(file));
       return [width, height];
     },
+    checkImage: (file) => {
+      callCore(() => {
+        Session.checkImage(file);
+      });
+    },
     addImage: (file, image) =>
       mustAnnounce(callCore(() => core.addImage(file, JSON.stringify(image)))),
     setTexture: (file, on, map) => {

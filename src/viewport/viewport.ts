@@ -51,7 +51,7 @@ import { createSketcher } from './sketcher';
 import { createSlicer } from './slicer';
 import { boxBetween, boxMode, clickMode, combineSelection, type SelectionMode } from './selection';
 import { createSceneShading } from './surface';
-import { createTextureStack } from './textures';
+import { createTextureStacks } from './textures';
 import { readTheme } from './theme';
 import { createTransformer } from './transformer';
 import { createWelder } from './welder';
@@ -109,7 +109,7 @@ export function createViewport(options: ViewportOptions): Viewport {
     },
     onProblem: (error: CoreError) => options.onProblem?.(error),
   };
-  const textures = createTextureStack({ gl, ...loading });
+  const textures = createTextureStacks({ gl, ...loading });
   const look = createSceneShading(theme, textures);
   const grid = createGrid(theme);
   const outline = createSelectionOutline(theme);

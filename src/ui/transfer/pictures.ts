@@ -2,7 +2,7 @@ import i18next from 'i18next';
 import { platform, PlatformError, type FileRef, type OpenedFile } from '../../platform';
 import type { CoreSession } from '../../session';
 import type { ScreenPoint } from '../../viewport';
-import { putPicture } from '../color/putPicture';
+import { putPicture, usable } from '../color/putPicture';
 import { showProblem } from '../errors/showProblem';
 import { objectName } from '../scene/objectName';
 import { useUi } from '../state/store';
@@ -29,7 +29,7 @@ export function choosePicture(
 export async function addChosenPicture(context: ToolContext): Promise<void> {
   try {
     const opened = await choosePicture(context.session, 'addPicture');
-    if (opened) addPicture(context, opened.file.name, opened.bytes);
+    if (opened) await addPicture(context, opened.file.name, opened.bytes);
   } catch (error) {
     showProblem(error);
   }
@@ -45,7 +45,7 @@ export async function addDroppedPicture(
   const on = viewport.surfaceUnder(place);
   const { bytes } = await readPicture(session, (limit) => platform.readFile(file, limit));
   if (!on) {
-    addPicture(context, file.name, bytes);
+    await addPicture(context, file.name, bytes);
     return;
   }
   await putPicture(session, on, file.name, bytes);
@@ -75,15 +75,16 @@ async function readPicture<T extends OpenedFile | null>(
  * What it is, the core finds out from the bytes; the ending of the name does not count. Without a
  * name it gets the usual one with a number.
  */
-export function addPicture(
+export async function addPicture(
   { session, viewport }: ToolContext,
   fileName: string,
   bytes: Uint8Array,
-): void {
-  const { isInView, ...place } = viewport.placeForPicture(session.imageSize(bytes));
+): Promise<void> {
+  const file = await usable(session, bytes, 'card');
+  const { isInView, ...place } = viewport.placeForPicture(session.imageSize(file));
   const name = fileName.replace(/\.[^.]+$/, '');
   const wasEditing = session.editInfo() !== null;
-  session.addImage(bytes, { text: [...name].slice(0, longestName).join(''), ...place });
+  session.addImage(file, { text: [...name].slice(0, longestName).join(''), ...place });
   if (!isInView) viewport.showAll();
   const added = session.objects().find(({ selected }) => selected);
   if (added) {

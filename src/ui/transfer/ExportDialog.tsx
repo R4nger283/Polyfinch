@@ -2,7 +2,13 @@ import { AppWindow, Gamepad2 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { platform } from '../../platform';
-import { CoreError, type ExportOptions, type FormatInfo, type ObjectId } from '../../session';
+import {
+  CoreError,
+  type CoreSession,
+  type ExportOptions,
+  type FormatInfo,
+  type ObjectId,
+} from '../../session';
 import { Choices } from '../components/Choices';
 import { Dialog } from '../components/Dialog';
 import { showProblem } from '../errors/showProblem';
@@ -47,6 +53,8 @@ export function ExportDialog({ context }: { context: ToolContext }) {
     target === 'print' &&
     size !== null &&
     !session.fitsPlate([size.width, size.depth, size.height], printPlate);
+  const losesTextures =
+    target !== 'print' && !format.pictures && size !== null && showsTextures(session, objects);
   const hasPictures = session
     .objects()
     .some(({ id, image, visible }) => image && (objects ? objects.includes(id) : visible));
@@ -193,6 +201,11 @@ export function ExportDialog({ context }: { context: ToolContext }) {
           {t('tool.printCheck.name')}
         </button>
       )}
+      {losesTextures && (
+        <p role="status" data-tutorial-id="export.withoutTextures" className="mt-2 text-mark">
+          {t('export.withoutTextures')}
+        </p>
+      )}
       {size && hasPictures && (
         <p data-tutorial-id="export.withoutPictures" className="mt-2 text-small text-soft">
           {t('export.withoutPictures')}
@@ -245,6 +258,16 @@ function Targets(props: TargetsProps) {
       </div>
     </div>
   );
+}
+
+/** Whether there is a picture on something that would be in the file. */
+function showsTextures(session: CoreSession, objects: readonly ObjectId[] | undefined) {
+  const materials = session.materials().filter(({ look }) => look.texture);
+  const withPicture = new Set(materials.map(({ id }) => id));
+  return session
+    .objects()
+    .filter(({ id, visible }) => (objects ? objects.includes(id) : visible))
+    .some(({ materials: palette }) => palette.some((id) => id !== null && withPicture.has(id)));
 }
 
 /** Null when nothing would be in the file. */

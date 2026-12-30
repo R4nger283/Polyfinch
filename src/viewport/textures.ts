@@ -7,19 +7,24 @@ import {
   type ImageInfo,
   type Texture,
 } from '../session';
-import { decodePicture } from './pictures';
+import { decodePicture } from './decode';
 
 /**
- * The pictures on surfaces, all in one stack on the graphics card: pictures of the same size, one
+ * The pictures on surfaces, in two stacks on the graphics card: pictures of the same size, one
  * above the other. A shader can take any of them, so an object with many pictures is still drawn
  * with one command. How they are repeated and turned says the table of the colours (`paints.ts`).
+ *
+ * In a stack every picture takes as much room as the largest one. So the small ones, like the
+ * ready-made patterns, have a stack of their own: next to a photo each would take 22 MB.
  */
-export interface TextureStack {
-  /** For the shaders. Null while there is none. */
+export interface TextureStacks {
+  /** For the shaders: the stack of the small pictures. Null while there is none. */
   readonly pictures: { value: ExternalTexture | null };
+  readonly largePictures: { value: ExternalTexture | null };
   /**
-   * The place of a picture in the stack; null as long as it is not there. `isNumbers`: not its
-   * colours are meant, but the numbers that stand in it, like how rough something is.
+   * The place of a picture in its stack, with `FIRST_LARGE` added in that of the large ones; null
+   * as long as it is not there. `isNumbers`: not its colours are meant, but the numbers that stand
+   * in it, like how rough something is.
    */
   layerOf(image: ImageId, isNumbers?: boolean): number | null;
   /**
@@ -60,10 +65,16 @@ export interface TextureOptions {
 }
 
 /** The largest side of a layer: more is seldom seen, and one of them takes 22 MB. */
-const LARGEST = 2048;
+export const LARGEST = 2048;
 const SMALLEST = 64;
-/** The stack takes no more than this. With many pictures each is a little smaller. */
-const MOST_BYTES = 192 * 1024 * 1024;
+/** From here on it goes in steps; doubling would take four times the room for a few pixels more. */
+const STEP = 256;
+/** A picture whose longer side has more pixels is a large one. */
+const MOST_SMALL = 512;
+/** More than there can be of the small ones. */
+export const FIRST_LARGE = 4096;
+/** The stacks take no more than this. With many pictures each is a little smaller. */
+const MOST_BYTES = { small: 32 * 1024 * 1024, large: 160 * 1024 * 1024 };
 /** Four numbers for a pixel, and a third more for the smaller copies. */
 const BYTES_PER_PIXEL = (4 * 4) / 3;
 const MOST_ANISOTROPY = 8;
@@ -72,6 +83,8 @@ const MOST_ANISOTROPY = 8;
  * copies of all of them are made, which takes long without a graphics card.
  */
 const SHOW_EVERY_MS = 300;
+
+const longestSide = ({ pixels }: ImageInfo) => Math.max(...pixels);
 
 /** A picture in the way in which it is read. One that is needed in both ways is there twice. */
 interface Sheet {
@@ -92,12 +105,25 @@ function sheetsOf({ image, maps }: Texture): Sheet[] {
 
 const powerOfTwo = (atLeast: number) => 2 ** Math.ceil(Math.log2(Math.max(atLeast, 1)));
 
+/** 1, 2, 3, 4, 6, 8, 12 and so on: with a little to spare, not every new one needs a new stack. */
+function roomFor(count: number) {
+  const room = powerOfTwo(count);
+  return room > 2 && count <= room * 0.75 ? room * 0.75 : room;
+}
+
+const sideFor = (pixels: number) =>
+  pixels > STEP ? STEP * Math.ceil(pixels / STEP) : powerOfTwo(Math.max(pixels, SMALLEST));
+
 /** How large the layers have to be for these pictures, and how many there are. */
-export function sizeOfStack(images: readonly ImageInfo[], limit: number, mostLayers: number) {
-  const room = Math.min(powerOfTwo(images.length), mostLayers);
-  const longest = Math.max(...images.flatMap(({ pixels }) => pixels), 1);
-  let side = Math.min(powerOfTwo(Math.max(longest, SMALLEST)), LARGEST, limit);
-  while (side > SMALLEST && side * side * room * BYTES_PER_PIXEL > MOST_BYTES) side /= 2;
+export function sizeOfStack(
+  images: readonly ImageInfo[],
+  { side: longest, layers, bytes }: { side: number; layers: number; bytes: number },
+) {
+  const room = Math.min(roomFor(images.length), layers);
+  let side = Math.min(sideFor(Math.max(...images.map(longestSide))), LARGEST, longest);
+  while (side > SMALLEST && side * side * room * BYTES_PER_PIXEL > bytes) {
+    side = side > STEP ? side - STEP : side / 2;
+  }
   return { side, room };
 }
 
@@ -111,7 +137,49 @@ interface Stack {
   fresh: Map<number, number>;
 }
 
-export function createTextureStack(options: TextureOptions): TextureStack {
+export function createTextureStacks(options: TextureOptions): TextureStacks {
+  const small = createKeeper(options, MOST_BYTES.small);
+  const large = createKeeper(options, MOST_BYTES.large);
+  return {
+    pictures: small.pictures,
+    largePictures: large.pictures,
+    layerOf(image, isNumbers = false) {
+      const key = keyOf({ image, isNumbers });
+      const layer = large.layerOf(key);
+      return layer === undefined ? (small.layerOf(key) ?? null) : FIRST_LARGE + layer;
+    },
+    sync(session, changedImages) {
+      const infos = new Map(session.images().map((info) => [info.id, info]));
+      const isLarge = ({ image }: Sheet) => {
+        const info = infos.get(image);
+        return info !== undefined && longestSide(info) > MOST_SMALL;
+      };
+      const textures = session.materials().flatMap(({ look }) => look.texture ?? []);
+      const sheets = textures.flatMap(sheetsOf);
+      const changed = [...changedImages];
+      small.sync(
+        session,
+        sheets.filter((sheet) => !isLarge(sheet)),
+        changed,
+      );
+      large.sync(session, sheets.filter(isLarge), changed);
+    },
+    isLoading: () => small.isLoading() || large.isLoading(),
+    clear() {
+      small.clear();
+      large.clear();
+    },
+  };
+}
+
+/** Looks after one of the stacks. */
+interface Keeper extends Pick<TextureStacks, 'pictures' | 'isLoading' | 'clear'> {
+  layerOf(key: number): number | undefined;
+  /** `sheets` are all that belong into it, some of them perhaps twice. */
+  sync(session: CoreSession, sheets: readonly Sheet[], changedImages: readonly ImageId[]): void;
+}
+
+function createKeeper(options: TextureOptions, mostBytes: number): Keeper {
   const { gl } = options;
   const decode = options.decode ?? decodeSquare;
   const pictures: { value: ExternalTexture | null } = { value: null };
@@ -137,7 +205,8 @@ export function createTextureStack(options: TextureOptions): TextureStack {
     const kind = gl.TEXTURE_2D_ARRAY;
     withBound(memory, () => {
       // Empty layers let everything through.
-      gl.texStorage3D(kind, Math.log2(side) + 1, gl.RGBA8, side, side, room);
+      const sizes = Math.floor(Math.log2(side)) + 1;
+      gl.texStorage3D(kind, sizes, gl.RGBA8, side, side, room);
       gl.texParameteri(kind, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(kind, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       const sharper = gl.getExtension('EXT_texture_filter_anisotropic');
@@ -248,14 +317,9 @@ export function createTextureStack(options: TextureOptions): TextureStack {
 
   return {
     pictures,
-    layerOf: (image, isNumbers = false) => shown?.layers.get(keyOf({ image, isNumbers })) ?? null,
-    sync(session, changedImages) {
-      const materials = session.materials();
-      const sheets = new Map(
-        materials
-          .flatMap(({ look }) => (look.texture ? sheetsOf(look.texture) : []))
-          .map((sheet) => [keyOf(sheet), sheet]),
-      );
+    layerOf: (key) => shown?.layers.get(key),
+    sync(session, all, changedImages) {
+      const sheets = new Map(all.map((sheet) => [keyOf(sheet), sheet]));
       const forget = (key: number) => {
         wanted.delete(key);
         for (const stack of [shown, next]) {
@@ -277,11 +341,14 @@ export function createTextureStack(options: TextureOptions): TextureStack {
         if (known) known.hasNoRoom = false;
         else wanted.set(key, { ...sheet, isDamaged: false, hasNoRoom: false });
       }
-      const all = new Map(session.images().map((info) => [info.id, info]));
-      const infos = [...sheets.values()].flatMap(({ image }) => all.get(image) ?? []);
+      const known = new Map(session.images().map((info) => [info.id, info]));
+      const infos = [...sheets.values()].flatMap(({ image }) => known.get(image) ?? []);
       const limit = (name: number) => gl.getParameter(name) as number;
-      const [longest, most] = [limit(gl.MAX_TEXTURE_SIZE), limit(gl.MAX_ARRAY_TEXTURE_LAYERS)];
-      const size = sizeOfStack(infos, longest, most);
+      const size = sizeOfStack(infos, {
+        side: limit(gl.MAX_TEXTURE_SIZE),
+        layers: Math.min(limit(gl.MAX_ARRAY_TEXTURE_LAYERS), FIRST_LARGE),
+        bytes: mostBytes,
+      });
       if (sheets.size <= size.room) hasSaidTooMany = false;
       const stack = next ?? shown;
       if (!stack || stack.side < size.side || stack.room < size.room) {
@@ -297,6 +364,9 @@ export function createTextureStack(options: TextureOptions): TextureStack {
   };
 }
 
+/** Holes in it say nothing about its numbers, and no colours of a screen are meant. */
+export const AS_NUMBERS = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' } as const;
+
 /** All layers are squares; the shader stretches each picture back. */
 function decodeSquare(
   bytes: Uint8Array<ArrayBuffer>,
@@ -305,9 +375,7 @@ function decodeSquare(
   isNumbers: boolean,
 ) {
   const [width, height] = info.pixels;
-  // Holes in it say nothing about its numbers, and no colours of a screen are meant.
-  const asItIs = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' } as const;
-  const way: ImageBitmapOptions = isNumbers ? asItIs : {};
+  const way: ImageBitmapOptions = isNumbers ? AS_NUMBERS : {};
   if (width === side && height === side) return decodePicture(bytes, info, way);
   const resize = { resizeWidth: side, resizeHeight: side, resizeQuality: 'high' as const };
   return decodePicture(bytes, info, { ...way, ...resize });

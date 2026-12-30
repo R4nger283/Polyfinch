@@ -18,6 +18,7 @@ import {
   type ObjectId,
   type ObjectInfo,
 } from '../session';
+import { decodePicture } from './decode';
 import { BEHIND_LAYER, FRONT_LAYER, PICTURE_LAYER, SELECTED_LAYER } from './layers';
 import type { ViewportTheme } from './theme';
 
@@ -130,7 +131,8 @@ export function createPictureCards(options: PictureOptions): PictureCards {
   const { limits } = options;
   const longest = Math.min(LONGEST_SIDE, limits.maxTextureSize);
   const decode =
-    options.decode ?? ((bytes, info) => decodePicture(bytes, info, shrunk(info.pixels, longest)));
+    options.decode ??
+    ((bytes, info) => decodePicture(bytes, info, shrunk(info.pixels, longest) ?? {}));
   const group = new Group();
   const cards = new Map<ObjectId, ShownCard>();
   /** One per picture of the core, however many cards show it. */
@@ -265,47 +267,10 @@ export function createPictureCards(options: PictureOptions): PictureCards {
   };
 }
 
-/**
- * Not through an `<img>`, which the security policy of the app would refuse for bytes from
- * memory. A photo taken with the camera on its side comes out upright, as the core counts it.
- */
-export function decodePicture(
-  bytes: Uint8Array<ArrayBuffer>,
-  { format }: ImageInfo,
-  resize: ImageBitmapOptions,
-): Promise<ImageBitmap> {
-  return createImageBitmap(new Blob(format === 'png' ? withoutExif(bytes) : [bytes]), {
-    imageOrientation: 'from-image',
-    premultiplyAlpha: 'premultiply',
-    ...resize,
-  });
-}
-
-/**
- * The parts of a PNG file around its `eXIf` chunks. Browsers turn the picture by what is written
- * there. Other programs do not agree about it, and the core leaves it out: its measures would not
- * fit.
- */
-export function withoutExif(png: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer>[] {
-  const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
-  const parts = [];
-  let begin = 0;
-  // Behind the signature: length, name, contents and checksum, again and again.
-  for (let at = 8; at + 12 <= png.length;) {
-    const end = at + 12 + view.getUint32(at);
-    if (view.getUint32(at + 4) === 0x65584966) {
-      parts.push(png.subarray(begin, at));
-      begin = end;
-    }
-    at = end;
-  }
-  return [...parts, png.subarray(begin)];
-}
-
-/** Empty for a picture that is small enough. */
+/** Null for a picture that is small enough. */
 export function shrunk([width, height]: readonly [number, number], longest: number) {
   const factor = longest / Math.max(width, height);
-  if (factor >= 1) return {};
+  if (factor >= 1) return null;
   const side = (pixels: number) => Math.max(1, Math.round(pixels * factor));
   // "medium" looks at every pixel; "high" is made for enlarging.
   return {

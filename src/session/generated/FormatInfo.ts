@@ -26,4 +26,8 @@ up: UpAxis,
 /**
  * What can be chosen; the rest is ignored.
  */
-options: Array<FormatOption>, };
+options: Array<FormatOption>, 
+/**
+ * Whether the pictures on surfaces are written too.
+ */
+pictures: boolean, };

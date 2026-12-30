@@ -984,6 +984,12 @@ impl Session {
         Ok(pixels.to_vec())
     }
 
+    /// Throws when a picture is not all there. `addImage` takes it nevertheless.
+    #[wasm_bindgen(js_name = checkImage)]
+    pub fn check_image(bytes: &[u8]) -> Result<(), JsValue> {
+        Image::check_whole(bytes).map_err(|error| throw(error.into()))
+    }
+
     /// The largest picture file that `addImage` takes, in bytes.
     #[wasm_bindgen(js_name = largestImage)]
     pub fn largest_image() -> usize {

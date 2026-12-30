@@ -40,7 +40,7 @@ export async function addPastedPictures(
       context.session.checkImageBytes(picture.size);
       const bytes = new Uint8Array(await readCopied(picture));
       // That is how browsers call what has no name, like a piece of the screen.
-      addPicture(context, picture.name === 'image.png' ? '' : picture.name, bytes);
+      await addPicture(context, picture.name === 'image.png' ? '' : picture.name, bytes);
     }
   } catch (error) {
     showProblem(error);

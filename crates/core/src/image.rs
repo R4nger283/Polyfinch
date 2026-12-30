@@ -36,6 +36,8 @@ const MAX_IMAGE_PIXELS: u64 = 128 * 1024 * 1024;
 pub enum ImageError {
     #[error("not a PNG or JPEG picture, or damaged at the beginning")]
     NotAnImage,
+    #[error("the picture ends too early or is damaged in the middle")]
+    Damaged,
     #[error("the picture is {} x {} pixels, not {} x {}", real[0], real[1], claimed[0], claimed[1])]
     WrongSize { real: [u32; 2], claimed: [u32; 2] },
     #[error(
@@ -135,6 +137,17 @@ impl Image {
         Ok((format, pixels))
     }
 
+    /// Whether the file is all there, as far as that can be told without the pixels. Not every
+    /// browser says so when it cannot show a picture. For new ones: what has been in a document
+    /// since an earlier version stays.
+    pub fn check_whole(bytes: &[u8]) -> Result<(), ImageError> {
+        let is_whole = match Self::read_header(bytes)?.0 {
+            ImageFormat::Png => png_is_whole(bytes),
+            ImageFormat::Jpeg => jpeg_is_whole(bytes),
+        };
+        is_whole.then_some(()).ok_or(ImageError::Damaged)
+    }
+
     pub fn new(bytes: ImageBytes) -> Result<Self, ImageError> {
         let (format, pixels) = Self::read_header(&bytes.0)?;
         Ok(Self {
@@ -180,6 +193,30 @@ fn png_size(bytes: &[u8]) -> Option<[u32; 2]> {
         return None;
     }
     Some([u32_at(chunk, 4)?, u32_at(chunk, 8)?])
+}
+
+/// PNG specification, 5.3: length, kind, contents and checksum, again and again up to IEND.
+fn png_is_whole(bytes: &[u8]) -> bool {
+    let mut rest = bytes.get(8..).unwrap_or_default();
+    let mut next = || {
+        let length = usize::try_from(u32_at(rest, 0)?).ok()?;
+        let end = length.checked_add(8)?;
+        let (chunk, checksum) = (rest.get(4..end)?, u32_at(rest, end)?);
+        rest = rest.get(end.checked_add(4)?..)?;
+        // A small letter: the picture can be shown without it.
+        let is_needed = chunk.first()?.is_ascii_uppercase();
+        (!is_needed || crc32fast::hash(chunk) == checksum).then_some(chunk)
+    };
+    std::iter::from_fn(&mut next).any(|chunk| chunk.starts_with(b"IEND"))
+}
+
+/// Behind the segments come the pixels, up to a marker for the end. Whatever a camera has put
+/// behind that does not count.
+fn jpeg_is_whole(bytes: &[u8]) -> bool {
+    let segments = jpeg_segments(bytes).last();
+    let pixels = segments.and_then(|(_, place)| bytes.get(place.end..));
+    // It is near the end of the file, if it is there.
+    pixels.is_some_and(|it| it.windows(2).rev().any(|two| two == b"\xff\xd9"))
 }
 
 /// ITU T.81, annex B: segments that each begin with a marker and their length. Gives the markers of

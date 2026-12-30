@@ -204,7 +204,7 @@ impl Area {
                 crossed.count() % 2 == 1
             }
             Kind::Brush(path, radius) => pieces(path).any(|[a, b]| {
-                let nearest = a + (b - a) * nearest(a, b, spot);
+                let nearest = a + (b - a) * nearest_on(a, b, spot);
                 nearest.distance(spot) <= *radius
             }),
         }
@@ -236,11 +236,11 @@ impl Area {
                         return (0.0, place);
                     }
                     let ends = [(0.0, a), (1.0, b)].map(|(place, end)| {
-                        let other = c + (d - c) * nearest(c, d, end);
+                        let other = c + (d - c) * nearest_on(c, d, end);
                         (other.distance(end), place)
                     });
                     let turns = [c, d].map(|turn| {
-                        let place = nearest(a, b, turn);
+                        let place = nearest_on(a, b, turn);
                         ((a + (b - a) * place).distance(turn), place)
                     });
                     let all = ends.into_iter().chain(turns);
@@ -338,7 +338,7 @@ pub(crate) fn is_in(outline: &[DVec2], place: DVec2) -> bool {
 }
 
 /// How far from `a` to `b` the place is that comes nearest to `point`.
-fn nearest(a: DVec2, b: DVec2, point: DVec2) -> f64 {
+pub(crate) fn nearest_on(a: DVec2, b: DVec2, point: DVec2) -> f64 {
     let way = b - a;
     let place = (point - a).dot(way) / way.length_squared();
     match place.is_finite() {

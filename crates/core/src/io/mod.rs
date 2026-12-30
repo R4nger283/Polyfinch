@@ -71,6 +71,8 @@ struct Format {
     read: Option<Read>,
     write: Option<Write>,
     beside: Option<Beside>,
+    /// Whether the pictures on surfaces are written too.
+    pictures: bool,
 }
 
 /// How a format that has no place for materials keeps them in a second file.
@@ -127,6 +129,8 @@ pub struct FormatInfo {
     pub up: UpAxis,
     /// What can be chosen; the rest is ignored.
     pub options: Vec<FormatOption>,
+    /// Whether the pictures on surfaces are written too.
+    pub pictures: bool,
 }
 
 /// Every format this version knows.
@@ -139,6 +143,7 @@ pub fn formats() -> Vec<FormatInfo> {
         unit: format.unit,
         up: format.up,
         options: format.options.to_vec(),
+        pictures: format.pictures,
     };
     FORMATS.iter().map(info).collect()
 }
@@ -943,6 +948,7 @@ mod tests {
         assert_eq!(without(|info| info.can_import), ["3mf"]);
         // Drawings are flat, models are not.
         assert_eq!(without(|info| info.can_export), ["svg"]);
+        assert_eq!(without(|info| !info.pictures), ["gltf"]);
         assert_eq!((list[3].unit, list[3].up), (Unit::Millimetre, UpAxis::Z));
         assert!(list[0].options.is_empty());
 

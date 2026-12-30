@@ -33,6 +33,7 @@ pub(super) const FORMAT: Format = Format {
     read: None,
     write: Some(write),
     beside: None,
+    pictures: false,
 };
 
 const CONTENT_TYPES: &str = r#"<?xml version="1.0" encoding="UTF-8"?>

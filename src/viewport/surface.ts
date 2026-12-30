@@ -31,7 +31,7 @@ import {
 } from './paints';
 import type { PictureCards } from './pictures';
 import { createRoomLight, drawAsGlass, SHINE_SHADER, type RoomLight } from './shine';
-import type { TextureStack } from './textures';
+import { FIRST_LARGE, type TextureStacks } from './textures';
 import type { ViewportTheme } from './theme';
 import { isSeenThrough, type Shading } from './types';
 
@@ -45,8 +45,9 @@ import { isSeenThrough, type Shading } from './types';
  * With `SHINY` the same surface lies in the light of the studio (material view). What one sees through
  * is left out there, and drawn afterwards by the same shader with `SEEN_THROUGH`.
  *
- * `PICTURES` is only there while something shows a picture, in all modes that show colours. `MAPS`
- * is there with `SHINY`, if some of them say how rough, metallic, bumpy or bright a place is.
+ * `PICTURES` is only there while something shows a picture, in all modes that show colours, and
+ * with it `SMALL` or `LARGE` or both, for the stacks that there are. `MAPS` is there with `SHINY`,
+ * if some of them say how rough, metallic, bumpy or bright a place is.
  */
 const VERTEX_SHADER = /* glsl */ `
   uniform vec3 surfaceColor;
@@ -152,14 +153,35 @@ const FRAGMENT_SHADER = /* glsl */ `
   #endif
   #ifdef PICTURES
     uniform highp sampler2DArray pictures;
+    uniform highp sampler2DArray largePictures;
+    const float FIRST_LARGE = ${String(FIRST_LARGE)}.0;
     /** Where in the picture, and which one; below 0 if there is none. */
     varying vec3 inPicture;
     ${LINEAR_SHADER}
 
+    /** This picture here; how much further on it is in the next pixels has to be known. */
+    vec4 inkOf(float layer, vec2 across, vec2 along) {
+      #ifdef LARGE
+        #ifdef SMALL
+          if (layer < FIRST_LARGE - 0.5)
+            return textureGrad(pictures, vec3(inPicture.xy, layer), across, along);
+        #endif
+        return textureGrad(largePictures, vec3(inPicture.xy, layer - FIRST_LARGE), across, along);
+      #else
+        return textureGrad(pictures, vec3(inPicture.xy, layer), across, along);
+      #endif
+    }
+
     /** What is left of a white surface under the picture. Where that lets through, all of it. */
     vec3 throughPicture() {
       // Always read, because the size of a pixel is only known outside of conditions.
-      vec4 ink = texture(pictures, vec3(inPicture.xy, max(inPicture.z, 0.0)));
+      #if defined(SMALL) && defined(LARGE)
+        vec4 ink = inkOf(max(inPicture.z, 0.0), dFdx(inPicture.xy), dFdy(inPicture.xy));
+      #elif defined(LARGE)
+        vec4 ink = texture(largePictures, vec3(inPicture.xy, max(inPicture.z - FIRST_LARGE, 0.0)));
+      #else
+        vec4 ink = texture(pictures, vec3(inPicture.xy, max(inPicture.z, 0.0)));
+      #endif
       vec3 left = inPicture.z < -0.5 ? vec3(1.0) : ink.rgb + 1.0 - ink.a;
       #ifdef SHINY
         return toLinear(left);
@@ -181,7 +203,7 @@ const FRAGMENT_SHADER = /* glsl */ `
       vec2 along = dFdy(inPicture.xy);
       vec3 toRight = dFdx(place3D);
       vec3 toTop = dFdy(place3D);
-      #define IN_MAP(layer) textureGrad(pictures, vec3(inPicture.xy, layer), across, along).rgb
+      #define IN_MAP(layer) inkOf(layer, across, along).rgb
       if (mapLayers.x > -0.5) look.roughness *= IN_MAP(mapLayers.x).g;
       if (mapLayers.y > -0.5) look.metallic *= IN_MAP(mapLayers.y).b;
       if (mapLayers.w > -0.5) look.glow *= toLinear(IN_MAP(mapLayers.w));
@@ -272,11 +294,12 @@ export interface SceneShading {
 
 export function createSceneShading(
   theme: ViewportTheme,
-  textures: Pick<TextureStack, 'pictures' | 'layerOf'>,
+  textures: Pick<TextureStacks, 'pictures' | 'largePictures' | 'layerOf'>,
 ): SceneShading {
   const paints = createPaints(textures.layerOf);
   const colors = {
-    ...{ paints: paints.table, placements: paints.placements, pictures: textures.pictures },
+    ...{ paints: paints.table, placements: paints.placements },
+    ...{ pictures: textures.pictures, largePictures: textures.largePictures },
     surfaceColor: { value: theme.surface },
     backfaceColor: { value: theme.backface },
   };
@@ -365,7 +388,9 @@ export function createSceneShading(
       room.room.value = light.uniforms.room.value;
       room.roomGlow.value = light.uniforms.roomGlow.value;
     }
-    const pictures = paints.showsPictures() ? ['PICTURES'] : [];
+    const small = textures.pictures.value ? ['SMALL'] : [];
+    const large = textures.largePictures.value ? ['LARGE'] : [];
+    const pictures = paints.showsPictures() ? ['PICTURES', ...small, ...large] : [];
     const maps = isShiny && paints.showsMaps() ? ['MAPS'] : [];
     const shiny = isShiny ? ['SHINY', ...maps] : [];
     for (const material of [surface, batchSurface]) define(material, [...shiny, ...pictures]);

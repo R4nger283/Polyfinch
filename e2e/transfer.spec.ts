@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import type { Download, Page } from '@playwright/test';
-import { byId, execute, getObjects, undo } from './app';
+import { byId, execute, getObjects, undo, type AppWindow } from './app';
+import { pictureFile } from './looks';
 import { expect, test } from './test';
 
 const choose = async (app: Page, entry: string) => {
@@ -306,6 +307,40 @@ test('an OBJ keeps its colours in a second file, and finds them there again', as
   await drop(app, 'renkli.obj', Buffer.from(model));
   await expect(byId(app, 'dialog.import')).toBeVisible();
   await expect(byId(app, 'import.warnings')).toHaveCount(0);
+});
+
+test('says which kinds of file leave the pictures on a model out', async ({ app }) => {
+  const objects = (await getObjects(app)).map(({ id }) => id);
+  await byId(app, 'tool.addSphere').click();
+  const note = byId(app, 'export.withoutTextures');
+  await choose(app, 'exportFile');
+  await byId(app, 'export.target.program').check({ force: true });
+  await byId(app, 'export.format.obj').check({ force: true });
+  await expect(note).toHaveCount(0);
+  await app.keyboard.press('Escape');
+
+  const picture = await pictureFile(app);
+  await app.evaluate(
+    ({ picture, objects }) => {
+      const { session } = (window as AppWindow).__polyfinch;
+      session.setTexture(Uint8Array.from(picture), { objects });
+    },
+    { picture, objects },
+  );
+  await choose(app, 'exportFile');
+  await byId(app, 'export.target.program').check({ force: true });
+  await byId(app, 'export.format.obj').check({ force: true });
+  await expect(note).toContainText('glTF seç');
+  await byId(app, 'export.format.gltf').check({ force: true });
+  await expect(note).toHaveCount(0);
+  // The sphere has no picture.
+  await byId(app, 'export.format.obj').check({ force: true });
+  await byId(app, 'export.scope.selected').check({ force: true });
+  await expect(note).toHaveCount(0);
+  // On a printer nobody expects them.
+  await byId(app, 'export.scope.all').check({ force: true });
+  await byId(app, 'export.target.print').check({ force: true });
+  await expect(note).toHaveCount(0);
 });
 
 test('only the selected objects are written when the user wants that', async ({ app }) => {

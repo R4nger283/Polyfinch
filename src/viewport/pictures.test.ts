@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { CoreError, CoreSession, ImageId, ImageLook, ObjectInfo } from '../session';
 import { BEHIND_LAYER, FRONT_LAYER, PICTURE_LAYER, SELECTED_LAYER } from './layers';
-import { createPictureCards, shrunk, withoutExif } from './pictures';
+import { withoutExif } from './decode';
+import { createPictureCards, shrunk } from './pictures';
 import { objectInfo } from './testing';
 import type { ViewportTheme } from './theme';
 
@@ -169,7 +170,7 @@ describe('withoutExif', () => {
 
 describe('shrunk', () => {
   it('keeps small pictures and the proportions of large ones', () => {
-    expect(shrunk([4096, 10], 4096)).toEqual({});
+    expect(shrunk([4096, 10], 4096)).toBeNull();
     expect(shrunk([8192, 4096], 4096)).toMatchObject({ resizeWidth: 4096, resizeHeight: 2048 });
     expect(shrunk([1, 16384], 4096)).toMatchObject({ resizeWidth: 1, resizeHeight: 4096 });
   });

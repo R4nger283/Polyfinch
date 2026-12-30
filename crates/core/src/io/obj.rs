@@ -34,6 +34,7 @@ pub(super) const FORMAT: Format = Format {
         names: mtl::names,
         write: mtl::write,
     }),
+    pictures: false,
 };
 
 fn write(model: &Model, space: &Space, options: &ExportOptions) -> Result<Vec<u8>, CoreError> {

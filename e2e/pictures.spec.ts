@@ -255,6 +255,20 @@ test('pictures are dropped anywhere on the window', async ({ app }) => {
   expect(await getObjects(app)).toHaveLength(2);
 });
 
+test('a huge picture becomes smaller, and half a file is refused', async ({ app }) => {
+  const wide = await pictureFile(app, { width: 6000, height: 600, type: 'image/jpeg' });
+  await drop(app, 'pano.jpg', wide);
+  await expect(app.getByRole('status')).toContainText('Resim eklendi: pano');
+  const images = () =>
+    app.evaluate(() =>
+      (window as AppWindow).__polyfinch.session.images().map(({ pixels }) => [...pixels]),
+    );
+  expect(await images()).toEqual([[4096, 410]]);
+  await drop(app, 'yarim.jpg', wide.slice(0, wide.length / 2));
+  await expect(app.getByRole('status')).toContainText('bir kısmı eksik ya da bozuk');
+  expect(await images()).toHaveLength(1);
+});
+
 test('a copied picture is pasted, unless objects were copied since', async ({
   app,
   context,

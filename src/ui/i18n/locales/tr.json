@@ -1780,6 +1780,7 @@
     },
     "image": {
       "notAnImage": "Bu dosya açılamadı. PNG ya da JPEG biçiminde bir resim seç.",
+      "damaged": "Bu resim dosyasının bir kısmı eksik ya da bozuk. Resmi yeniden indir ya da başka bir kopyasını dene.",
       "wrongSize": "Resmin boyu beklenenden farklı: {{width}} × {{height}} piksel.",
       "tooLarge": "Bu resim çok büyük. En çok {{megabytes}} MB ve bir kenarı en çok {{side}} piksel olabilir.",
       "unreadable": "Bu resim okunamadı; dosyası bozuk olabilir. Yerinde çarpı işaretli bir kart duruyor: onu sil ve resmi yeniden ekle.",
@@ -2196,6 +2197,7 @@
     "up": "Yukarı bakan eksen",
     "tooLarge": "Bu ölçüyle yazıcının tablasına ({{plate}}) sığmaz.",
     "withoutPictures": "Referans resimler dosyaya yazılmaz.",
+    "withoutTextures": "Modelin üstündeki resimler bu tür dosyaya yazılmaz. Resimler de gitsin istiyorsan glTF seç.",
     "onlyPictures": "Burada yalnızca referans resim var, o da dosyaya yazılmaz. Yazılacak bir nesne ekle ya da seç."
   },
   "print": {

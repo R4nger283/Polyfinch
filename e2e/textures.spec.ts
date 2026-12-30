@@ -177,6 +177,59 @@ test.describe('pictures for the details', () => {
   });
 });
 
+/** What the document holds of the pictures: how many pixels and which kind of file. */
+const kept = (app: Page) =>
+  app.evaluate(() =>
+    (window as AppWindow).__polyfinch.session
+      .images()
+      .map(({ pixels, format }) => ({ pixels: [...pixels], format })),
+  );
+
+test('a photo is kept no larger than it is shown', async ({ app }) => {
+  await takeCube(app);
+  await viewFrom(app, 'front');
+  const type = 'image/jpeg';
+  await choose(app, await pictureFile(app, { width: 3000, height: 3000, type }));
+  await expect(byId(app, 'texture.width')).toBeVisible();
+  expect(await kept(app)).toEqual([{ pixels: [2048, 2048], format: 'jpeg' }]);
+  await expectOnFront(app, [RED, GREEN, BLUE, YELLOW]);
+});
+
+test('small and large pictures are shown side by side', async ({ app }) => {
+  const cube = await takeCube(app);
+  await viewFrom(app, 'front');
+  await choose(app, await pictureFile(app, { width: 64, height: 64 }));
+  await expectOnFront(app, [RED, GREEN, BLUE, YELLOW]);
+  await execute(app, {
+    name: 'object.duplicate',
+    params: { objects: [cube], offset: [1.2, 0, 0], linked: false },
+  });
+  const other = (await getObjects(app)).find(({ selected }) => selected)!;
+  await select(app, other.id);
+  // The same colours the other way round, and too large for the stack of the small ones.
+  const quarters = [YELLOW, BLUE, GREEN, RED];
+  await choose(app, await pictureFile(app, { width: 900, height: 900, quarters }));
+  const besideFront = front.map(([x, y, z]) => [x + 1.2, y, z] as const);
+  for (const [index, color] of quarters.entries()) {
+    await expect.poll(() => shows(app, besideFront[index]!, color)).toBe(true);
+  }
+  await expectOnFront(app, [RED, GREEN, BLUE, YELLOW]);
+  // Without the small one there is only the stack of the large ones.
+  await undo(app);
+  await select(app, cube);
+  await choose(app, await pictureFile(app, { width: 900, height: 900, quarters }));
+  await expectOnFront(app, quarters);
+});
+
+test('a file of which a part is missing is not put on anything', async ({ app }) => {
+  await takeCube(app);
+  const file = await pictureFile(app, { width: 64, height: 64 });
+  await choose(app, file.slice(0, file.length - 30));
+  await expect(app.getByRole('status')).toContainText('bir kısmı eksik ya da bozuk');
+  expect(await kept(app)).toEqual([]);
+  await expect(byId(app, 'texture.width')).toBeHidden();
+});
+
 test('covers the model on which a file is dropped, and beside it stays a reference', async ({
   app,
 }) => {

@@ -315,6 +315,7 @@ impl CoreError {
             Self::Image(ImageError::NotAnImage) => {
                 ("image.notAnImage", "error.image.notAnImage", vec![])
             }
+            Self::Image(ImageError::Damaged) => ("image.damaged", "error.image.damaged", vec![]),
             Self::Image(ImageError::WrongSize { real, .. }) => (
                 "image.wrongSize",
                 "error.image.wrongSize",

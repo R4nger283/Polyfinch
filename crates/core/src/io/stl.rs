@@ -23,6 +23,7 @@ pub(super) const FORMAT: Format = Format {
     read: Some(read),
     write: Some(write),
     beside: None,
+    pictures: false,
 };
 
 const HEADER_SIZE: usize = 80;

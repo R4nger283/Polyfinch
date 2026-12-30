@@ -12,6 +12,7 @@ export {
   rayThrough,
   type ScreenSize,
 } from './camera';
+export { fitPicture, type PictureUse } from './fitPicture';
 export { graphicsCard } from './graphicsCard';
 export { asEdited } from './mirror';
 export { attachPull, type Pull } from './pull';

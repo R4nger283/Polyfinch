@@ -37,6 +37,7 @@ pub(super) const FORMAT: Format = Format {
     read: Some(read),
     write: Some(write),
     beside: None,
+    pictures: true,
 };
 
 const MAGIC: &[u8; 4] = b"glTF";

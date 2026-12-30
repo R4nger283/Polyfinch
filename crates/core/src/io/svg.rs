@@ -39,6 +39,7 @@ pub(super) const FORMAT: Format = Format {
     read: Some(read),
     write: None,
     beside: None,
+    pictures: false,
 };
 
 const PIXELS_PER_INCH: f64 = 96.0;

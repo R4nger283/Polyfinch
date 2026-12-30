@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { CoreError, CoreSession, ImageId, ImageInfo, MaterialInfo, Texture } from '../session';
-import { createTextureStack, sizeOfStack, type StackMemory } from './textures';
+import { createTextureStacks, FIRST_LARGE, sizeOfStack, type StackMemory } from './textures';
 
 const image = (id: ImageId, pixels: [number, number] = [40, 20]): ImageInfo => ({
   ...{ id, format: 'png', pixels, byteCount: 1 },
@@ -67,7 +67,7 @@ function setUp(images: ImageInfo[], decodes: (id: ImageId) => boolean = () => tr
       return Uint8Array.of(id);
     },
   } as unknown as CoreSession;
-  const textures = createTextureStack({
+  const textures = createTextureStacks({
     gl: memory.gl,
     onChange,
     onProblem: (error) => problems.push(error),
@@ -92,14 +92,17 @@ function setUp(images: ImageInfo[], decodes: (id: ImageId) => boolean = () => tr
   };
   /** What a shader would find for this picture. */
   const seen = (id: ImageId) => {
-    const stack = memory.stacks.get(textures.pictures.value?.sourceTexture ?? {});
     const layer = textures.layerOf(id);
-    return layer === null ? null : stack?.layers[layer];
+    if (layer === null) return null;
+    const isLarge = layer >= FIRST_LARGE;
+    const { value } = isLarge ? textures.largePictures : textures.pictures;
+    const stack = memory.stacks.get(value?.sourceTexture ?? {});
+    return stack?.layers[isLarge ? layer - FIRST_LARGE : layer];
   };
   return { ...memory, textures, show, seen, read, sides, numbers, problems, onChange, close };
 }
 
-describe('createTextureStack', () => {
+describe('createTextureStacks', () => {
   it('reads each picture once and says where it is', async () => {
     const { textures, show, seen, read, onChange, close, isLeftAlone } = setUp([
       image(1),
@@ -120,7 +123,7 @@ describe('createTextureStack', () => {
   });
 
   it('keeps showing what is there until a larger stack is full', async () => {
-    const { textures, show, seen, stacks } = setUp([image(1), image(2), image(3, [900, 300])]);
+    const { textures, show, seen, stacks } = setUp([image(1), image(2), image(3, [300, 100])]);
     await show([1]);
     const first = textures.pictures.value;
     const growing = show([1, 2, 3]);
@@ -128,7 +131,29 @@ describe('createTextureStack', () => {
     expect(seen(1)).toBe(1);
     await growing;
     expect([1, 2, 3].map(seen)).toEqual([1, 2, 3]);
-    expect([...stacks.values()].map(({ side }) => side)).toEqual([1024]);
+    expect([...stacks.values()].map(({ side }) => side)).toEqual([512]);
+  });
+
+  it('keeps small pictures small next to a large one', async () => {
+    const { textures, show, seen, stacks, sides } = setUp([
+      ...[image(1, [512, 512]), image(2, [512, 512])],
+      ...[image(3, [1200, 900]), image(4, [4000, 3000])],
+    ]);
+    await show([1, 2]);
+    const patterns = textures.pictures.value;
+    expect(textures.largePictures.value).toBeNull();
+    await show([1, 2, 3]);
+    expect(textures.pictures.value).toBe(patterns);
+    expect([1, 2, 3].map(seen)).toEqual([1, 2, 3]);
+    expect(sides).toEqual([512, 512, 1280]);
+    expect([...stacks.values()].map(({ side, layers }) => [side, layers.length])).toEqual([
+      [512, 2],
+      [1280, 1],
+    ]);
+    await show([4]);
+    expect(textures.pictures.value).toBeNull();
+    expect([...stacks.values()].map(({ side }) => side)).toEqual([2048]);
+    expect(seen(4)).toBe(4);
   });
 
   it('gives the place of a picture that is gone to another one', async () => {
@@ -208,10 +233,15 @@ describe('createTextureStack', () => {
 it('makes the pictures smaller when there are many', () => {
   const photos = (count: number) =>
     Array.from({ length: count }, (_, at) => image(at, [4000, 3000]));
-  expect(sizeOfStack([image(1, [10, 10])], 4096, 256)).toEqual({ side: 64, room: 1 });
-  expect(sizeOfStack(photos(1), 4096, 256)).toEqual({ side: 2048, room: 1 });
-  expect(sizeOfStack(photos(5), 4096, 256)).toEqual({ side: 2048, room: 8 });
-  expect(sizeOfStack(photos(40), 4096, 256)).toEqual({ side: 512, room: 64 });
-  expect(sizeOfStack(photos(1), 1024, 256)).toEqual({ side: 1024, room: 1 });
-  expect(sizeOfStack(photos(300), 4096, 256)).toEqual({ side: 256, room: 256 });
+  const most = { side: 4096, layers: 256, bytes: 160 * 1024 * 1024 };
+  expect(sizeOfStack([image(1, [10, 10])], most)).toEqual({ side: 64, room: 1 });
+  expect(sizeOfStack([image(1, [100, 200])], most)).toEqual({ side: 256, room: 1 });
+  expect(sizeOfStack([image(1, [900, 1200])], most)).toEqual({ side: 1280, room: 1 });
+  expect(sizeOfStack(photos(1), most)).toEqual({ side: 2048, room: 1 });
+  expect(sizeOfStack(photos(5), most)).toEqual({ side: 2048, room: 6 });
+  expect(sizeOfStack(photos(7), most)).toEqual({ side: 1792, room: 8 });
+  expect(sizeOfStack(photos(40), most)).toEqual({ side: 768, room: 48 });
+  expect(sizeOfStack(photos(300), most)).toEqual({ side: 256, room: 256 });
+  expect(sizeOfStack(photos(1), { ...most, side: 1024 })).toEqual({ side: 1024, room: 1 });
+  expect(sizeOfStack(photos(2), { ...most, bytes: 1 })).toEqual({ side: 64, room: 2 });
 });
