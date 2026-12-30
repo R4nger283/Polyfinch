@@ -34,9 +34,11 @@ It's still an early version and something will break. When it does, [tell me her
 
 ### What's new
 
-You can put pictures on a model now, like a label on a box. There are also ready-made patterns like brick and wooden boards, and 27 ready-made parts for a home, nature and a city.
+Version 0.5.1 only fixes things that were wrong in 0.5.0, most of them with pictures. If you add a big photo now, the program makes it smaller first. Before that, a lot of them in one project could close the program on a computer with little memory.
 
-The buttons and panels take less room, so you see more of your model. Several things that were wrong in 0.4.0 are fixed too.
+Version 0.5.0 was the bigger one. You can put pictures on a model since then, like a label on a box. There are also ready-made patterns like brick and wooden boards, and 27 ready-made parts for a home, nature and a city.
+
+The buttons and panels take less room, so you see more of your model.
 
 A file with pictures in it doesn't open in 0.4.0 or older. Other files still do.
 
@@ -44,7 +46,7 @@ A file with pictures in it doesn't open in 0.4.0 or older. Other files still do.
 
 ### What I'm working on
 
-Next you'll be able to paint on a model with a brush, and to lay its surface out flat and fit a picture to it by hand.
+Next you'll be able to paint on a model with a brush, and to keep your own materials and use them in any project. After that I'll work on laying a surface out flat, so you can fit a picture to it by hand.
 
 ### What you need
 
