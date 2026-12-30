@@ -4,6 +4,7 @@
 
 use glam::DVec3;
 
+use crate::coat::{between, mixed};
 use crate::edit::Topology;
 use crate::error::CoreError;
 use crate::mesh::{EdgeLook, FaceLook, Look, MeshData};
@@ -35,6 +36,13 @@ fn once(old: &MeshData) -> Result<MeshData, CoreError> {
     let moved = |point| rounded(moved(&topology, &middles, &is_end, point));
     points.extend((0..old.point_count() as u32).map(moved));
     points.extend(middles.iter().copied().map(rounded));
+    // The paint does not move with the points: it stays as sharp as it was.
+    let mut coats = old.coats().to_vec();
+    let is_painted = !coats.is_empty();
+    if is_painted {
+        let middle = |face: &[u32]| mixed(face.iter().map(|&it| (old.coat(it as usize), 1.0)));
+        coats.extend(old.faces().map(middle));
+    }
     let mut on_edge = vec![0; topology.edge_count()];
     for edge in 0..topology.edge_count() as u32 {
         let sides = topology.sides(edge);
@@ -52,6 +60,10 @@ fn once(old: &MeshData) -> Result<MeshData, CoreError> {
         };
         on_edge[edge as usize] = points.len() as u32;
         points.push(rounded(place));
+        if is_painted {
+            let [a, b] = topology.ends(edge).map(|end| old.coat(end as usize));
+            coats.push(between(a, b, 0.5));
+        }
     }
     drop((middles, is_end));
 
@@ -91,7 +103,8 @@ fn once(old: &MeshData) -> Result<MeshData, CoreError> {
         .with_loose_edges(old.loose_edges().to_vec())?
         .with_face_looks(face_looks)?
         .with_edge_looks(looks)?
-        .with_uvs(uvs)?)
+        .with_uvs(uvs)?
+        .with_coats(coats)?)
 }
 
 /// The picture is cut like the faces and does not move: it keeps its rim, also at the seams.

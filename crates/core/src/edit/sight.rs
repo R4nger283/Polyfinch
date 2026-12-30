@@ -257,6 +257,8 @@ impl<'a> Blinds<'a> {
     }
 }
 
+/// A place in a face so far from a corner towards the middle is no longer on its rim.
+const INSIDE: f64 = 1e-3;
 /// How far from an element towards the middle of a face one looks when it lies exactly behind the
 /// rim of something else.
 const ASIDE: f64 = 1e-2;
@@ -295,6 +297,20 @@ impl Shade {
             tree: (!sight.through).then(|| Tree::new(mesh, rim)),
             touching,
             rim,
+        }
+    }
+
+    /// The same faces, looked at from somewhere else.
+    pub(super) fn seen_from(self, mesh: &MeshData, space: Space, sight: Sight) -> Self {
+        let tree = self.tree.filter(|_| !sight.through);
+        match tree {
+            Some(_) => Self {
+                space,
+                sight,
+                tree,
+                ..self
+            },
+            None => Self::new(mesh, space, sight),
         }
     }
 
@@ -345,6 +361,51 @@ impl Shade {
             }
         };
         sides.is_alone || sides.open.iter().any(&mut is_open)
+    }
+
+    /// For each point a face on which it can be seen if nothing is in front of it: rather one that
+    /// is turned to the eye than one seen from behind. None if all of them are seen from the side.
+    /// Empty if one can look through.
+    pub(super) fn faces_shown(&self, mesh: &MeshData) -> Vec<Option<u32>> {
+        if self.tree.is_none() {
+            return vec![];
+        }
+        let eye = self
+            .sight
+            .eye
+            .map(|eye| self.space.to_local_exact(eye.into()));
+        let back = -self.space.shift(self.sight.direction.into());
+        let mut shown = vec![None; mesh.point_count()];
+        let mut is_front = vec![false; mesh.point_count()];
+        let mut places = vec![];
+        for (number, face) in (0..).zip(mesh.faces()) {
+            places.clear();
+            places.extend(face.iter().map(|&at| exact(mesh.points()[at as usize])));
+            let to_eye = eye.map_or(back, |eye| eye - places[0]);
+            let normal = area_normal(&places);
+            let turn = normal.dot(to_eye);
+            if turn.abs() <= normal.length() * to_eye.length() * EDGE_ON {
+                continue;
+            }
+            for &point in face {
+                let point = point as usize;
+                if shown[point].is_none() || turn > 0.0 && !is_front[point] {
+                    shown[point] = Some(number);
+                    is_front[point] = turn > 0.0;
+                }
+            }
+        }
+        shown
+    }
+
+    /// Whether a face can be seen right beside one of its corners. That is clear also where
+    /// corners and edges lie exactly behind each other, like those of a cube seen from above.
+    pub(super) fn shows_beside(&self, mesh: &MeshData, face: u32, corner: u32) -> bool {
+        let place = |point: u32| exact(mesh.points()[point as usize]);
+        let corners = mesh.face(face as usize).unwrap_or_default();
+        let sum: DVec3 = corners.iter().map(|&point| place(point)).sum();
+        let inside = place(corner).lerp(sum / corners.len() as f64, INSIDE);
+        self.shows(mesh, Own::Face(face), self.space.to_world_exact(inside))
     }
 }
 

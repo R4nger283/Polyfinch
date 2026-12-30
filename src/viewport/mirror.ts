@@ -69,6 +69,8 @@ export interface SceneMirror {
   showsCage(): boolean;
   /** Whether anything is seen of which one can see through a part. */
   showsGlass(): boolean;
+  /** Whether something is painted by hand. */
+  showsPaint(): boolean;
   /** When a whole shape last needed room on the graphics card, as of `performance.now()`. */
   lastSent(): number;
   clear(): void;
@@ -381,6 +383,7 @@ export function createSceneMirror(
     showsSelection: () => showsSelection,
     showsCage: () => showsCage,
     showsGlass: () => showsGlass,
+    showsPaint: () => shapes.hasPaint(),
     lastSent: () => shapes.lastSent(),
     clear() {
       next = null;

@@ -9,19 +9,23 @@
 //! of a table would end up between its legs. So the objects become one body or, if the user wants
 //! to print them in different colours, the parts of one thing.
 //!
-//! Of materials the format knows a name and a colour. Every triangle says which one it has.
+//! Of materials the format knows a name and a colour. Every triangle says which one it has. Paint
+//! changes from point to point, which programs for printing do not show, and no printer has that
+//! many colours: every painted triangle gets one, and those that are nearly the same become one.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::{self, Write};
 
 use glam::DVec3;
 
-use super::finish::Finish;
+use super::finish::{Finish, PLAIN_COLOR};
 use super::space::{Space, Unit, UpAxis, placing, to_f32};
 use super::{ExportOptions, Format, FormatOption, Model, Piece, for_each_triangle};
 use crate::edit::Topology;
 use crate::error::CoreError;
 use crate::file::zip::ZipWriter;
+use crate::material::{Color, MaterialLook};
+use crate::mesh::MeshData;
 
 pub(super) const FORMAT: Format = Format {
     id: "3mf",
@@ -86,15 +90,17 @@ fn write_model(
     separate: bool,
 ) -> fmt::Result {
     let pieces = &model.pieces[..];
+    let has_colors = !model.is_plain() || model.is_painted();
+    let shades = Shades::of(model);
     let body = |piece: &Piece| {
         let place = placing(&piece.transform);
         let place = |point| to_f32(space.point_to_file(place(point) + offset));
-        Body::of(piece, place, !model.is_plain())
+        Body::of(piece, place, has_colors.then_some(&shades))
     };
     // Everything in a file has a number of its own; the objects have those from 1 on.
     let materials = pieces.len() + 2;
-    if !model.is_plain() {
-        write_materials(text, materials, &model.finishes)?;
+    if has_colors {
+        write_materials(text, materials, &shades.finishes)?;
     }
     // What is put on the plate; a thing that has to be there before something refers to it.
     let whole = match pieces {
@@ -199,6 +205,59 @@ fn write_mesh(
     writeln!(text, "</triangles>\n</mesh>\n</object>")
 }
 
+/// What the triangles look like: the finishes of the model, and after them those with paint on.
+struct Shades {
+    finishes: Vec<Finish>,
+    /// By the finish that is below the paint.
+    numbers: BTreeMap<(usize, Color), usize>,
+}
+
+impl Shades {
+    fn of(model: &Model) -> Self {
+        let mut shades = Self {
+            finishes: model.finishes.clone(),
+            numbers: BTreeMap::new(),
+        };
+        for piece in model.pieces.iter().filter(|piece| piece.is_painted()) {
+            for_each_triangle(piece.mesh, |face, triangle| {
+                let below = piece.finish(face);
+                let own = model.finishes.get(below);
+                let Some(color) = shade(piece.mesh, triangle, own) else {
+                    return;
+                };
+                let next = shades.finishes.len();
+                if *shades.numbers.entry((below, color)).or_insert(next) == next {
+                    let look = own.and_then(|own| own.look).unwrap_or_default();
+                    shades.finishes.push(Finish {
+                        name: color.to_string(),
+                        look: Some(MaterialLook { color, ..look }),
+                    });
+                }
+            });
+        }
+        shades
+    }
+
+    fn number(&self, piece: &Piece, face: usize, triangle: [u32; 3]) -> usize {
+        let below = piece.finish(face);
+        let color = shade(piece.mesh, triangle, self.finishes.get(below));
+        let number = color.and_then(|color| self.numbers.get(&(below, color)));
+        number.copied().unwrap_or(below)
+    }
+}
+
+/// The colour in the middle of a triangle, in coarse steps; `None` if that is no other one than
+/// without the paint.
+fn shade(mesh: &MeshData, triangle: [u32; 3], below: Option<&Finish>) -> Option<Color> {
+    /// From one step to the next. The last one is 255.
+    const STEP: u8 = 17;
+
+    let below = below.map_or(PLAIN_COLOR, Finish::color);
+    let coarse = |color: [u8; 3]| Color(color.map(|part| (part / STEP + (part % STEP) / 9) * STEP));
+    let color = coarse(mesh.color_between(triangle, below).0);
+    (color != coarse(below.0)).then_some(color)
+}
+
 /// The points and triangles of one object, as they stand on the plate.
 struct Body {
     points: Vec<[f32; 3]>,
@@ -211,7 +270,7 @@ impl Body {
     /// Programs tell by the numbers of the points which triangles hang together. Where an object
     /// has gaps between points in the same place they are closed. Otherwise the points stay as
     /// they are, or two bodies that only touch would grow together.
-    fn of(piece: &Piece, place: impl Fn([f32; 3]) -> [f32; 3], is_painted: bool) -> Self {
+    fn of(piece: &Piece, place: impl Fn([f32; 3]) -> [f32; 3], shades: Option<&Shades>) -> Self {
         let mesh = piece.mesh;
         let is_closed = Topology::of(mesh).open_edge_count() == 0;
         let same = (!is_closed).then(|| first_in_place(mesh.points()));
@@ -227,14 +286,12 @@ impl Body {
         };
         let mut triangles = Vec::with_capacity(mesh.triangle_count());
         let mut finishes = vec![];
-        for_each_triangle(mesh, |face, triangle| {
-            let triangle = triangle.map(&mut number);
+        for_each_triangle(mesh, |face, points| {
+            let triangle = points.map(&mut number);
             let [a, b, c] = triangle;
             if a != b && b != c && c != a {
                 triangles.push(triangle);
-                if is_painted {
-                    finishes.push(piece.finish(face));
-                }
+                finishes.extend(shades.map(|shades| shades.number(piece, face, points)));
             }
         });
         Self {
@@ -499,6 +556,29 @@ mod tests {
             }
             assert_eq!(counts, [10 + 2, 2, 10]);
         }
+    }
+
+    #[test]
+    fn painted_triangles_have_a_colour_of_their_own() {
+        let cube = Shape::Cube { size: 1.0 }.mesh().unwrap();
+        // One corner of the cube, which three faces have.
+        let mut coats = vec![[0; 4]; 8];
+        coats[0] = [0, 0, 255, 255];
+        let mut document = Document::default();
+        let cube = cube.with_coats(coats).unwrap();
+        document.add_mesh_object("shape.cube", cube, Transform::default());
+        let file = document.export(&export_options("3mf")).unwrap();
+        let bytes = ZipReader::new(&file).unwrap();
+        let bytes = bytes.read("3D/3dmodel.model", usize::MAX).unwrap();
+        let text = std::str::from_utf8(&bytes).unwrap();
+        assert_eq!(text.matches("<base ").count(), 2);
+        // A triangle does not say it if it has the same one as the first.
+        let count = |number: u32| text.matches(&format!(" p1=\"{number}\"")).count();
+        let painted = match text.contains("pindex=\"1\"") {
+            true => 12 - count(0),
+            false => count(1),
+        };
+        assert!((3..=6).contains(&painted), "{text}");
     }
 
     /// The numbers of the points say what hangs together.

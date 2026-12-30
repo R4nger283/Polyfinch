@@ -52,7 +52,7 @@ export function isTarget(id: string, tools: readonly ToolFacts[]): boolean {
 /** Groups of tools that stand with the properties of what is selected. */
 const inProperties: ReadonlySet<ToolFacts['group']> = new Set([
   ...(['surface', 'origin', 'together', 'selecting', 'cleanup', 'effects'] as const),
-  ...(['color', 'picture', 'card'] as const),
+  ...(['color', 'material', 'picture', 'card'] as const),
 ]);
 
 /** The tab, menu, panel or switch behind which something may be hidden; the nearest one first. */

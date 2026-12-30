@@ -1,13 +1,13 @@
 import type { JobControl } from '../../session';
 import { useUi } from '../state/store';
 
-export type JobKind = 'opening' | 'importing' | 'layingOut' | 'saving' | 'exporting';
+export type JobKind = 'opening' | 'importing' | 'layingOut' | 'refining' | 'saving' | 'exporting';
 
 /** Work that goes on beside the window, for as long as somebody may be waiting for it. */
 export interface RunningJob {
   id: number;
   kind: JobKind;
-  /** Of the file. */
+  /** Of the file, or what it is about. Empty where the text says enough. */
   name: string;
   /** From 0 to 1; null while nobody knows. */
   part: number | null;
@@ -20,7 +20,7 @@ export interface RunningJob {
  * land in the wrong document. Writing a file starts from a copy, so there everything goes on.
  */
 export const holdsUpWindow = ({ kind }: Pick<RunningJob, 'kind'>) =>
-  kind === 'opening' || kind === 'importing' || kind === 'layingOut';
+  kind !== 'saving' && kind !== 'exporting';
 
 /** What is over sooner is not worth a message. */
 const SHOW_AFTER_MS = 400;

@@ -2,6 +2,7 @@ use glam::{DVec2, DVec3};
 use proptest::prelude::*;
 
 use super::*;
+use crate::ahead::make_ahead;
 use crate::command::Command;
 use crate::file::Parcel;
 use crate::session::Session;
@@ -351,7 +352,7 @@ fn somebody_else_can_do_it_beforehand() {
     let old = session.prepare(&unwrap).unwrap().unwrap();
     let question = session.prepare(&unwrap).unwrap().unwrap();
     let answer_to = |question: &Parcel| {
-        let answer = lay_out_ahead(&question.to_vec()[..], &|_| ()).unwrap();
+        let answer = make_ahead(&question.to_vec()[..], &|_| ()).unwrap();
         answer.to_vec()
     };
     session.take_prepared(&answer_to(&old)[..]).unwrap();

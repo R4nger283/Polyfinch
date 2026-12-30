@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use super::RenderPart;
+use super::{RenderPart, With};
 use crate::edit::Corners;
 use crate::mesh::MeshData;
 use crate::render::{Curves, corners_of};
@@ -156,6 +156,7 @@ impl RenderPart {
         curves: &mut Curves,
         shared: &Shared,
         points: Range<u32>,
+        with: With,
     ) {
         let has_slots = mesh.slot_count() > 1;
         self.add([points.start, 0, 0], |part| {
@@ -174,6 +175,9 @@ impl RenderPart {
                     let place = first.map_or([0.0; 2], |corner| uv_at(mesh, corner));
                     part.uvs.extend_from_slice(&place);
                 }
+                if with.coats {
+                    part.coats.extend(mesh.coat(point as usize));
+                }
             }
         });
     }
@@ -185,6 +189,7 @@ impl RenderPart {
         curves: &mut Curves,
         shared: &Shared,
         places: Range<u32>,
+        with: With,
     ) {
         let split = &shared.order[places.start as usize..places.end as usize];
         let Some(&(_, first)) = split.first() else {
@@ -205,6 +210,9 @@ impl RenderPart {
                     if shared.with_uvs {
                         part.uvs.extend_from_slice(&uv_at(mesh, corner));
                     }
+                    if with.coats {
+                        part.coats.extend(mesh.coat(point as usize));
+                    }
                 }
             }
         });
@@ -217,7 +225,7 @@ impl RenderPart {
         curves: &mut Curves,
         shared: &Shared,
         faces: Range<u32>,
-        with_lines: bool,
+        with: With,
     ) {
         let first = Self::places_of(mesh, faces.start);
         self.add([0, first.index, first.line_end], |part| {
@@ -236,7 +244,7 @@ impl RenderPart {
                     let triangle = triangle.map(|corner| vertices[corner as usize]);
                     part.indices.extend_from_slice(&triangle);
                 });
-                if with_lines {
+                if with.lines {
                     let next = vertices.iter().cycle().skip(1);
                     let lines = vertices.iter().zip(next);
                     part.lines.extend(lines.flat_map(|(&from, &to)| [from, to]));

@@ -14,9 +14,11 @@ use manifold_rust::types::{BooleanEngine, Error, MeshGL64, OpType};
 use serde::{Deserialize, Serialize};
 
 use super::body::Body;
+use super::coats::PaintedFace;
 use super::space::{Space, area_normal, exact};
 use super::topology::Sets;
 use super::uvs::{Picture, uvs_or_plain};
+use crate::coat::{BARE, Coat};
 use crate::mesh::{FaceLook, Look, MeshData, sides};
 use crate::modifiers::MAX_PARTS;
 use crate::transform::Transform;
@@ -367,6 +369,8 @@ struct Assembly {
     looks: Vec<([u32; 2], Look)>,
     /// For every corner its place in the picture; empty if none of the bodies has one.
     uvs: Vec<[f32; 2]>,
+    /// For every point its paint; empty if none of the bodies has any.
+    coats: Vec<Coat>,
 }
 
 impl Assembly {
@@ -444,6 +448,7 @@ impl Assembly {
             face_looks: vec![],
             looks: vec![],
             uvs: vec![],
+            coats: vec![],
         };
         for ((number, face), parts) in parts {
             let body = bodies.get(number as usize)?;
@@ -460,6 +465,7 @@ impl Assembly {
         }
         all.find_looks(bodies);
         all.find_uvs(bodies, own);
+        all.find_coats(bodies, own);
         Some(all)
     }
 
@@ -486,6 +492,34 @@ impl Assembly {
                 picture.map_or([0.0; 2], |it| it.at(place).as_vec2().to_array())
             }));
         }
+    }
+
+    /// What is left of a face keeps its paint. Where two bodies meet the first one decides.
+    fn find_coats(&mut self, bodies: &[Body], own: Space) {
+        if bodies.iter().all(|body| body.mesh.coats().is_empty()) {
+            return;
+        }
+        let mut coats = vec![None; self.points.len()];
+        // Parts of the same face come one after the other.
+        let mut last: Option<((u32, u32), PaintedFace)> = None;
+        for (corners, &origin) in self.faces.iter().zip(&self.origins) {
+            let Some(body) = bodies.get(origin.0 as usize) else {
+                continue;
+            };
+            let painted = match last.take() {
+                Some((of, painted)) if of == origin => painted,
+                _ => PaintedFace::of(body.mesh, origin.1 as usize, |point| body.place(point)),
+            };
+            for &point in corners {
+                let coat = &mut coats[point as usize];
+                if coat.is_none() {
+                    let place = own.to_world(self.points[point as usize]);
+                    *coat = Some(painted.at(place));
+                }
+            }
+            last = Some((origin, painted));
+        }
+        self.coats = coats.into_iter().map(|it| it.unwrap_or(BARE)).collect();
     }
 
     /// Edges look as before. Where the surface of one body ends at that of another one there is
@@ -524,6 +558,7 @@ impl Assembly {
             mut looks,
             face_looks,
             uvs,
+            coats: painted,
             ..
         } = self;
         let mut points = vec![];
@@ -565,15 +600,34 @@ impl Assembly {
                 })
             }));
         }
+        let mut coats = vec![];
+        if !painted.is_empty() {
+            coats.resize(points.len(), BARE);
+            for (&number, coat) in numbers.iter().zip(painted) {
+                if number != u32::MAX {
+                    coats[number as usize] = coat;
+                }
+            }
+            for (&point, &number) in &added {
+                coats[number as usize] = first.coat(point as usize);
+            }
+        }
         let mesh = MeshData::new(points, starts, corners).ok()?;
         let mesh = mesh.with_loose_edges(edges).ok()?;
         let mesh = mesh.with_face_looks(face_looks).ok()?;
         let mesh = mesh.with_edge_looks(looks).ok()?;
-        mesh.with_uvs(uvs).ok()
+        mesh.with_uvs(uvs).ok()?.with_coats(coats).ok()
     }
 }
 
 impl Body<'_> {
+    /// Where a point of the mesh stands.
+    fn place(&self, point: u32) -> DVec3 {
+        let point = self.point_of.get(point as usize);
+        let place = point.and_then(|&point| self.points.get(point as usize));
+        place.copied().unwrap_or_default()
+    }
+
     /// A face with its part of the picture, as large as the body stands there.
     fn picture(&self, face: usize, uvs: &[[f32; 2]]) -> Option<Picture> {
         let corners = self.mesh.face(face)?;

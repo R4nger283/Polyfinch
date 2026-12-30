@@ -88,7 +88,10 @@ mod tests {
             "image.setLook",
             "image.toPlane",
             "object.setTexture",
+            "object.paint",
             "mesh.setTexture",
+            "object.setSavedMaterial",
+            "mesh.setSavedMaterial",
         ];
         let shown: BTreeSet<_> = shown.filter(|name| !left_out.contains(&&**name)).collect();
         assert_eq!(described, shown);

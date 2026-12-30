@@ -15,8 +15,11 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
+use crate::coat::{BARE, over};
 use crate::document::{Document, ObjectId, ObjectName};
+use crate::edit::{Space, coat_at};
 use crate::error::CoreError;
+use crate::io::PLAIN_COLOR;
 use crate::mesh::{MeshData, MeshError};
 use crate::patterns::Pattern;
 use crate::picking::Ray;
@@ -24,6 +27,9 @@ use crate::texture::{Texture, TextureChange};
 
 /// i18n key of the default name.
 pub(crate) const MATERIAL_NAME: &str = "material.color";
+/// The same for one that was kept for all projects. It has the name under which it was kept, and
+/// not one that somebody gave it here.
+pub(crate) const SAVED_NAME: &str = "material.saved";
 
 /// A surface that glows a hundred times as bright as white paper is a lamp.
 const MAX_GLOW: f32 = 100.0;
@@ -264,6 +270,9 @@ pub struct PaintHit {
     pub object: ObjectId,
     /// `null` where it is plain.
     pub material: Option<MaterialId>,
+    /// What can be seen there if somebody has painted over the material by hand; else `null`.
+    /// A picture of the material is not looked at.
+    pub painted: Option<Color>,
 }
 
 /// What something is painted with.
@@ -403,10 +412,19 @@ impl Document {
         if self.object(hit.object)?.image.is_some() {
             return Ok(None);
         }
-        let slot = self.evaluated(hit.object)?.mesh.slot(hit.face as usize);
+        let mesh = self.evaluated(hit.object)?.mesh;
+        let material = (self.palette_of(hit.object)?).material(mesh.slot(hit.face as usize));
+        let space = Space::of(self.object(hit.object)?.transform);
+        let place = space.to_local_exact(hit.point.into());
+        let coat = coat_at(mesh, hit.face as usize, place);
+        let below = match material {
+            Some(id) => self.material(id)?.look.color,
+            None => PLAIN_COLOR,
+        };
         Ok(Some(PaintHit {
             object: hit.object,
-            material: self.palette_of(hit.object)?.material(slot),
+            material,
+            painted: (coat != BARE).then(|| Color(over(below.0, coat))),
         }))
     }
 
@@ -437,15 +455,16 @@ impl Document {
         }
     }
 
-    /// Materials without a name go with the last object that has them. `before` were in use when
-    /// the command began.
+    /// Materials that nobody has given a name here go with the last object that has them. `before`
+    /// were in use when the command began.
     pub(crate) fn drop_abandoned(&mut self, before: &BTreeSet<MaterialId>) {
         if before.is_empty() {
             return;
         }
         let now = self.materials_in_use();
         for &id in before.difference(&now) {
-            let has_name = |it: &Arc<Material>| it.name.custom.is_some();
+            let has_name =
+                |it: &Arc<Material>| it.name.custom.is_some() && it.name.key != SAVED_NAME;
             if !self.material(id).is_ok_and(has_name) {
                 self.forget_material(id);
             }

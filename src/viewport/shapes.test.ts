@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, expect, it } from 'vitest';
 import { initSync } from '../../crates/core-wasm/pkg/polyfinch_core.js';
-import { createSession, type Command } from '../session';
+import { createSession, type Command, type ScreenView } from '../session';
 import { createShapes } from './shapes';
 import { graphicsMemory } from './testing';
 
@@ -94,4 +94,52 @@ it('gets the places in a picture only where one is shown', async () => {
   for (const place of uv) expect(Math.abs(place)).toBeCloseTo(half, 5);
   // Whoever wants fewer keeps what is there.
   expect(bring(new Set()).size).toBe(0);
+});
+
+/** 20 m x 10 m around the origin from above, on 200 x 100 pixels. */
+const FROM_ABOVE = {
+  corners: [
+    [-10, 5],
+    [10, 5],
+    [10, -5],
+    [-10, -5],
+  ].map(([x = 0, y = 0]) => ({ origin: [x, y, 50], direction: [0, 0, -1] })),
+  size: [200, 100],
+  sight: { eye: null, direction: [0, 0, -1], through: false },
+} as unknown as ScreenView;
+
+it('makes room for paint when the first of it comes', async () => {
+  const session = await createSession();
+  const [cube] = session.objects();
+  if (!cube) throw new Error('expected an object');
+  const card = graphicsMemory();
+  const shapes = createShapes(card.gl);
+  const wanted = { lines: false, textured: nowhere };
+  const look = () => {
+    const shapeId = session.objects()[0]?.shapeId ?? -1;
+    shapes.change([shapeId]);
+    const ids = shapes.missing([shapeId], wanted);
+    while (!shapes.bring(session, ids, wanted, Infinity));
+    shapes.settle(new Set([shapeId]));
+    return shapes.get(shapeId)!.surface;
+  };
+  const before = look();
+  expect(shapes.hasPaint()).toBe(false);
+  const stroke = { object: cube.id, view: FROM_ABOVE, radius: 30, strength: 1 };
+  const params = { ...stroke, path: [[100, 50]] as [number, number][], color: '#ff0000' };
+  session.execute({ name: 'object.paint', params });
+  const after = look();
+  expect(after).toBe(before);
+  expect(shapes.hasPaint()).toBe(true);
+  // The top is red, and what is below it bare.
+  const { position = [], coat = [] } = card.readAll(after);
+  expect(coat.length / 4).toBe(position.length / 3);
+  const highest = Math.max(...position.filter((_, at) => at % 3 === 2));
+  for (let vertex = 0; vertex < coat.length / 4; vertex += 1) {
+    const isTop = position[3 * vertex + 2] === highest;
+    const own = coat.slice(4 * vertex, 4 * vertex + 4);
+    expect(own).toEqual(isTop ? [255, 0, 0, 255] : [0, 0, 0, 0]);
+  }
+  session.undo();
+  expect(card.readAll(look()).coat?.every((part) => part === 0)).toBe(true);
 });

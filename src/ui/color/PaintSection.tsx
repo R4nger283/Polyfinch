@@ -10,6 +10,7 @@ import { ToolGroup } from '../tools/ToolGroup';
 import { ColorPicker } from './ColorPicker';
 import { changed, materialName, otherColors, UNTINTED } from './materials';
 import { MaterialList, MaterialSection } from './MaterialSection';
+import { MyMaterials } from './MyMaterials';
 import { PictureSection } from './PictureSection';
 import { prepared } from './putPicture';
 import { readyColors } from './readyColors';
@@ -175,6 +176,7 @@ function PaintParts({ session, context, materials, objects }: PaintSectionProps)
           setEverywhere(isOn && only ? only.id : null);
         }}
       />
+      <MyMaterials {...{ session, context, objects }} shown={only?.name.custom ?? null} />
       <PictureSection {...{ session, context, looks, objects, change }} />
       {/* Last, because it grows while a colour is mixed: the mixer has to stay under the mouse. */}
       {known.length > 0 && isAdvanced && (

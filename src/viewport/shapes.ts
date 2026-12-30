@@ -26,6 +26,8 @@ export interface Shapes {
   giveUpUnless(ids: ReadonlySet<MeshId>, wanted: Wanted): void;
   /** When a whole shape last needed room, as of `performance.now()`. */
   lastSent(): number;
+  /** Whether something on any of them is painted by hand, or was. */
+  hasPaint(): boolean;
   /** What is drawn. */
   get(id: MeshId): Shape | undefined;
   all(): Shape[];
@@ -68,7 +70,7 @@ interface Begun {
 type Buffers = 'createBuffer' | 'bindBuffer' | 'bufferData' | 'bufferSubData' | 'deleteBuffer';
 type Arrays = 'bindVertexArray' | 'getParameter';
 type Places = 'COPY_WRITE_BUFFER' | 'ELEMENT_ARRAY_BUFFER' | 'VERTEX_ARRAY_BINDING';
-type Names = 'STATIC_DRAW' | 'FLOAT' | 'UNSIGNED_INT';
+type Names = 'STATIC_DRAW' | 'FLOAT' | 'UNSIGNED_INT' | 'UNSIGNED_BYTE';
 /** What this needs of WebGL. */
 export type GraphicsMemory = Pick<WebGL2RenderingContext, Buffers | Arrays | Places | Names>;
 
@@ -178,6 +180,7 @@ export function createShapes(gl: GraphicsMemory): Shapes {
       if (!ids.has(id) || stale.has(id) || lacks) giveUp();
     },
     lastSent: () => lastSent,
+    hasPaint: () => [...shown.values()].some(({ surface }) => surface.hasAttribute('coat')),
     get: (id) => shown.get(id),
     all: () => [...shown.values()],
     dropDoubtful() {
@@ -195,12 +198,18 @@ export function createShapes(gl: GraphicsMemory): Shapes {
   };
 }
 
-/** Bytes of a number, whether it is a place or an index. */
+/** Bytes of a number, whether it is a place or an index, and of what is painted at a vertex. */
 const SIZE = 4;
 
 /** Three.js draws with such a buffer as with one of its own, but its types do not say so. */
 function attribute(buffer: WebGLBuffer, type: number, itemSize: number, count: number) {
   const own = new GLBufferAttribute(buffer, type, itemSize, SIZE, count);
+  return own as unknown as BufferAttribute;
+}
+
+/** The shader gets four numbers from 0 to 1. */
+function coatAttribute(gl: GraphicsMemory, buffer: WebGLBuffer, count: number) {
+  const own = new GLBufferAttribute(buffer, gl.UNSIGNED_BYTE, 4, 1, count, true);
   return own as unknown as BufferAttribute;
 }
 
@@ -230,14 +239,14 @@ function createShape(
   const put = (
     buffer: WebGLBuffer | null,
     at: number,
-    numbers: Float32Array | Uint32Array,
+    numbers: Float32Array | Uint32Array | Uint8Array,
     from: number,
     count: number,
   ) => {
     // To WebGL, a count of 0 means all of them.
     if (!buffer || count === 0) return;
     gl.bindBuffer(place, buffer);
-    gl.bufferSubData(place, SIZE * at, numbers, from, count);
+    gl.bufferSubData(place, numbers.BYTES_PER_ELEMENT * at, numbers, from, count);
   };
 
   const { vertices, indices, lineEnds } = room;
@@ -255,6 +264,13 @@ function createShape(
   if (slots) surface.setAttribute('slot', attribute(slots, gl.FLOAT, 1, vertices));
   if (uvs) surface.setAttribute('uv', attribute(uvs, gl.FLOAT, 2, vertices));
   surface.setIndex(attribute(triangles, gl.UNSIGNED_INT, 1, indices));
+  let coats: WebGLBuffer | null = null;
+  const makeRoomForPaint = () => {
+    // All zeros, which is no paint.
+    coats = create(vertices);
+    surface.setAttribute('coat', coatAttribute(gl, coats, vertices));
+  };
+  if (room.coats > 0) makeRoomForPaint();
   const lines = pairs && new BufferGeometry();
   lines?.setAttribute('position', position);
   if (pairs) lines?.setIndex(attribute(pairs, gl.UNSIGNED_INT, 1, lineEnds));
@@ -264,6 +280,7 @@ function createShape(
     lines,
     withUvs,
     write(part) {
+      if (!coats && part.coats.length > 0) makeRoomForPaint();
       let [vertex, index, lineEnd] = [0, 0, 0];
       for (let run = 0; run < part.runs.length; run += 6) {
         const [atVertex = 0, newVertices = 0, atIndex = 0, newIndices = 0] =
@@ -273,6 +290,8 @@ function createShape(
         put(normals, 3 * atVertex, part.normals, 3 * vertex, 3 * newVertices);
         if (part.slots.length > 0) put(slots, atVertex, part.slots, vertex, newVertices);
         if (part.uvs.length > 0) put(uvs, 2 * atVertex, part.uvs, 2 * vertex, 2 * newVertices);
+        if (part.coats.length > 0)
+          put(coats, 4 * atVertex, part.coats, 4 * vertex, 4 * newVertices);
         put(triangles, atIndex, part.indices, index, newIndices);
         put(pairs, atLineEnd, part.lines, lineEnd, newLineEnds);
         vertex += newVertices;
@@ -284,7 +303,7 @@ function createShape(
       surface.dispose();
       lines?.dispose();
       // Three.js knows only those with which it has drawn.
-      const all = [positions, normals, slots, uvs, triangles, pairs];
+      const all = [positions, normals, slots, uvs, coats, triangles, pairs];
       for (const buffer of all) gl.deleteBuffer(buffer);
     },
   };

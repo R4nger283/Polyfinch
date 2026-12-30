@@ -47,10 +47,10 @@ fn no_tool_forgets_the_material_of_a_face() {
         }
         carry_out(&mut session, tool);
         let name = session.history().undo.unwrap().name();
-        // Two of them paint, and with the other one a side takes the place of the opposite one.
+        // Three of them paint, and with the other one a side takes the place of the opposite one.
         if matches!(
             name,
-            "mesh.setMaterial" | "mesh.setTexture" | "mesh.symmetrize"
+            "mesh.setMaterial" | "mesh.setTexture" | "mesh.setSavedMaterial" | "mesh.symmetrize"
         ) {
             continue;
         }

@@ -43,6 +43,8 @@ pub(crate) struct Faces<'a> {
 pub(super) struct Written<'a, F: Fn(u32) -> Origin> {
     pub faces: Faces<'a>,
     pub origin: F,
+    /// Whether points that go elsewhere in their own faces look there like on their old place.
+    pub keeps_paint: bool,
 }
 
 /// What counts as the same place, measured by the size of a face.
@@ -54,11 +56,11 @@ const THIN: f64 = 1e-2;
 pub(crate) type Laid = Option<Vec<DVec2>>;
 
 impl Faces<'_> {
-    fn count(&self) -> usize {
+    pub(super) fn count(&self) -> usize {
         self.starts.len().saturating_sub(1)
     }
 
-    fn face(&self, face: usize) -> &[u32] {
+    pub(super) fn face(&self, face: usize) -> &[u32] {
         let start = self.starts[face] as usize;
         &self.corners[start..self.starts[face + 1] as usize]
     }
@@ -112,6 +114,16 @@ struct OldFace<'a> {
     old: &'a Topology<'a>,
     face: u32,
     picture: Picture,
+}
+
+/// How much the corners of a face count at a place in it.
+pub(super) enum Shares {
+    /// It is this one.
+    Corner(usize),
+    /// Between two of them, so far from the first to the second.
+    Side([usize; 2], f64),
+    /// For each corner; together they may be anything but 0.
+    All(Vec<f64>),
 }
 
 struct Plane {
@@ -196,6 +208,16 @@ impl Picture {
         })
     }
 
+    /// Only for [`shares`](Self::shares).
+    pub(super) fn empty(places: &[DVec3]) -> Option<Self> {
+        Self::new(places, vec![])
+    }
+
+    /// Nothing for places beside the face.
+    pub(super) fn shares(&self, place: DVec3) -> Option<Shares> {
+        self.shares_at(self.plane.flat(place))
+    }
+
     /// The same from the corners of a mesh.
     pub(crate) fn of(places: &[DVec3], uvs: &[[f32; 2]]) -> Option<Self> {
         let uvs = uvs.iter().map(|uv| DVec2::from_array(uv.map(f64::from)));
@@ -208,13 +230,27 @@ impl Picture {
         self.between(place).unwrap_or_else(|| self.beyond(place))
     }
 
-    /// Mean value coordinates; nothing for places that are not inside.
+    /// Nothing for places that are not inside.
     fn between(&self, place: DVec2) -> Option<DVec2> {
+        let place = match self.shares_at(place)? {
+            Shares::Corner(corner) => self.uvs[corner],
+            Shares::Side([a, b], share) => self.uvs[a].lerp(self.uvs[b], share),
+            Shares::All(shares) => {
+                let parts = self.uvs.iter().zip(&shares);
+                let sum: DVec2 = parts.map(|(&uv, &share)| uv * share).sum();
+                sum / shares.iter().sum::<f64>()
+            }
+        };
+        place.is_finite().then_some(place)
+    }
+
+    /// Mean value coordinates.
+    fn shares_at(&self, place: DVec2) -> Option<Shares> {
         let count = self.flat.len();
         let near = NEAR * self.size;
         let from: Vec<_> = self.flat.iter().map(|&corner| corner - place).collect();
         if let Some(corner) = from.iter().position(|it| it.length() <= near) {
-            return Some(self.uvs[corner]);
+            return Some(Shares::Corner(corner));
         }
         let mut turned = 0.0;
         // Half the tangent of the angle in which each side is seen.
@@ -225,7 +261,7 @@ impl Picture {
             let share = (-a).dot(b - a) / (b - a).length_squared().max(f64::MIN_POSITIVE);
             let on_side = (0.0..=1.0).contains(&share) && a.lerp(b, share).length() <= near;
             if on_side {
-                return Some(self.uvs[number].lerp(self.uvs[next], share));
+                return Some(Shares::Side([number, next], share));
             }
             let (cross, dot) = (a.perp_dot(b), a.dot(b));
             turned += cross.atan2(dot);
@@ -236,16 +272,11 @@ impl Picture {
         if turned < std::f64::consts::PI {
             return None;
         }
-        let mut sum = DVec2::ZERO;
-        let mut total = 0.0;
-        for (number, a) in from.iter().enumerate() {
+        let shares = from.iter().enumerate().map(|(number, a)| {
             let before = halves[(number + count - 1) % count];
-            let weight = (before + halves[number]) / a.length();
-            sum += self.uvs[number] * weight;
-            total += weight;
-        }
-        let place = sum / total;
-        place.is_finite().then_some(place)
+            (before + halves[number]) / a.length()
+        });
+        Some(Shares::All(shares.collect()))
     }
 
     /// The picture goes on beside the face as it does inside, as straight as possible.
@@ -271,7 +302,7 @@ impl Picture {
         if place.is_finite() { place } else { shown }
     }
 
-    fn is_flat_with(&self, places: &[DVec3]) -> bool {
+    pub(super) fn is_flat_with(&self, places: &[DVec3]) -> bool {
         let mut all = places.iter();
         all.all(|&place| self.plane.height(place).abs() <= self.warp + NEAR * self.size)
     }
@@ -579,7 +610,7 @@ fn old_uv(old: &Topology<'_>, corner: u32) -> DVec2 {
 }
 
 /// How far along the way from one place to another a third one is, from 0 to 1.
-fn share_of(from: DVec3, to: DVec3, place: DVec3) -> f64 {
+pub(super) fn share_of(from: DVec3, to: DVec3, place: DVec3) -> f64 {
     let way = to - from;
     let share = (place - from).dot(way) / way.length_squared();
     if share.is_finite() {

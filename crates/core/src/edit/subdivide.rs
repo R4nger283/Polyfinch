@@ -40,14 +40,7 @@ pub(crate) fn subdivide(work: &Work, cuts: u32) -> Result<Outcome, CoreError> {
         points_on: HashMap::new(),
     };
     for &edge in &edges {
-        let ends = topology.ends(edge);
-        let [a, b] = ends.map(|point| exact(cutter.draft.point(point)));
-        let points = (1..parts).map(|step| {
-            let place = a.lerp(b, step as f64 / parts as f64);
-            cutter.draft.add_point_on(ends, place.as_vec3().into())
-        });
-        let points = points.collect();
-        cutter.points_on.insert(edge, points);
+        cutter.cut(edge, cuts + 1);
     }
 
     let mut new_faces = vec![];
@@ -101,6 +94,18 @@ pub(super) struct Cutter<'a> {
 }
 
 impl Cutter<'_> {
+    /// Into so many equal parts.
+    pub fn cut(&mut self, edge: u32, parts: u32) {
+        let ends = self.work.topology.ends(edge);
+        let [a, b] = ends.map(|point| self.place(point));
+        let points = (1..parts).map(|step| {
+            let place = a.lerp(b, f64::from(step) / f64::from(parts));
+            self.draft.add_point_on(ends, place.as_vec3().into())
+        });
+        let points = points.collect();
+        self.points_on.insert(edge, points);
+    }
+
     /// The points along the side that begins at this corner, with both ends.
     pub fn side(&self, corner: u32) -> Vec<u32> {
         let topology = self.work.topology;
@@ -160,22 +165,23 @@ impl Cutter<'_> {
         }
     }
 
-    fn place(&self, point: u32) -> DVec3 {
+    pub fn place(&self, point: u32) -> DVec3 {
         exact(self.draft.point(point))
     }
 
-    fn look(&self, face: u32) -> FaceLook {
+    pub fn look(&self, face: u32) -> FaceLook {
         self.work.topology.mesh.face_look(face as usize)
     }
 
-    fn grid(&mut self, [a, b, c, d]: [&[u32]; 4], face: u32) {
+    /// Opposite sides have as many points.
+    pub fn grid(&mut self, [a, b, c, d]: [&[u32]; 4], face: u32) {
         let look = self.look(face);
-        let count = a.len() - 1;
+        let (count, rows) = (a.len() - 1, b.len() - 1);
         let corners = [a[0], a[count], c[0], c[count]].map(|point| self.place(point));
         let mut before = a.to_vec();
-        for row in 1..=count {
-            let along = row as f64 / count as f64;
-            let line: Vec<_> = if row == count {
+        for row in 1..=rows {
+            let along = row as f64 / rows as f64;
+            let line: Vec<_> = if row == rows {
                 c.iter().rev().copied().collect()
             } else {
                 let left = corners[0].lerp(corners[3], along);
@@ -185,7 +191,7 @@ impl Cutter<'_> {
                     self.draft.add_point_in(face, place.as_vec3().into())
                 });
                 let inside: Vec<_> = inside.collect();
-                let ends = (d[count - row], b[row]);
+                let ends = (d[rows - row], b[row]);
                 [&[ends.0], &inside[..], &[ends.1]].concat()
             };
             for (low, high) in before.windows(2).zip(line.windows(2)) {
@@ -195,7 +201,8 @@ impl Cutter<'_> {
         }
     }
 
-    fn triangle(&mut self, [a, b, c]: [&[u32]; 3], face: u32) {
+    /// All sides have as many points.
+    pub fn triangle(&mut self, [a, b, c]: [&[u32]; 3], face: u32) {
         let look = self.look(face);
         let count = a.len() - 1;
         let corners = [a[0], b[0], c[0]].map(|point| self.place(point));
@@ -273,17 +280,18 @@ impl Cutter<'_> {
         }
     }
 
-    /// Whether no corner bends inwards; only then does everything stay inside the outline.
     fn bends_outwards(&self, face: u32) -> bool {
-        let topology = self.work.topology;
-        let place = |corner: u32| self.place(topology.point(corner));
-        let corners: Vec<_> = topology.corners(face).map(place).collect();
-        let normal = area_normal(&corners);
-        topology.corners(face).all(|corner| {
-            let here = place(corner);
-            let to = place(topology.next(corner)) - here;
-            let from = here - place(topology.previous(corner));
-            from.cross(to).dot(normal) >= -STRAIGHT * normal.length_squared()
-        })
+        let corners = self.work.topology.points(face).iter();
+        bends_outwards(&corners.map(|&point| self.place(point)).collect::<Vec<_>>())
     }
+}
+
+/// Whether no corner of a face bends inwards; only then does everything stay inside the outline.
+pub(super) fn bends_outwards(corners: &[DVec3]) -> bool {
+    let normal = area_normal(corners);
+    let next = corners.iter().cycle().skip(1);
+    let previous = corners.iter().cycle().skip(corners.len().saturating_sub(1));
+    let around = corners.iter().zip(next).zip(previous);
+    let mut bends = around.map(|((here, next), previous)| (*here - previous).cross(next - *here));
+    bends.all(|bend| bend.dot(normal) >= -STRAIGHT * normal.length_squared())
 }

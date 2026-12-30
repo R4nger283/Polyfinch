@@ -55,6 +55,12 @@ pub(crate) struct MeshArrays {
     #[cfg_attr(feature = "catalog", schemars(skip))]
     #[cfg_attr(test, ts(optional, as = "Option<Vec<[f32; 2]>>"))]
     uvs: Vec<[f32; 2]>,
+    /// What is painted on every point, over the colour of the material: red, green, blue and how
+    /// much it covers, each from 0 to 255. Between the points the colours go over into each other.
+    /// Left out if nothing is painted.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<[u8; 4]>>"))]
+    paint: Vec<[u8; 4]>,
     /// What it was written from, so that the words can still be changed.
     #[serde(default)]
     #[cfg_attr(feature = "catalog", schemars(skip))]
@@ -71,7 +77,7 @@ impl Serialize for MeshData {
             }
         }
 
-        let mut arrays = serializer.serialize_struct("MeshData", 9)?;
+        let mut arrays = serializer.serialize_struct("MeshData", 10)?;
         arrays.serialize_field("points", self.points())?;
         arrays.serialize_field("faces", &FaceList(self))?;
         if !self.loose_edges().is_empty() {
@@ -93,6 +99,9 @@ impl Serialize for MeshData {
         }
         if !self.uvs().is_empty() {
             arrays.serialize_field("uvs", self.uvs())?;
+        }
+        if !self.coats().is_empty() {
+            arrays.serialize_field("paint", self.coats())?;
         }
         if let Some(text) = self.text() {
             arrays.serialize_field("text", &**text)?;
@@ -120,6 +129,7 @@ impl<'de> Deserialize<'de> for MeshData {
                 false => mesh.with_slots(arrays.slots),
             })
             .and_then(|mesh| mesh.with_uvs(arrays.uvs))
+            .and_then(|mesh| mesh.with_coats(arrays.paint))
             .and_then(|mesh| mesh.with_looks(arrays.sharp, arrays.soft))
             .map(|mesh| mesh.with_text(text.map(Into::into)))
             .map_err(D::Error::custom)
@@ -247,6 +257,21 @@ mod tests {
         assert_eq!(serde_json::to_string(&mesh).unwrap(), json);
         for wrong in ["[[0,4]]", "[[1,1]]", "[[0,1,2]]", "[0]"] {
             let json = json.replace("[[0,2]]", wrong);
+            assert!(serde_json::from_str::<MeshData>(&json).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn paint_comes_along() {
+        let json = concat!(
+            r#"{"points":[[0.0,0.0,0.0],[1.0,0.0,0.0],[0.0,1.0,0.0]],"faces":[[0,1,2]],"#,
+            r#""paint":[[255,0,0,255],[0,0,0,0],[1,2,3,4]]}"#
+        );
+        let mesh: MeshData = serde_json::from_str(json).unwrap();
+        assert_eq!(mesh.coats()[2], [1, 2, 3, 4]);
+        assert_eq!(serde_json::to_string(&mesh).unwrap(), json);
+        for wrong in ["[[255,0,0,255]]", "[[0,0,0],[0,0,0],[0,0,0]]", "[0,0,256]"] {
+            let json = json.replace("[[255,0,0,255],[0,0,0,0],[1,2,3,4]]", wrong);
             assert!(serde_json::from_str::<MeshData>(&json).is_err(), "{wrong}");
         }
     }

@@ -1,7 +1,7 @@
 export * from './types';
 export type { Hints } from './hintShapes';
 export { createViewport } from './viewport';
-export { BRUSH_SIZES } from './area-select';
+export { BRUSH_SIZES } from './brush';
 export {
   DEFAULT_CAMERA,
   eyePosition,

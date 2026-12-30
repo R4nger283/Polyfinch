@@ -5,7 +5,7 @@
 //! only read.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{DAffine2, DMat3, DMat4, DQuat, DVec2, DVec3};
 use serde::Deserialize;
@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use super::draft::{Draft, MAX_MATERIALS, MAX_OBJECTS, MeshBuilder, NO_PLACE, bake};
 use super::finish::{Finish, PLAIN_MATERIAL, from_light, glow, sent_out, to_light, within};
+use super::paint::color_at;
 use super::pictures::{Ground, Outgoing, Way, is_upright, rough_and_metallic};
 use super::problem::{FilePart, ImportError, Loss};
 use super::space::{Rest, Space, Unit, UpAxis, split, to_f32, to_f64};
@@ -21,7 +22,7 @@ use super::{ExportOptions, Format, Model, base64, for_each_face};
 use crate::document::ImageId;
 use crate::error::CoreError;
 use crate::image::{Image, ImageFormat};
-use crate::material::MaterialLook;
+use crate::material::{Color, MaterialLook};
 use crate::mesh::{Bounds, MeshData};
 use crate::render::curved_normals;
 use crate::texture::{Maps, Texture, WHITE_PICTURE};
@@ -74,19 +75,24 @@ fn write(model: &Model, space: &Space, _: &ExportOptions) -> Result<Vec<u8>, Cor
         }
     }
     let covers = Covers::new(&model.finishes, &sheets, &pictures);
+    let whites = Whites::new(model);
     let mut shapes = BTreeMap::new();
     let mut meshes: Vec<Value> = Vec::new();
     let mut mesh_numbers = BTreeMap::new();
     let mut nodes = Vec::with_capacity(model.pieces.len());
     for piece in &model.pieces {
         // Copies in other colours have the same numbers under another name, unless pictures lie
-        // on them in different ways.
+        // on them in different ways. Paint says the colour of all that is around it as well.
         let covered = covers.of(&piece.finishes);
+        let below = match piece.is_painted() {
+            true => piece.colors(&model.finishes),
+            false => vec![],
+        };
         let shape = shapes
-            .entry((piece.mesh_id, covered))
-            .or_insert_with_key(|key| {
-                let slots: Vec<_> = key.1.iter().map(|&number| covers.get(number)).collect();
-                data.add_shape(&Vertices::new(piece.mesh, space, &slots))
+            .entry((piece.mesh_id, covered, below))
+            .or_insert_with_key(|(_, covered, below)| {
+                let slots: Vec<_> = covered.iter().map(|&number| covers.get(number)).collect();
+                data.add_shape(&Vertices::new(piece.mesh, space, &slots, below))
             });
         let key = (piece.mesh_id, &piece.finishes);
         let mesh = *mesh_numbers.entry(key).or_insert_with(|| {
@@ -94,11 +100,15 @@ fn write(model: &Model, space: &Space, _: &ExportOptions) -> Result<Vec<u8>, Cor
             if let Some(places) = shape.places {
                 attributes["TEXCOORD_0"] = places.into();
             }
+            if let Some(colors) = shape.colors {
+                attributes["COLOR_0"] = colors.into();
+            }
             let primitive = |&(slot, indices): &(usize, usize)| {
+                let finish = piece.finishes.get(slot).copied().unwrap_or(0);
                 json!({
                     "attributes": attributes,
                     "indices": indices,
-                    "material": piece.finishes.get(slot).copied().unwrap_or(0),
+                    "material": whites.number(finish, piece.is_painted()),
                     "mode": TRIANGLES,
                 })
             };
@@ -132,9 +142,12 @@ fn write(model: &Model, space: &Space, _: &ExportOptions) -> Result<Vec<u8>, Cor
         .iter()
         .map(|it| json!({ "bufferView": data.add_file(&it.bytes), "mimeType": it.kind }))
         .collect();
-    let materials: Vec<_> = (model.finishes.iter().zip(&sheets))
-        .map(|(finish, sheets)| material(finish, sheets.as_ref(), &numbers))
-        .collect();
+    let material = |(finish, is_white): (usize, bool)| {
+        let look = model.finishes.get(finish)?;
+        let sheets = sheets.get(finish).and_then(Option::as_ref);
+        Some(material(look, is_white, sheets, &numbers))
+    };
+    let materials: Vec<_> = whites.materials().filter_map(material).collect();
     let mut root = json!({
         "asset": { "version": "2.0", "generator": "Polyfinch" },
         "scene": 0,
@@ -305,19 +318,72 @@ impl Covers {
     }
 }
 
-fn material(finish: &Finish, sheets: Option<&Sheets>, textures: &BTreeMap<Sheet, usize>) -> Value {
+/// The colour of a painted surface is on its points, and programs multiply it with that of the
+/// material. So that has to be white there.
+struct Whites {
+    finish_count: usize,
+    /// Those that only painted things have.
+    only: BTreeSet<usize>,
+    /// Those that others have as well. They are in the file once more.
+    twice: Vec<usize>,
+}
+
+impl Whites {
+    fn new(model: &Model) -> Self {
+        let of = |is_painted: bool| -> BTreeSet<usize> {
+            let pieces = model.pieces.iter();
+            let pieces = pieces.filter(|piece| piece.is_painted() == is_painted);
+            pieces.flat_map(|piece| &piece.finishes).copied().collect()
+        };
+        let (painted, others) = (of(true), of(false));
+        Self {
+            finish_count: model.finishes.len(),
+            only: painted.difference(&others).copied().collect(),
+            twice: painted.intersection(&others).copied().collect(),
+        }
+    }
+
+    /// The finish of every material in the file, and whether it is white.
+    fn materials(&self) -> impl Iterator<Item = (usize, bool)> {
+        let all = 0..self.finish_count;
+        let all = all.map(|finish| (finish, self.only.contains(&finish)));
+        all.chain(self.twice.iter().map(|&finish| (finish, true)))
+    }
+
+    /// Which of the materials that is.
+    fn number(&self, finish: usize, is_painted: bool) -> usize {
+        match self.twice.binary_search(&finish) {
+            Ok(place) if is_painted => self.finish_count + place,
+            _ => finish,
+        }
+    }
+}
+
+fn material(
+    finish: &Finish,
+    is_white: bool,
+    sheets: Option<&Sheets>,
+    textures: &BTreeMap<Sheet, usize>,
+) -> Value {
     let Some(look) = finish.look else {
+        let color = match is_white {
+            true => [1.0; 4],
+            false => [0.58, 0.61, 0.67, 1.0],
+        };
         return json!({
             "name": finish.name,
             "pbrMetallicRoughness": {
-                "baseColorFactor": [0.58, 0.61, 0.67, 1.0],
+                "baseColorFactor": color,
                 "metallicFactor": 0.0,
                 "roughnessFactor": 0.9,
             },
             "doubleSided": true,
         });
     };
-    let [red, green, blue] = to_light(look.color);
+    let [red, green, blue] = match is_white {
+        true => [1.0; 3],
+        false => to_light(look.color),
+    };
     let mut material = json!({
         "name": finish.name,
         "pbrMetallicRoughness": {
@@ -399,6 +465,8 @@ struct Stored {
     normals: usize,
     /// Where they are in a picture.
     places: Option<usize>,
+    /// How much light they have, if there is paint.
+    colors: Option<usize>,
     /// For every slot that has faces: which one it is, and its triangles.
     indices: Vec<(usize, usize)>,
 }
@@ -410,6 +478,12 @@ impl BinaryData {
         let normals = self.add_vectors(&vertices.normals, None);
         let has_places = !vertices.places.is_empty();
         let places = has_places.then(|| self.add_vectors(&vertices.places, None));
+        let has_colors = !vertices.colors.is_empty();
+        let colors = has_colors.then(|| {
+            let light = |&color: &Color| to_light(color).map(|part| part as f32);
+            let colors: Vec<_> = vertices.colors.iter().map(light).collect();
+            self.add_vectors(&colors, None)
+        });
         let slots = vertices.indices.iter().enumerate();
         let used = slots.filter(|(_, indices)| !indices.is_empty());
         let indices = used.map(|(slot, indices)| (slot, self.add_indices(indices)));
@@ -417,6 +491,7 @@ impl BinaryData {
             positions,
             normals,
             places,
+            colors,
             indices: indices.collect(),
         }
     }
@@ -485,21 +560,24 @@ impl BinaryData {
 }
 
 /// glTF stores one normal per vertex, so a point needs a vertex for every direction in which its
-/// faces look, and for every place that it has in a picture.
+/// faces look, for every place that it has in a picture, and if it is painted for every material
+/// around it.
 #[derive(Default)]
 struct Vertices {
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
     /// From the left and from above. Empty if the mesh has none.
     places: Vec<[f32; 2]>,
+    /// Empty if nothing is painted.
+    colors: Vec<Color>,
     /// The triangles of each slot.
     indices: Vec<Vec<u32>>,
 }
 
 impl Vertices {
     /// Looks like the viewer: the same normals, and cut into the same triangles. `covers` are for
-    /// the slots of the mesh.
-    fn new(mesh: &MeshData, space: &Space, covers: &[Option<Cover>]) -> Self {
+    /// the slots of the mesh, and so are the colours `below` its paint, if there is any.
+    fn new(mesh: &MeshData, space: &Space, covers: &[Option<Cover>], below: &[Color]) -> Self {
         /// Beyond this a vertex is stored again instead of searched for: at the tip of a cone
         /// thousands of faces may meet.
         const MAX_SEARCH: usize = 8;
@@ -520,7 +598,9 @@ impl Vertices {
             own.clear();
             let slot = usize::from(mesh.slot(number));
             let cover = covers.get(slot).copied().flatten();
+            let below = below.get(slot);
             for (&point, &position) in face.iter().zip(positions) {
+                let color = below.map(|&below| color_at(mesh, point, below));
                 let curved = curved.as_ref().and_then(|all| all.get(corner));
                 let place = mesh.uvs().get(corner).map(|&place| match cover {
                     Some(cover) => cover.place(place),
@@ -535,6 +615,7 @@ impl Vertices {
                     let vertex = vertex as usize;
                     vertices.normals.get(vertex) == Some(&turned)
                         && vertices.places.get(vertex) == place.as_ref()
+                        && vertices.colors.get(vertex) == color.as_ref()
                 };
                 let found = std::iter::successors(newest, before)
                     .take(MAX_SEARCH)
@@ -545,6 +626,7 @@ impl Vertices {
                     vertices.positions.push(position);
                     vertices.normals.push(turned);
                     vertices.places.extend(place);
+                    vertices.colors.extend(color);
                     previous.push(newest);
                     if let Some(latest) = latest.get_mut(point as usize) {
                         *latest = Some(vertex);
@@ -972,9 +1054,20 @@ impl Material {
         self.textures().into_iter().find_map(Shown::of)
     }
 
+    /// How much light of each colour it sends back, and how solid it is.
+    fn base(&self) -> [f64; 4] {
+        let glossy = self.extensions.as_ref().and_then(|it| it.glossy.as_ref());
+        let color = match (glossy, &self.pbr_metallic_roughness) {
+            (Some(glossy), _) => &glossy.diffuse_factor,
+            (None, Some(metallic)) => &metallic.base_color_factor,
+            (None, None) => return [1.0; 4],
+        };
+        color.or([1.0; 4])
+    }
+
     /// Without its pictures. Those that nobody can show are only noticed: what they belong to is
-    /// wrong without them.
-    fn look(&self, has_both: bool, has_glow: bool) -> MaterialLook {
+    /// wrong without them. With a `color` it has that one instead of its own.
+    fn look(&self, has_both: bool, has_glow: bool, color: Option<Color>) -> MaterialLook {
         let usual = MaterialLook::default();
         let no_metal = Metallic::default();
         let metallic = self.pbr_metallic_roughness.as_ref().unwrap_or(&no_metal);
@@ -991,9 +1084,7 @@ impl Material {
                 (metal as f32, roughness as f32)
             }
         };
-        let mut color = metallic.base_color_factor.or([1.0; 4]);
         if let Some(glossy) = &extensions.glossy {
-            color = glossy.diffuse_factor.or([1.0; 4]);
             metal = 0.0;
             let [gloss] = glossy.glossiness_factor.or([1.0]);
             roughness = match glossy.specular_glossiness_texture {
@@ -1001,8 +1092,8 @@ impl Material {
                 None => (1.0 - gloss) as f32,
             };
         }
-        let [red, green, blue, alpha] = color;
-        let color = from_light([red, green, blue]);
+        let [red, green, blue, alpha] = self.base();
+        let color = color.unwrap_or_else(|| from_light([red, green, blue]));
         let is_blended = self.alpha_mode.as_deref() == Some("BLEND");
         let alpha = if is_blended { within(alpha, 1.0) } else { 1.0 };
         let transmission = extensions.transmission.as_ref();
@@ -1185,9 +1276,6 @@ impl Root<'_> {
             required().filter(is_unknown).count(),
         );
 
-        let primitives = self.meshes.iter().flat_map(|mesh| &mesh.primitives);
-        let colored = primitives.filter(|primitive| primitive.attributes.color.is_some());
-        draft.lose(Loss::Materials, colored.count());
         draft.lose(Loss::Skins, self.skins.total);
         draft.lose(Loss::Animations, self.animations.total);
         // Every primitive of a mesh lists the same shapes.
@@ -1318,6 +1406,16 @@ impl<const W: usize> Numbers<'_, W> {
     }
 }
 
+impl<const W: usize> Numbers<'_, W> {
+    /// Some programs forget to say that whole numbers stand for fractions.
+    fn into_fractions(self) -> Self {
+        Self {
+            normalized: true,
+            ..self
+        }
+    }
+}
+
 impl Numbers<'_, 1> {
     fn get_index(&self, index: usize) -> Option<usize> {
         self.get(index).map(|[value]| value as usize)
@@ -1399,7 +1497,8 @@ impl File<'_> {
         let kind = match W {
             1 => "SCALAR",
             2 => "VEC2",
-            _ => "VEC3",
+            3 => "VEC3",
+            _ => "VEC4",
         };
         let component = Component::new(accessor.component_type)
             .filter(|_| accessor.kind == kind)
@@ -1463,21 +1562,43 @@ impl File<'_> {
                 _ => return Err(damaged),
             }
         }
-        let looks = builder.palette.iter().copied().flatten().collect();
+        let colors = builder.settle_colors();
+        let looks = builder.palette.iter().zip(colors);
+        let looks = looks.filter_map(|(&look, color)| Some((look?, color)));
+        let looks = looks.collect();
         let mesh = draft.finish_mesh(builder)?;
         Ok(Read { mesh, looks })
     }
 
+    /// How much red, green and blue light each vertex has, from 0 to 1. `None` if it is damaged.
+    fn light(&self, index: u32) -> Option<impl Fn(usize) -> Option<[f64; 3]>> {
+        let three = self.numbers::<3>(index).ok().map(Numbers::into_fractions);
+        // The last one says how solid it is there.
+        let four = self.numbers::<4>(index).ok().map(Numbers::into_fractions);
+        let light = move |vertex| match (&three, &four) {
+            (Some(light), _) => light.get(vertex),
+            (None, Some(light)) => light
+                .get(vertex)
+                .map(|[red, green, blue, _]| [red, green, blue]),
+            (None, None) => None,
+        };
+        light(0).is_some().then_some(light)
+    }
+
     /// The number that a material has in the draft. A wrong one is no reason to refuse a file: the
-    /// shape is still there. `images` are the pictures that were wanted so far.
+    /// shape is still there. `color` is what the vertices say instead of it, and `images` are the
+    /// pictures that were wanted so far.
     fn material(
         &self,
-        number: u32,
+        number: Option<u32>,
+        color: Option<Color>,
         images: Option<&mut BTreeMap<u32, Option<ImageId>>>,
         draft: &mut Draft,
     ) -> Option<u32> {
-        let material = self.root.materials.get(number as usize);
-        let material = material.filter(|material| !material.is_plain())?;
+        let material = number.and_then(|number| self.root.materials.get(number as usize));
+        let Some(material) = material.filter(|material| !material.is_plain()) else {
+            return draft.in_color(None, color?);
+        };
         let mut found = [None; 4];
         if let (Some(images), Some(first)) = (images, material.shown()) {
             for (value, image) in material.textures().into_iter().zip(&mut found) {
@@ -1515,7 +1636,7 @@ impl File<'_> {
             material.name.as_deref().unwrap_or_default(),
             MaterialLook {
                 texture,
-                ..material.look(both.is_some(), glow.is_some())
+                ..material.look(both.is_some(), glow.is_some(), color)
             },
         )
     }
@@ -1552,6 +1673,12 @@ impl File<'_> {
         let shown = self.root.places(primitive);
         let shown =
             shown.and_then(|(index, placing)| Some((self.numbers::<2>(index).ok()?, placing)));
+        let light = primitive.attributes.color.map(|index| self.light(index));
+        draft.lose(Loss::Materials, matches!(light, Some(None)).into());
+        let light = light.flatten();
+        let own = primitive.material;
+        let own = own.and_then(|number| self.root.materials.get(number as usize));
+        let own = own.map_or([1.0; 4], Material::base);
         let corner_count = indices.as_ref().map_or(positions.count, |(_, i)| i.count);
         let triangle_count = if mode == TRIANGLES {
             corner_count / 3
@@ -1571,6 +1698,7 @@ impl File<'_> {
             };
             let mut face = [0; 3];
             builder.places.clear();
+            builder.colors.clear();
             for (point, corner) in face.iter_mut().zip(corners) {
                 let vertex = match &indices {
                     Some((index, numbers)) => numbers
@@ -1591,6 +1719,12 @@ impl File<'_> {
                     let place = place.map(|place| placing.transform_point2(place.into()));
                     let place = place.map(|place| [place.x as f32, (1.0 - place.y) as f32]);
                     builder.places.push(place.unwrap_or(NO_PLACE));
+                }
+                if let Some(light) = &light {
+                    // The material only lets a part of it through.
+                    let light = light(vertex);
+                    let light = light.map(|light| std::array::from_fn(|at| light[at] * own[at]));
+                    builder.colors.push(light.map(from_light));
                 }
             }
             builder.face(&face);
@@ -1705,8 +1839,8 @@ struct Twins {
 
 struct Read {
     mesh: MeshData,
-    /// For every slot the part that shows its material.
-    looks: Vec<u32>,
+    /// For every slot the part that shows its material, and its colour if the vertices have one.
+    looks: Vec<(u32, Option<Color>)>,
 }
 
 /// What has been made of the meshes of the file so far. Nodes with the same mesh share the
@@ -1717,8 +1851,9 @@ struct Meshes {
     /// Which of these each mesh of the file belongs to.
     numbers: Vec<usize>,
     /// The number in the draft of each material that something has, with its picture and without:
-    /// a part that does not say where it is in the picture cannot show it.
-    materials: BTreeMap<(u32, bool), Option<u32>>,
+    /// a part that does not say where it is in the picture cannot show it. The colour is there if
+    /// the vertices say it.
+    materials: BTreeMap<(Option<u32>, bool, Option<Color>), Option<u32>>,
     /// The same for the pictures on them.
     images: BTreeMap<u32, Option<ImageId>>,
     /// By number of the twins and whether they are mirrored.
@@ -1733,7 +1868,10 @@ impl Meshes {
                 let places = root.places(part);
                 let places = places
                     .map(|(index, placing)| (index, placing.to_cols_array().map(f64::to_bits)));
-                (part.attributes.position, part.indices, part.mode, places)
+                // What the vertices look like depends on what they are made of.
+                let colors = part.attributes.color.map(|index| (index, part.material));
+                let shape = (part.attributes.position, part.indices, part.mode);
+                (shape, places, colors)
             };
             let faces = mesh.primitives.iter().map(faces).collect();
             alike.entry(faces).or_default().push(number);
@@ -1787,13 +1925,14 @@ impl Meshes {
             empty => empty.insert(file.mesh(number, &twins.looks, draft)?),
         };
         let mut palette = Vec::with_capacity(read.looks.len());
-        for &part in &read.looks {
+        for &(part, color) in &read.looks {
             let part = own.primitives.get(part as usize);
             palette.push(part.and_then(|part| {
                 let has_places = file.root.places(part).is_some();
-                let known = self.materials.entry((part.material?, has_places));
+                let key = (part.material, has_places, color);
                 let images = has_places.then_some(&mut self.images);
-                *known.or_insert_with_key(|key| file.material(key.0, images, draft))
+                let material = || file.material(part.material, color, images, draft);
+                *self.materials.entry(key).or_insert_with(material)
             }));
         }
 
@@ -1849,11 +1988,10 @@ pub(super) fn sample_text() -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
     use super::super::pictures::{pixels, see_through};
     use super::super::tests::{
-        export_options, flag, import_options, looks, open, painted_cubes, short_names,
+        export_options, flag, import_options, looks, open, painted_cubes, seen, short_names,
+        spheres_with_paint,
     };
     use super::super::{for_each_triangle, import};
     use super::*;
@@ -1966,7 +2104,7 @@ mod tests {
         for mesh in [flag(), cone, smooth, marked] {
             let shown = crate::render::RenderBuffers::from_mesh(&mesh);
             let space = Space::new(Unit::Metre, UpAxis::Z);
-            let written = Vertices::new(&mesh, &space, &[]);
+            let written = Vertices::new(&mesh, &space, &[], &[]);
             let corners = |indices: &[u32], positions: &[f32], normals: &[f32]| -> Vec<Vec<f32>> {
                 let vertex = |&index: &u32| {
                     let range = index as usize * 3..index as usize * 3 + 3;
@@ -1995,7 +2133,7 @@ mod tests {
         let mesh = shape.mesh().unwrap();
         let count = |mesh: &MeshData| {
             let space = Space::new(Unit::Metre, UpAxis::Z);
-            Vertices::new(mesh, &space, &[]).positions.len()
+            Vertices::new(mesh, &space, &[], &[]).positions.len()
         };
         let smooth = mesh.with_smooth(vec![true; 14]).unwrap();
         // One for the side and one for the lid; without sharp rims one for both.
@@ -2013,7 +2151,7 @@ mod tests {
         };
         let space = Space::new(Unit::Metre, UpAxis::Y);
         let count = |shape: Shape| {
-            Vertices::new(&shape.mesh().unwrap(), &space, &[])
+            Vertices::new(&shape.mesh().unwrap(), &space, &[], &[])
                 .positions
                 .len()
         };
@@ -2054,6 +2192,96 @@ mod tests {
                 assert!(gap < 1e-6, "{u} {v} is not {expected:?}");
             }
         }
+    }
+
+    #[test]
+    fn painted_things_have_white_materials_and_come_back_with_their_own() {
+        let document = spheres_with_paint();
+        let bytes = document.export(&export_options("gltf")).unwrap();
+        let (json, _) = json_and_binary(&bytes);
+        let materials = json["materials"].as_array().unwrap();
+        let names: Vec<_> = materials.iter().map(|it| it["name"].as_str()).collect();
+        // The red one is there once with its colour and once without.
+        let red = Some("Kırmızı");
+        assert_eq!(names, [red, Some(PLAIN_MATERIAL), red]);
+        let color = |at: usize| &materials[at]["pbrMetallicRoughness"]["baseColorFactor"];
+        let white = json!([1.0, 1.0, 1.0, 1.0]);
+        assert_ne!(color(0), &white);
+        assert_eq!((color(1), color(2)), (&white, &white));
+        assert_eq!(
+            materials[0]["emissiveFactor"],
+            materials[2]["emissiveFactor"]
+        );
+        for (mesh, material) in [2, 1, 0].into_iter().enumerate() {
+            let part = &json["meshes"][mesh]["primitives"][0];
+            assert_eq!(part["material"], material);
+            assert_eq!(part["attributes"]["COLOR_0"].is_null(), mesh == 2);
+        }
+
+        let (back, warnings) = open(&bytes, "gltf");
+        assert_eq!(warnings, []);
+        // What most points look like is the material again, and the rest is paint.
+        assert_eq!(looks(&back), looks(&document));
+        assert_eq!(seen(&back), seen(&document));
+        assert_eq!(back.materials().count(), 1);
+        let coats = |document: &Document, at: usize| {
+            let id = document.object_ids().nth(at).unwrap();
+            let coats = document.mesh_of(id).unwrap().coats();
+            coats.iter().filter(|&&coat| coat != [0; 4]).count()
+        };
+        for at in 0..3 {
+            assert_eq!(coats(&back, at), coats(&document, at));
+        }
+    }
+
+    #[test]
+    fn colours_of_vertices_are_light_in_any_kind_of_number() {
+        // Red, red and half as much light, with a fourth number for how solid it is.
+        let read = |kind: &str, component: u32, data: &[u8], factor: Value| {
+            let bytes = changed(|json| {
+                let uri = format!("data:;base64,{}", base64::encode(data));
+                let length = data.len();
+                json["buffers"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({ "uri": uri, "byteLength": length }));
+                json["bufferViews"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({ "buffer": 1, "byteLength": length }));
+                json["accessors"].as_array_mut().unwrap().push(json!({
+                    "bufferView": 2, "componentType": component, "count": 3, "type": kind,
+                }));
+                json["materials"] = json!([{ "pbrMetallicRoughness": {
+                    "baseColorFactor": factor, "metallicFactor": 0.0,
+                } }]);
+                json["meshes"][0]["primitives"][0]["material"] = 0.into();
+                json["meshes"][0]["primitives"][0]["attributes"]["COLOR_0"] = 2.into();
+            });
+            let (document, warnings) = open(&bytes, "gltf");
+            assert_eq!(warnings, []);
+            let id = document.object_ids().next().unwrap();
+            let material = document.palette_of(id).unwrap().material(0).unwrap();
+            let color = document.material(material).unwrap().look.color.0;
+            let coats = document.mesh_of(id).unwrap().coats();
+            let painted: Vec<_> = coats.iter().copied().filter(|it| it[3] > 0).collect();
+            (color, painted)
+        };
+        let red = [255, 0, 0];
+        let half = vec![[188, 0, 0, 255]];
+        let bytes = [255, 0, 0, 9, 255, 0, 0, 9, 128, 0, 0, 9];
+        assert_eq!(read("VEC4", 5121, &bytes, json!([1, 1, 1, 1])), (red, half));
+        let floats = [1.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.5, 0.0, 0.0];
+        let floats = floats.map(f32::to_le_bytes);
+        let half = vec![[188, 0, 0, 255]];
+        let white = json!([1, 1, 1, 1]);
+        assert_eq!(
+            read("VEC3", 5126, floats.as_flattened(), white),
+            (red, half)
+        );
+        // The material lets only half of it through.
+        let (color, painted) = read("VEC3", 5126, floats.as_flattened(), json!([0.5, 1, 1, 1]));
+        assert_eq!((color, painted), ([188, 0, 0], vec![[137, 0, 0, 255]]));
     }
 
     #[test]
@@ -2638,6 +2866,8 @@ mod tests {
                 .unwrap()
                 .push(json!({ "mesh": 1 }));
             json["scenes"][0]["nodes"] = json!([0, 1]);
+            // The colours of the points, and it has none.
+            json["meshes"][0]["primitives"][0]["attributes"]["COLOR_0"] = 1.into();
             json["meshes"].as_array_mut().unwrap().push(json!({ "primitives": [
                 { "attributes": { "POSITION": 0, "COLOR_0": 0 }, "mode": 0, "targets": [{}, {}] },
             ]}));
@@ -2645,7 +2875,6 @@ mod tests {
         let expected = [
             ("looseParts", 1),
             ("emptyObjects", 1),
-            // The colours of the points.
             ("materials", 1),
             ("textures", 1),
             ("skins", 1),

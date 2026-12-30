@@ -20,7 +20,7 @@ function pickerThatFinds(hit: ElementHit | null, edited = true) {
     elementQuery: () => hit,
     loopQuery: () => hit,
     execute(command) {
-      done.push(command);
+      if ('params' in command) done.push(command);
       return change;
     },
   };

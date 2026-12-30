@@ -3,6 +3,7 @@ import {
   type Command,
   type CoreSession,
   type MapKind,
+  type SavedPaint,
   type Surfaces,
 } from '../../session';
 import { fitPicture, type PictureUse } from '../../viewport';
@@ -53,7 +54,7 @@ export async function usable(
  * Before a command that may put a picture on something: the surface is laid out flat for it, which
  * can take seconds. `name` is that of the picture or the material.
  */
-export const prepared = (session: CoreSession, command: Command, name: string) =>
+export const prepared = (session: CoreSession, command: Command | SavedPaint, name: string) =>
   withJob('layingOut', name, async (control) => {
     await session.prepare(command, control);
   });

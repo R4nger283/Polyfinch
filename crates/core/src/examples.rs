@@ -1,26 +1,58 @@
 //! A small scene and one working example of every command. The tests use them, and the catalogue
 //! shows them to other programs: whoever adds a command has to add its example here.
 
+use std::sync::Arc;
+
 use crate::arrange::{AlignTo, Axis};
+use crate::clip::Clip;
 use crate::command::{Command, ImportedMaterial, ImportedObject};
 use crate::document::{Document, GroupId, ObjectId};
 use crate::edit::{
     AxisSide, BisectKeep, Combining, ElementKind, ElementTrait, Elements, ExtrudeWay, Falloff,
-    KnifePlace, MergeAt, OriginAt, Repair, SelectBy, SelectHow, SimilarBy, Soft, TriangleWay,
+    KnifePlace, MergeAt, OriginAt, Repair, SelectBy, SelectHow, Sight, SimilarBy, Soft,
+    TriangleWay,
 };
 use crate::error::CoreError;
 use crate::frames::Around;
-use crate::image::{Facing, ImageBytes, ImageDepth, ImageLook};
+use crate::image::{Facing, Image, ImageBytes, ImageDepth, ImageLook};
 use crate::material::{Color, MaterialId, MaterialLook, Paint};
 use crate::modifiers::{Beside, End, Modifier, WallSide};
 use crate::outline::{Outline, OutlineBody};
+use crate::picking::Ray;
+use crate::screen::ScreenView;
 use crate::shapes::Shape;
 use crate::surfaces::{Footing, Side};
 use crate::text::{Text, TextAlign};
+use crate::texture::{Maps, Texture};
 use crate::transform::Transform;
 use crate::unwrap::Layout;
 
 const CUBE: Shape = Shape::Cube { size: 1.0 };
+
+/// 20 m x 10 m around the origin, on 200 x 100 pixels.
+const FROM_ABOVE: ScreenView = {
+    const DOWN: [f64; 3] = [0.0, 0.0, -1.0];
+    const fn ray(x: f64, y: f64) -> Ray {
+        Ray {
+            origin: [x, y, 50.0],
+            direction: DOWN,
+        }
+    }
+    ScreenView {
+        corners: [
+            ray(-10.0, 5.0),
+            ray(10.0, 5.0),
+            ray(10.0, -5.0),
+            ray(-10.0, -5.0),
+        ],
+        size: [200.0, 100.0],
+        sight: Sight {
+            eye: None,
+            direction: DOWN,
+            through: false,
+        },
+    }
+};
 
 /// Five cubes. The first two are a group, and the third one follows the first.
 pub(crate) fn scene() -> Result<(Document, [ObjectId; 5], GroupId), CoreError> {
@@ -69,6 +101,25 @@ pub(crate) fn import_command(count: usize) -> Result<Command, CoreError> {
         images: vec![],
         group: (count > 1).then(|| "Roofs".into()),
     })
+}
+
+/// A red one with a picture that is 20 cm wide.
+pub(crate) fn saved_material() -> Result<Clip, CoreError> {
+    let mut document = Document::default();
+    let image = document.add_image(Arc::new(Image::new(ImageBytes::from(PIXEL))?));
+    let texture = Texture {
+        image,
+        size: [0.2; 2],
+        turn: 0.0,
+        shift: [0.0; 2],
+        maps: Maps::default(),
+    };
+    let look = MaterialLook {
+        texture: Some(texture),
+        ..RED
+    };
+    document.new_material(None, look)?;
+    Ok(document.into())
 }
 
 /// A PNG of one grey pixel.
@@ -483,9 +534,26 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
             data: ImageBytes::from(PIXEL),
             map: None,
         },
+        Command::PaintPoints {
+            object,
+            view: FROM_ABOVE,
+            path: vec![[95.0, 50.0], [105.0, 52.5]],
+            radius: 20.0,
+            strength: 0.8,
+            color: Some(Color([0x2e, 0x7d, 0x32])),
+        },
+        Command::PaintObjectsSaved {
+            objects: vec![table, seat],
+            clip: saved_material()?,
+            name: "Rust".into(),
+        },
         Command::UnwrapObjects {
             objects: vec![table, seat],
             layout: Layout::Square,
+        },
+        Command::RefineObjects {
+            objects: vec![table, seat],
+            spacing: 0.1,
         },
         Command::RepairObjects {
             objects: vec![table],
@@ -751,6 +819,11 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
         Command::TextureFaces {
             data: ImageBytes::from(PIXEL),
             map: None,
+            faces: None,
+        },
+        Command::PaintFacesSaved {
+            clip: saved_material()?,
+            name: "Rust".into(),
             faces: None,
         },
         Command::MarkSharp { sharp: true },

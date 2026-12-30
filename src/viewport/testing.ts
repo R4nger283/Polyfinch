@@ -7,7 +7,7 @@ import type { GraphicsMemory } from './shapes';
 export function graphicsMemory() {
   const names = {
     ...{ COPY_WRITE_BUFFER: 1, ELEMENT_ARRAY_BUFFER: 2, VERTEX_ARRAY_BINDING: 3 },
-    ...{ STATIC_DRAW: 4, FLOAT: 5, UNSIGNED_INT: 6 },
+    ...{ STATIC_DRAW: 4, FLOAT: 5, UNSIGNED_INT: 6, UNSIGNED_BYTE: 7 },
   };
   const forIndices = names.ELEMENT_ARRAY_BUFFER;
   const buffers = new Map<WebGLBuffer, ArrayBuffer>();
@@ -40,14 +40,14 @@ export function graphicsMemory() {
       bufferSubData(
         place: number,
         at: number,
-        numbers: Float32Array | Uint32Array,
+        numbers: Float32Array | Uint32Array | Uint8Array,
         from: number,
         count: number,
       ) {
         const buffer = buffers.get(bound.get(place) ?? {});
         if (!buffer) throw new Error('no buffer to write to');
-        const Numbers = numbers instanceof Float32Array ? Float32Array : Uint32Array;
-        new Numbers(buffer, at, count).set(numbers.subarray(from, from + count));
+        const Numbers = [Float32Array, Uint32Array].find((it) => numbers instanceof it);
+        new (Numbers ?? Uint8Array)(buffer, at, count).set(numbers.subarray(from, from + count));
         memory.sent += count;
       },
       deleteBuffer(buffer: WebGLBuffer | null) {
@@ -58,6 +58,7 @@ export function graphicsMemory() {
       const { buffer, type } = attribute as GLBufferAttribute;
       const bytes = buffers.get(buffer);
       if (!bytes) throw new Error('the buffer is gone');
+      if (type === memory.gl.UNSIGNED_BYTE) return [...new Uint8Array(bytes)];
       return [...(type === memory.gl.FLOAT ? new Float32Array(bytes) : new Uint32Array(bytes))];
     },
     /** Everything that a geometry draws with, by name. */

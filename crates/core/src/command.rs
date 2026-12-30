@@ -16,17 +16,19 @@ use crate::clip::{Clip, Geometry};
 use crate::document::{Document, GroupId, ImageId, MAX_NAME_LENGTH, Object, ObjectId, ObjectName};
 use crate::edit::{
     self, AxisSide, BisectKeep, Combining, ElementKind, ElementTrait, Elements, ExtrudeWay,
-    KnifePlace, MergeAt, OriginAt, Repair, SelectBy, SelectHow, SimilarBy, Soft, TriangleWay,
+    KnifePlace, MergeAt, OriginAt, Repair, SelectBy, SelectHow, SimilarBy, Soft, Stroke,
+    TriangleWay,
 };
 use crate::error::CoreError;
 use crate::frames::{self, Around, Axes};
 use crate::image::{self, Facing, Image, ImageBytes, ImageDepth, ImageError, ImageLook, NewImage};
 use crate::io::{ImportError, MAX_MATERIALS, MAX_OBJECTS, new_material};
-use crate::material::{MaterialId, MaterialLook, Paint};
+use crate::material::{Color, MATERIAL_NAME, MaterialId, MaterialLook, Paint};
 use crate::mesh::MeshData;
 use crate::modifiers::{self, Modifier};
 use crate::outline::{self, Outline};
 use crate::relations::{GROUP_NAME, Group};
+use crate::screen::ScreenView;
 use crate::shapes::{SIZE_RANGE, Shape};
 use crate::surfaces::{self, Footing, Side};
 use crate::text::{self, Text, TextAlign, TextChange};
@@ -637,6 +639,45 @@ pub enum Command {
         #[cfg_attr(test, ts(optional))]
         map: Option<MapKind>,
     },
+    /// Paints an object by hand, with a round brush that moves over the screen. The paint lies on
+    /// the points, over the colour of the material; between them one colour goes over into the
+    /// other, so it needs an object with enough of them. In one stroke each point is painted once.
+    /// Linked copies are painted as well.
+    // Not in the catalogue: nobody would describe a view by hand. `object.import` takes paint.
+    #[serde(rename = "object.paint")]
+    #[cfg_attr(feature = "catalog", schemars(skip))]
+    PaintPoints {
+        object: ObjectId,
+        /// How the user sees it. What the object hides of itself is not painted, unless one can
+        /// look through it.
+        view: ScreenView,
+        /// The way of the middle of the brush, 1 to 4096 places like those of an area on the
+        /// screen; a single one is a dab.
+        path: Vec<[f64; 2]>,
+        /// Greater than 0, in the unit of the size of the view.
+        radius: f64,
+        /// How much the paint covers in the middle of the brush, up to 1 for all of what is below.
+        strength: f32,
+        /// Without one the brush takes paint off.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        color: Option<Color>,
+    },
+    /// Paints whole objects with a material that the user has kept for all projects. A picture on
+    /// it has its real size, or is smaller on what is smaller than that. Linked copies keep their
+    /// own look.
+    #[serde(rename = "object.setSavedMaterial")]
+    #[cfg_attr(feature = "catalog", schemars(skip))]
+    PaintObjectsSaved {
+        /// At least one.
+        objects: Vec<ObjectId>,
+        /// Made by `Session::material_in`.
+        #[cfg_attr(test, ts(type = "unknown"))]
+        clip: Clip,
+        /// What the user calls it: at most 100 characters. An empty text leaves the name that is
+        /// in the file.
+        name: String,
+    },
     /// Lays the surface of whole objects out flat again, like a paper model that is unfolded, for
     /// the pictures on it. That happens by itself the first time; this is for a shape that has
     /// changed much since. It is cut where it bends sharply or could not be laid flat, all at one
@@ -647,6 +688,18 @@ pub enum Command {
         /// At least one.
         objects: Vec<ObjectId>,
         layout: Layout,
+    },
+    /// Divides the surface of whole objects evenly, so that there are points everywhere that can
+    /// be painted (`object.paint`) or pulled. What looks curved also becomes rounder. Works on
+    /// their own geometry, below effects; linked copies change along, as finely as the largest of
+    /// those that were named needs it.
+    #[serde(rename = "object.refine")]
+    RefineObjects {
+        /// At least one. Those that are fine enough stay as they are.
+        objects: Vec<ObjectId>,
+        /// About how far apart the points are at most, in metres, greater than 0. Nothing is
+        /// divided into more than 4 million faces.
+        spacing: f32,
     },
     /// Repairs whole objects that are to be solid bodies, for example to be printed. Works on
     /// their own geometry, below effects; linked copies change along.
@@ -1230,6 +1283,22 @@ pub enum Command {
         #[cfg_attr(test, ts(optional))]
         faces: Option<Vec<u32>>,
     },
+    /// Paints the selected faces, or all if none is selected, with a material that the user has
+    /// kept for all projects. The others keep what they have. Linked copies have the same faces, so
+    /// they are painted too.
+    #[serde(rename = "mesh.setSavedMaterial")]
+    #[cfg_attr(feature = "catalog", schemars(skip))]
+    PaintFacesSaved {
+        /// Made by `Session::material_in`.
+        #[cfg_attr(test, ts(type = "unknown"))]
+        clip: Clip,
+        /// What the user calls it, like in `object.setSavedMaterial`.
+        name: String,
+        /// These faces instead of the selected ones, whether they are selected or not.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        faces: Option<Vec<u32>>,
+    },
     /// Smooth surfaces end at the selected edges, as if the shape had a crease there, or go on
     /// across them, however much they bend. With faces selected, their outline becomes sharp, so
     /// that they look like one surface of their own. Flat faces show no difference.
@@ -1310,7 +1379,10 @@ impl Command {
             Self::RemoveMaterial { .. } => "material.remove",
             Self::PaintObjects { .. } => "object.setMaterial",
             Self::TextureObjects { .. } => "object.setTexture",
+            Self::PaintPoints { .. } => "object.paint",
+            Self::PaintObjectsSaved { .. } => "object.setSavedMaterial",
             Self::UnwrapObjects { .. } => "object.unwrap",
+            Self::RefineObjects { .. } => "object.refine",
             Self::RepairObjects { .. } => "object.repair",
             Self::AddModifier { .. } => "modifier.add",
             Self::SetModifier { .. } => "modifier.set",
@@ -1367,6 +1439,7 @@ impl Command {
             Self::SetFacesSmooth { .. } => "mesh.setSmooth",
             Self::PaintFaces { .. } => "mesh.setMaterial",
             Self::TextureFaces { .. } => "mesh.setTexture",
+            Self::PaintFacesSaved { .. } => "mesh.setSavedMaterial",
             Self::MarkSharp { .. } => "mesh.markSharp",
             Self::SeparateFaces {} => "mesh.separate",
             Self::SetSelection { .. } => "selection.set",
@@ -1442,6 +1515,16 @@ impl Command {
                 name: name.clone(),
                 offset: *offset,
             },
+            Self::PaintObjectsSaved { objects, name, .. } => Self::PaintObjectsSaved {
+                objects: objects.clone(),
+                clip: Clip::default(),
+                name: name.clone(),
+            },
+            Self::PaintFacesSaved { name, faces, .. } => Self::PaintFacesSaved {
+                clip: Clip::default(),
+                name: name.clone(),
+                faces: faces.clone(),
+            },
             Self::AddImage { .. } | Self::TextureObjects { .. } | Self::TextureFaces { .. } => {
                 let mut light = self.clone();
                 if let Self::AddImage { data, .. }
@@ -1469,6 +1552,11 @@ impl Command {
                 let meshes = clip.document().meshes();
                 meshes.map(|(_, mesh)| size(mesh)).sum()
             }
+            // A line has room for one picture, and there can be five.
+            Self::PaintObjectsSaved { clip, .. } | Self::PaintFacesSaved { clip, .. } => {
+                let more = clip.document().images().skip(1);
+                more.map(|(_, image)| image.bytes().len()).sum()
+            }
             _ => 0,
         }
     }
@@ -1482,6 +1570,8 @@ impl Command {
                 | Self::AddImage { .. }
                 | Self::TextureObjects { .. }
                 | Self::TextureFaces { .. }
+                | Self::PaintObjectsSaved { .. }
+                | Self::PaintFacesSaved { .. }
         )
     }
 
@@ -1541,6 +1631,19 @@ impl Command {
         }
     }
 
+    /// The objects that it is going to divide evenly, and how far apart their points will be. Like
+    /// [`lays_out`](Self::lays_out).
+    pub(crate) fn refines(
+        &self,
+        document: &Document,
+    ) -> Result<Option<(BTreeSet<ObjectId>, f32)>, CoreError> {
+        let Self::RefineObjects { objects, spacing } = self else {
+            return Ok(None);
+        };
+        let ids = document.without_cards(targets(document, objects)?)?;
+        Ok(Some((ids, *spacing)))
+    }
+
     /// The objects whose surface it is going to lay out flat, and how. That takes long for large
     /// ones, so somebody may want to do it beforehand. What is missing here is only slow.
     pub(crate) fn lays_out(
@@ -1558,6 +1661,13 @@ impl Command {
                 document.without_places(ids)?
             }
             Self::TextureFaces { .. } => document.without_places(edited()?)?,
+            Self::PaintObjectsSaved { objects, clip, .. } if clip.has_texture() => {
+                let ids = document.without_cards(targets(document, objects)?)?;
+                document.without_places(ids)?
+            }
+            Self::PaintFacesSaved { clip, .. } if clip.has_texture() => {
+                document.without_places(edited()?)?
+            }
             Self::PaintObjects { objects, paint } => {
                 let ids = document.without_cards(targets(document, objects)?)?;
                 document.without_places_for(*paint, ids)?
@@ -1882,10 +1992,7 @@ impl Command {
                 document.material_mut(*material)?.look = document.checked_look(*look)?;
             }
             Self::RenameMaterial { material, text } => {
-                let mut name = ObjectName {
-                    custom: custom_name(text)?,
-                    ..document.material(*material)?.name.clone()
-                };
+                let mut name = ObjectName::new(MATERIAL_NAME, custom_name(text)?);
                 name.number = document.free_material_number(&name, Some(*material));
                 document.material_mut(*material)?.name = name;
             }
@@ -1898,9 +2005,39 @@ impl Command {
                 let ids = document.without_cards(targets(document, objects)?)?;
                 document.texture_objects(&ids, Image::new(data.clone())?, *map)?;
             }
+            Self::PaintPoints {
+                object,
+                view,
+                path,
+                radius,
+                strength,
+                color,
+            } => {
+                let stroke = Stroke {
+                    view: *view,
+                    path,
+                    radius: *radius,
+                    strength: *strength,
+                    color: *color,
+                };
+                edit::paint(document, *object, &stroke)?;
+            }
+            Self::PaintObjectsSaved {
+                objects,
+                clip,
+                name,
+            } => {
+                let ids = document.without_cards(targets(document, objects)?)?;
+                document.paint_objects_saved(&ids, clip, custom_name(name)?)?;
+            }
             Self::UnwrapObjects { .. } => {
                 let (ids, layout) = self.lays_out(document)?;
                 unwrap::lay_out(document, &ids, layout)?;
+            }
+            Self::RefineObjects { .. } => {
+                if let Some((ids, spacing)) = self.refines(document)? {
+                    edit::refine(document, &ids, spacing)?;
+                }
             }
             Self::RepairObjects { objects, repair } => {
                 let ids = document.without_cards(targets(document, objects)?)?;
@@ -2089,6 +2226,9 @@ impl Command {
             Self::PaintFaces { paint, faces } => document.paint_faces(*paint, faces.as_deref())?,
             Self::TextureFaces { data, map, faces } => {
                 document.texture_faces(Image::new(data.clone())?, *map, faces.as_deref())?;
+            }
+            Self::PaintFacesSaved { clip, name, faces } => {
+                document.paint_faces_saved(clip, custom_name(name)?, faces.as_deref())?;
             }
             Self::MarkSharp { sharp } => {
                 document.edit_mesh(|work| edit::mark_sharp(work, *sharp))?;

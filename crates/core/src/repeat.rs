@@ -103,7 +103,7 @@ impl Command {
             // Through what is selected now; the edge of that time may be gone.
             Self::CutLoop { edge, .. } => *edge = None,
             // What is selected now, and not what somebody pointed at.
-            Self::PaintFaces { faces, .. } => *faces = None,
+            Self::PaintFaces { faces, .. } | Self::PaintFacesSaved { faces, .. } => *faces = None,
             Self::MoveElements { .. }
             | Self::InflateElements { .. }
             | Self::RelaxElements { .. }
@@ -159,7 +159,9 @@ impl Command {
             | Self::SmoothByAngle { objects, .. }
             | Self::PaintObjects { objects, .. }
             | Self::TextureObjects { objects, .. }
+            | Self::PaintObjectsSaved { objects, .. }
             | Self::UnwrapObjects { objects, .. }
+            | Self::RefineObjects { objects, .. }
             | Self::RepairObjects { objects, .. }
             | Self::AddModifier { objects, .. }
             | Self::SetModifier { objects, .. }
@@ -179,8 +181,10 @@ impl Command {
                 [one] => *object = one,
                 _ => return Err(CoreError::NothingToRepeat),
             },
-            // The places of a path are on the mesh of that time, and so is a point to go to.
+            // The places of a path are on the mesh of that time, and so is a point to go to. A
+            // brush went over the screen as it was then.
             Self::Knife { .. }
+            | Self::PaintPoints { .. }
             | Self::WeldPoints { .. }
             | Self::ImportObjects { .. }
             | Self::AddImage { .. }

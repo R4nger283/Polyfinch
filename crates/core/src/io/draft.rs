@@ -5,12 +5,14 @@ use std::collections::{BTreeMap, HashMap};
 
 use glam::{DMat3, DVec3, Vec3};
 
+use crate::coat::Coat;
 use crate::command::{ImportedMaterial, ImportedObject};
 use crate::document::{ImageId, MAX_NAME_LENGTH};
 use crate::edit::{Faces, Topology, plain};
 use crate::image::{Image, ImageBytes};
 use crate::io::Progress;
-use crate::io::finish::{is_only_a_color, within};
+use crate::io::finish::{PLAIN_COLOR, is_only_a_color, within};
+use crate::io::paint::Colored;
 use crate::io::pictures::incoming;
 use crate::io::problem::{ImportError, Loss};
 use crate::io::space::{Space, to_f32, to_f64};
@@ -193,6 +195,17 @@ impl<'a> Draft<'a> {
         Some(number)
     }
 
+    /// The same material in another colour. What has none and looks as if it had none stays plain.
+    pub fn in_color(&mut self, material: Option<u32>, color: Color) -> Option<u32> {
+        let known = material.and_then(|number| self.materials.get(number as usize));
+        let (name, look) = match known {
+            Some(known) => (known.name.clone(), known.look),
+            None if color == PLAIN_COLOR => return None,
+            None => (String::new(), MaterialLook::default()),
+        };
+        self.add_material(&name, MaterialLook { color, ..look })
+    }
+
     /// The number of a picture for the materials that show it, from the bytes of its file. It is
     /// there once however often the file has it. `None` if it is damaged, of a kind that nobody can
     /// show here, or if there are too many.
@@ -247,6 +260,12 @@ impl<'a> Draft<'a> {
         mut builder: MeshBuilder,
     ) -> Result<(), ImportError> {
         builder.drop_unused_points();
+        let colors = builder.settle_colors();
+        for (material, color) in builder.palette.iter_mut().zip(colors) {
+            if let Some(color) = color {
+                *material = self.in_color(*material, color);
+            }
+        }
         self.lose(Loss::BrokenFaces, builder.broken);
         self.lose(Loss::SplitFaces, builder.split);
         let points = builder.placed(&self.space)?;
@@ -261,6 +280,7 @@ impl<'a> Draft<'a> {
         let points: Vec<_> = points.collect();
         let uvs = builder.uvs(&points);
         let mesh = mesh(points, builder.starts, builder.corners, builder.slots, uvs)?;
+        let mesh = with_paint(mesh, builder.coats)?;
         let mesh = with_surfaces(mesh, &builder.surfaces, &builder.corner_normals)?;
         let transform = Transform::at(origin)
             .checked()
@@ -274,8 +294,8 @@ impl<'a> Draft<'a> {
         }
     }
 
-    /// For formats that place their objects: the origin of the mesh stays. The palette is to be
-    /// taken out before.
+    /// For formats that place their objects: the origin of the mesh stays. The colours are to be
+    /// settled and the palette is to be taken out before.
     pub fn finish_mesh(&mut self, mut builder: MeshBuilder) -> Result<MeshData, ImportError> {
         builder.drop_unused_points();
         self.lose(Loss::BrokenFaces, builder.broken);
@@ -283,7 +303,8 @@ impl<'a> Draft<'a> {
         let points = builder.placed(&self.space)?;
         let points: Vec<_> = points.into_iter().map(to_f32).collect();
         let uvs = builder.uvs(&points);
-        mesh(points, builder.starts, builder.corners, builder.slots, uvs)
+        let mesh = mesh(points, builder.starts, builder.corners, builder.slots, uvs)?;
+        with_paint(mesh, builder.coats)
     }
 }
 
@@ -302,6 +323,10 @@ fn mesh(
         MeshError::PointNotFinite { .. } => ImportError::size_out_of_range(),
         _ => ImportError::WrongFormat,
     })
+}
+
+fn with_paint(mesh: MeshData, coats: Vec<Coat>) -> Result<MeshData, ImportError> {
+    mesh.with_coats(coats).map_err(|_| ImportError::WrongFormat)
 }
 
 /// Shows the faces of each surface as parts of a curved whole; 0 is for flat ones. Many programs
@@ -375,7 +400,8 @@ pub(super) fn bake(original: &MeshData, linear: DMat3) -> Result<MeshData, Impor
         starts.push(corners.len() as u32);
     }
     let slots = (0..original.face_count()).map(|face| original.slot(face));
-    mesh(points, starts, corners, slots.collect(), uvs)
+    let baked = mesh(points, starts, corners, slots.collect(), uvs)?;
+    with_paint(baked, original.coats().to_vec())
 }
 
 fn in_range(point: DVec3) -> Result<DVec3, ImportError> {
@@ -426,6 +452,12 @@ pub(super) struct MeshBuilder {
     pub places: Vec<[f32; 2]>,
     /// Those of all corners so far. May end earlier.
     corner_places: Vec<[f32; 2]>,
+    /// The colours at the corners of the next face; empty if the file says nothing.
+    pub colors: Vec<Option<Color>>,
+    /// Those of all corners so far. May end earlier.
+    corner_colors: Vec<Option<Color>>,
+    /// The paint on the points, as soon as the colours are settled.
+    coats: Vec<Coat>,
     /// The last face that used each point, counted from 1; finds repeats in one pass.
     last_face: Vec<u32>,
     face_number: u32,
@@ -450,6 +482,9 @@ impl Default for MeshBuilder {
             corner_normals: Vec::new(),
             places: Vec::new(),
             corner_places: Vec::new(),
+            colors: Vec::new(),
+            corner_colors: Vec::new(),
+            coats: Vec::new(),
             last_face: Vec::new(),
             face_number: 0,
             broken: 0,
@@ -538,7 +573,7 @@ impl MeshBuilder {
     }
 
     /// `numbers`: which corners of the file these are.
-    fn push(&mut self, outline: &[u32], numbers: impl Iterator<Item = usize>) {
+    fn push(&mut self, outline: &[u32], numbers: impl Iterator<Item = usize> + Clone) {
         // A face that had to be repaired has fewer corners than the file gives normals for.
         if self.normals.len() == outline.len() {
             self.corner_normals.resize(self.corners.len(), NO_NORMAL);
@@ -547,7 +582,12 @@ impl MeshBuilder {
         if !self.places.is_empty() {
             self.corner_places.resize(self.corners.len(), NO_PLACE);
             let place = |number| self.places.get(number).copied().unwrap_or(NO_PLACE);
-            self.corner_places.extend(numbers.map(place));
+            self.corner_places.extend(numbers.clone().map(place));
+        }
+        if !self.colors.is_empty() {
+            self.corner_colors.resize(self.corners.len(), None);
+            let color = |number| self.colors.get(number).copied().flatten();
+            self.corner_colors.extend(numbers.map(color));
         }
         self.corners.extend_from_slice(outline);
         self.starts.push(self.corners.len() as u32);
@@ -584,6 +624,36 @@ impl MeshBuilder {
             }
         }
         self.points = used;
+    }
+
+    /// To be called after the last face. What the corners say about their colours goes into the
+    /// slots or onto the points. Answers for every slot, which may be others than before, what
+    /// colour its material has; `None` where the file does not say it.
+    pub fn settle_colors(&mut self) -> Vec<Option<Color>> {
+        let mut colors = std::mem::take(&mut self.corner_colors);
+        if !colors.iter().any(Option::is_some) {
+            return vec![None; self.palette.len()];
+        }
+        self.drop_unused_points();
+        colors.resize(self.corners.len(), None);
+        let colored = Colored {
+            starts: &self.starts,
+            corners: &self.corners,
+            slots: &self.slots,
+            colors: &colors,
+            point_count: self.points.len(),
+        };
+        let settled = colored.settled();
+        let old = std::mem::take(&mut self.palette);
+        let material = |&(slot, _): &(u16, _)| old.get(usize::from(slot)).copied().flatten();
+        self.palette = settled.palette.iter().map(material).collect();
+        self.slots = settled.slots;
+        self.coats = settled.coats;
+        settled
+            .palette
+            .into_iter()
+            .map(|(_, color)| color)
+            .collect()
     }
 
     /// Where the corners are in a picture. Faces of which the file does not say it are seen
@@ -817,6 +887,53 @@ mod tests {
             });
             assert_eq!(baked.uvs_of(number), there.collect::<Vec<_>>());
         }
+    }
+
+    #[test]
+    fn colours_of_corners_become_materials_or_paint() {
+        const RED: Color = Color([200, 0, 0]);
+        const BLUE: Color = Color([0, 0, 200]);
+        let metal = MaterialLook {
+            metallic: 1.0,
+            ..MaterialLook::default()
+        };
+        // Two halves of a square, and one that is broken and leaves a point behind.
+        let read = |colors: [[Color; 3]; 2]| {
+            let mut draft = draft();
+            let mut builder = builder_with(&[[9.0; 3]]);
+            let points = SQUARE.map(|point| builder.point(point));
+            let material = draft.add_material("Metal", metal);
+            builder.paint(material);
+            builder.face(&[0, 0, 0]);
+            for (corners, colors) in [[0, 1, 2], [0, 2, 3]].into_iter().zip(colors) {
+                builder.colors = colors.map(Some).to_vec();
+                builder.face(&corners.map(|corner: usize| points[corner]));
+            }
+            draft.add_standing("", builder).unwrap();
+            draft
+        };
+        let look = |color| MaterialLook { color, ..metal };
+
+        let flat = read([[RED; 3], [BLUE; 3]]);
+        assert_eq!(flat.objects[0].materials, [Some(1), Some(2)]);
+        assert_eq!(flat.materials[1].look, look(RED));
+        assert_eq!(flat.materials[2].look, look(BLUE));
+        assert!(flat.materials.iter().all(|it| it.name == "Metal"));
+        assert!(flat.meshes[0].coats().is_empty());
+
+        let spot = read([[RED, RED, RED], [RED, RED, BLUE]]);
+        assert_eq!(spot.objects[0].materials, [Some(1)]);
+        assert_eq!(spot.materials[1].look, look(RED));
+        let coats = spot.meshes[0].coats();
+        assert_eq!(coats, [[0; 4], [0; 4], [0; 4], [0, 0, 200, 255]]);
+    }
+
+    #[test]
+    fn what_looks_as_if_it_had_no_material_has_none() {
+        let mut draft = draft();
+        assert_eq!(draft.in_color(None, PLAIN_COLOR), None);
+        assert_eq!(draft.in_color(None, Color([1, 2, 3])), Some(0));
+        assert_eq!(draft.in_color(Some(0), PLAIN_COLOR), Some(1));
     }
 
     #[test]

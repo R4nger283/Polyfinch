@@ -11,6 +11,7 @@ mod finish;
 mod gltf;
 mod mtl;
 mod obj;
+mod paint;
 mod parcel;
 mod pictures;
 mod ply;
@@ -37,6 +38,7 @@ use crate::transform::Transform;
 use crate::triangulate::triangulate;
 use draft::Draft;
 pub(crate) use draft::{MAX_MATERIALS, MAX_OBJECTS};
+pub(crate) use finish::PLAIN_COLOR;
 pub(crate) use finish::new_material;
 use finish::{Finish, Finishes};
 pub use problem::{FilePart, ImportError, ImportWarning};
@@ -626,6 +628,98 @@ mod tests {
         // STL has no place for them, and nobody expects them there.
         let bytes = document.export(&export_options("stl")).unwrap();
         assert!(looks(&open(&bytes, "stl").0).values().all(Option::is_none));
+    }
+
+    /// Three spheres: one that is red with paint on it, a plain one with paint, and a red one.
+    pub(super) fn spheres_with_paint() -> Document {
+        let sphere = Shape::Sphere {
+            radius: 0.5,
+            segments: 12,
+            rings: 8,
+        };
+        let sphere = sphere.mesh().unwrap();
+        let coat = |point: usize| match point % 7 {
+            0 => [0, 0, 200, 255],
+            1 => [0, 200, 0, 90],
+            _ => [0; 4],
+        };
+        let coats = (0..sphere.point_count()).map(coat).collect();
+        let painted = sphere.clone().with_coats(coats).unwrap();
+        let object = |place: f32, mesh: u32, materials: Vec<Option<u32>>| ImportedObject {
+            name: format!("Top {place}"),
+            mesh,
+            transform: Transform::at([place, 0.0, 0.5]),
+            materials,
+        };
+        let command = Command::ImportObjects {
+            meshes: vec![painted, sphere],
+            objects: vec![
+                object(0.0, 0, vec![Some(0)]),
+                object(2.0, 0, vec![]),
+                object(4.0, 1, vec![Some(0)]),
+            ],
+            materials: vec![ImportedMaterial {
+                name: "Kırmızı".into(),
+                look: MaterialLook {
+                    color: Color([200, 20, 20]),
+                    metallic: 0.25,
+                    glow: 0.5,
+                    ..MaterialLook::default()
+                },
+            }],
+            images: vec![],
+            group: None,
+        };
+        let mut document = Document::default();
+        command.apply(&mut document).unwrap();
+        document
+    }
+
+    /// What can be seen at every corner of every triangle, by the places of its middle and of the
+    /// corner in tenths of a millimetre.
+    pub(super) fn seen(document: &Document) -> BTreeMap<[[i64; 3]; 2], Color> {
+        let mut seen = BTreeMap::new();
+        for id in document.object_ids() {
+            let place = placing(&document.object(id).unwrap().transform);
+            let mesh = document.mesh_of(id).unwrap();
+            let palette = document.palette_of(id).unwrap();
+            for_each_triangle(mesh, |face, triangle| {
+                let material = palette.material(mesh.slot(face));
+                let below = material.map(|id| document.material(id).unwrap().look.color);
+                let below = below.unwrap_or(finish::PLAIN_COLOR);
+                let corners = triangle.map(|point| place(mesh.points()[point as usize]));
+                let middle = corners.iter().sum::<DVec3>() / 3.0;
+                for (point, corner) in triangle.into_iter().zip(corners) {
+                    let key = [middle, corner].map(|it| (it * 1e4).round().to_array());
+                    let key = key.map(|it| it.map(|value| value as i64));
+                    seen.insert(key, paint::color_at(mesh, point, below));
+                }
+            });
+        }
+        seen
+    }
+
+    #[test]
+    fn paint_goes_through_every_format_that_has_colours_for_points() {
+        let document = spheres_with_paint();
+        let expected = seen(&document);
+        let different: BTreeSet<_> = expected.values().collect();
+        assert_eq!(different.len(), 5);
+        for format in ["gltf", "obj", "ply"] {
+            let mut options = export_options(format);
+            options.file_name = Some("Toplar".into());
+            let bytes = document.export(&options).unwrap();
+            let beside = document.export_companion(&options).unwrap();
+            let mut options = import_options(format);
+            options.companions = beside.into_iter().map(|it| it.text).collect();
+            let (back, warnings) = open_with(&bytes, &options);
+            assert_eq!(warnings, [], "{format}");
+            let found = seen(&back);
+            assert!(found.keys().eq(expected.keys()), "{format}");
+            for (place, wanted) in &expected {
+                assert_eq!(&found[place], wanted, "{format} {place:?}");
+            }
+        }
     }
 
     #[test]

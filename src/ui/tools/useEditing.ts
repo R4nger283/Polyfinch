@@ -52,7 +52,9 @@ const partTools: ViewTool[] = [
 const forParts = new Set<ViewTool | null>(partTools);
 
 /** These are about whole objects, and the pencil makes new ones. */
-const forObjects = new Set<ViewTool | null>(['sketch', 'place', 'align'] satisfies ViewTool[]);
+const forObjects = new Set<ViewTool | null>([
+  ...(['sketch', 'place', 'align', 'paintBrush'] satisfies ViewTool[]),
+]);
 
 export const usableTool = (tool: ViewTool | null, isEditing: boolean): ViewTool | null =>
   (isEditing ? forObjects : forParts).has(tool) ? 'move' : tool;

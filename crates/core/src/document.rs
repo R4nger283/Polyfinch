@@ -3,8 +3,9 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::ahead::Prepared;
 use crate::cutting::Role;
-use crate::edit::Edit;
+use crate::edit::{Canvas, Edit};
 use crate::error::CoreError;
 use crate::evaluate::{Evaluated, Results};
 use crate::file::FileError;
@@ -19,7 +20,6 @@ use crate::sharing::{Meshes, share_equal};
 use crate::table::Table;
 use crate::text::{self, Text};
 use crate::transform::Transform;
-use crate::unwrap::Layouts;
 
 /// In characters, for names given by the user or found in an imported file.
 pub(crate) const MAX_NAME_LENGTH: usize = 100;
@@ -135,7 +135,9 @@ pub struct Document {
     /// Follows from the objects and the meshes; see `evaluate.rs`.
     pub(crate) results: Results,
     /// Only while a command is carried out: what was calculated for it beforehand.
-    pub(crate) layouts: Layouts,
+    pub(crate) ahead: Prepared,
+    /// The same for painting: what is known of the object from the last movement of the brush.
+    pub(crate) canvas: Canvas,
     /// Objects, meshes, pictures, materials and groups draw from one counter. Ids are never used
     /// twice within one history;
     /// undo takes the counter back too, so that repeating a command gives the same ids.

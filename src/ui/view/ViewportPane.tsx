@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CoreSession } from '../../session';
 import {
@@ -13,9 +13,8 @@ import { reportFatal } from '../errors/report';
 import { showProblem } from '../errors/showProblem';
 import { Segments } from '../components/Choices';
 import { ValueField } from '../components/ValueField';
-import { lengthIn, metresPer, pickLengthUnit, pixels, typedUnit } from '../i18n/numbers';
+import { lengthIn, metresPer, pickLengthUnit, typedUnit } from '../i18n/numbers';
 import { BrushSelectIcon } from '../icons';
-import { fittingBrush } from '../state/settings';
 import { softSelection } from '../state/settings';
 import { useUi } from '../state/store';
 import { useSessionValue } from '../scene/useSessionValue';
@@ -25,6 +24,8 @@ import { fitReach, tools, type ToolContext, type ToolDefinition } from '../tools
 import { ToolButton } from '../tools/ToolButton';
 import { useActiveTool, useEditState, useEditing } from '../tools/useEditing';
 import { AlignHandles } from './AlignHandles';
+import { BrushSize } from './BrushSize';
+import { Chip } from './Chip';
 import { CutLine } from './CutLine';
 import { DragLabel } from './DragLabel';
 import { followPointer } from './followPointer';
@@ -32,6 +33,7 @@ import { FrameChoices } from './FrameChoices';
 import { toolFrames } from './frameOffers';
 import { KnifeLine } from './KnifeLine';
 import { MeasureLine } from './MeasureLine';
+import { PaintBrushChip } from './PaintBrushChip';
 import { PictureLost } from './PictureLost';
 import { RoundMenu } from './RoundMenu';
 import { SceneStatistics } from './SceneStatistics';
@@ -82,6 +84,9 @@ export function ViewportPane({ session, viewport, context, onViewport }: Viewpor
           },
           onBrushSize(size) {
             useUi.getState().changeSettings({ brushSize: size });
+          },
+          onFewPoints(object) {
+            useUi.getState().notify({ kind: 'fewPoints', object });
           },
           onHint(kind) {
             useUi.getState().notify({ kind });
@@ -154,6 +159,10 @@ export function ViewportPane({ session, viewport, context, onViewport }: Viewpor
   useEffect(() => {
     viewport?.setBrushSize(brushSize);
   }, [viewport, brushSize]);
+  const { brushColor, isErasing, brushStrength } = useUi((state) => state.paintBrush);
+  useEffect(() => {
+    viewport?.setPaintBrush({ color: isErasing ? null : brushColor, strength: brushStrength });
+  }, [viewport, brushColor, isErasing, brushStrength]);
   useEffect(() => {
     const resize = { resizeAround, resizeAxes };
     viewport?.setFrames(toolFrames({ level, moveAxes, rotateAround, rotateAxes, ...resize }));
@@ -259,17 +268,19 @@ function ViewChips({ session, context }: { session: CoreSession; context: ToolCo
           </Chip>
         )}
         {soft && mode === 'edit' && <SoftChip />}
-        {activeTool === 'brushSelect' && <BrushSize />}
+        {activeTool === 'brushSelect' && (
+          <Chip>
+            <BrushSelectIcon size={18} aria-hidden className="ml-1.5" />
+            <BrushSize />
+          </Chip>
+        )}
+        {activeTool === 'paintBrush' && <PaintBrushChip />}
         {activeTool === 'sketch' && <SketchChoice />}
         <FrameChoices session={session} />
       </div>
     </div>
   );
 }
-
-const Chip = ({ children }: { children: ReactNode }) => (
-  <div className="overlay pointer-events-auto relative flex items-center gap-1">{children}</div>
-);
 
 /** How a soft selection works; the simple mode only asks how far it reaches. */
 function SoftChip() {
@@ -354,32 +365,6 @@ function SoftReach() {
         tutorialId="soft.reach"
       />
     </div>
-  );
-}
-
-/**
- * How wide the brush is that selects; only while it is in the hand. In a box of its own: a wider
- * one could wrap into the next row, away from the pointer that has just chosen the brush.
- */
-function BrushSize() {
-  const { t } = useTranslation();
-  const { brushSize, language } = useUi((state) => state.settings);
-  return (
-    <Chip>
-      <BrushSelectIcon size={18} aria-hidden className="ml-1.5" />
-      <div className="w-36">
-        <ValueField
-          steppers
-          label={t('field.brushSize')}
-          value={brushSize}
-          quantity={pixels(language)}
-          onChange={(size) => {
-            useUi.getState().changeSettings({ brushSize: fittingBrush(size) });
-          }}
-          tutorialId="brush.size"
-        />
-      </div>
-    </Chip>
   );
 }
 

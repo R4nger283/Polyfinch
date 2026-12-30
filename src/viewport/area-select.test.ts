@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Change, Command, CoreSession, Elements, ScreenArea } from '../session';
+import type { Change, CoreSession, Elements, ScreenArea } from '../session';
 import { createAreaSelector } from './area-select';
 import { DEFAULT_CAMERA } from './camera';
 import { editInfo, objectInfo } from './testing';
@@ -11,8 +11,9 @@ const ctrl = { shiftKey: false, ctrlKey: true };
 const at = (x: number, y = 0) => ({ x, y });
 const change = {} as Change;
 
+type Asked = Parameters<CoreSession['execute']>[0];
 /** What the core was asked to do, and what it answers to the next questions. */
-let done: (Command | 'commit' | 'cancel')[];
+let done: (Asked | 'commit' | 'cancel')[];
 let areas: ScreenArea[];
 let hits: number[];
 let shown: (SelectionArea | null)[];
@@ -52,8 +53,10 @@ function selector(edited: Partial<Parameters<typeof editInfo>[0]> | null = null)
     onBrushSize: (size) => sizes.push(size),
   });
 }
-const objectsOf = (command: Command | undefined | string) =>
-  typeof command === 'object' && command.name === 'selection.set' ? command.params.objects : null;
+const objectsOf = (command: Asked | undefined | string) =>
+  typeof command === 'object' && 'params' in command && command.name === 'selection.set'
+    ? command.params.objects
+    : null;
 
 beforeEach(() => {
   done = [];

@@ -9,6 +9,7 @@ use std::collections::{BinaryHeap, HashMap};
 use glam::{DMat3, DVec2, DVec3, Vec2};
 
 use super::exact;
+use crate::coat::{Coat, between};
 use crate::edit::clear_normal;
 use crate::error::CoreError;
 use crate::mesh::{EdgeLook, FaceLook, Look, MeshData};
@@ -144,6 +145,8 @@ struct Surface {
     face_looks: Vec<FaceLook>,
     /// Where the corners of each triangle are in the picture; empty if there is none.
     uvs: Vec<[DVec2; 3]>,
+    /// What is painted on each point; empty if nothing is.
+    coats: Vec<Coat>,
     is_gone: Vec<bool>,
     /// The triangles at each point; those that are gone are still among them.
     around: Vec<Vec<u32>>,
@@ -213,6 +216,7 @@ impl Surface {
             triangles,
             face_looks,
             uvs,
+            coats: old.coats().to_vec(),
         };
         for &end in old.loose_edges().iter().flatten() {
             new.is_fixed[end as usize] = true;
@@ -417,13 +421,10 @@ impl Surface {
         }
     }
 
-    /// Where the two points of an edge become one, the picture is what it was at that place of the
-    /// edge. On the other side of a seam, where no triangle of the edge is, it stays with its
+    /// Where the two points of an edge become one, picture and paint are what they were at that
+    /// place of the edge. On the other side of a seam, where no triangle of the edge is, it stays with its
     /// corner.
-    fn pull_picture(&mut self, ends: [u32; 2], place: DVec3, between: &[u32], rest: [&[u32]; 2]) {
-        if self.uvs.is_empty() {
-            return;
-        }
+    fn pull_picture(&mut self, ends: [u32; 2], place: DVec3, gone: &[u32], rest: [&[u32]; 2]) {
         let [from, to] = ends.map(|end| self.places[end as usize]);
         let way = to - from;
         let share = (place - from).dot(way) / way.length_squared();
@@ -432,8 +433,14 @@ impl Surface {
         } else {
             0.0
         };
+        if let [Some(&a), Some(&b)] = ends.map(|end| self.coats.get(end as usize)) {
+            self.coats[ends[0] as usize] = between(a, b, share);
+        }
+        if self.uvs.is_empty() {
+            return;
+        }
         // Of every triangle that goes, the two ends of the edge.
-        let shown = between.iter().filter_map(|&triangle| {
+        let shown = gone.iter().filter_map(|&triangle| {
             let corners = self.triangles[triangle as usize];
             let uv = |end: u32| {
                 let corner = corners.iter().position(|&it| it == end)?;
@@ -471,11 +478,12 @@ impl Surface {
             }
         }
         let mut number = vec![0_u32; count];
-        let mut points = vec![];
+        let (mut points, mut coats) = (vec![], vec![]);
         for (point, &place) in old.points().iter().enumerate() {
             if !is_used[point] {
                 continue;
             }
+            coats.extend(self.coats.get(point));
             number[point] = points.len() as u32;
             points.push(match self.has_moved[point] {
                 true => ((self.places[point] + self.middle) / scale)
@@ -509,6 +517,7 @@ impl Surface {
             .with_face_looks(face_looks)?;
         let uvs = left.iter().filter_map(|&it| self.uvs.get(it));
         let uvs = uvs.flatten().map(|uv| uv.as_vec2().to_array());
-        Ok(mesh.with_edge_looks(looks)?.with_uvs(uvs.collect())?)
+        let mesh = mesh.with_edge_looks(looks)?.with_uvs(uvs.collect())?;
+        Ok(mesh.with_coats(coats)?)
     }
 }

@@ -1,10 +1,12 @@
-//! What the user keeps to use it again in other projects ("My Shapes"): one `.polyfinch` file for
-//! each shape, in a folder of the app. The file is called what the user has called the shape, so
-//! files that somebody puts there by hand count too.
+//! What the user keeps to use it again in other projects ("My Shapes" and "My Materials"): one
+//! `.polyfinch` file for each, in a folder of the app for each kind. The file is called what the
+//! user has called the thing, so files that somebody puts there by hand count too.
 
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
 
 use crate::disk::{self, PROJECT_EXTENSION};
 use crate::error::{Code, FileError};
@@ -15,6 +17,22 @@ const LONGEST_NAME: usize = 80;
 
 /// These are devices in Windows, whatever the ending.
 const DEVICES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    Shapes,
+    Materials,
+}
+
+impl Kind {
+    pub fn folder(self) -> &'static str {
+        match self {
+            Self::Shapes => "shapes",
+            Self::Materials => "materials",
+        }
+    }
+}
 
 /// In no particular order; how to sort them depends on the language.
 pub fn list(dir: &Path) -> Result<Vec<PathBuf>, FileError> {
@@ -30,7 +48,7 @@ pub fn list(dir: &Path) -> Result<Vec<PathBuf>, FileError> {
         .collect())
 }
 
-/// Never replaces a shape: a second one of the same name gets a number.
+/// Never replaces anything: a second one of the same name gets a number.
 pub fn add(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, FileError> {
     fs::create_dir_all(dir).map_err(|error| FileError::writing(dir, &error))?;
     let path = free_path(dir, name, None)?;
@@ -38,30 +56,33 @@ pub fn add(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, FileError> {
     Ok(path)
 }
 
-pub fn rename(dir: &Path, shape: &Path, name: &str) -> Result<PathBuf, FileError> {
-    check_place(dir, shape)?;
-    let path = free_path(dir, name, Some(shape))?;
-    if path != shape {
-        fs::rename(shape, &path).map_err(|error| FileError::writing(&path, &error))?;
+pub fn rename(dir: &Path, thing: &Path, name: &str) -> Result<PathBuf, FileError> {
+    check_place(dir, thing)?;
+    let path = free_path(dir, name, Some(thing))?;
+    if path != thing {
+        fs::rename(thing, &path).map_err(|error| FileError::writing(&path, &error))?;
     }
     Ok(path)
 }
 
 /// One that is gone already is no error: that is what was wanted.
-pub fn remove(dir: &Path, shape: &Path) -> Result<(), FileError> {
-    check_place(dir, shape)?;
-    match fs::remove_file(shape) {
-        Err(error) if error.kind() != ErrorKind::NotFound => Err(FileError::writing(shape, &error)),
+pub fn remove(dir: &Path, thing: &Path) -> Result<(), FileError> {
+    check_place(dir, thing)?;
+    match fs::remove_file(thing) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(FileError::writing(thing, &error)),
         _ => Ok(()),
     }
 }
 
 /// The page holds tickets for other files of the user too, and those are never renamed or deleted.
-fn check_place(dir: &Path, shape: &Path) -> Result<(), FileError> {
-    if shape.parent() == Some(dir) && disk::is_project(shape) {
+fn check_place(dir: &Path, thing: &Path) -> Result<(), FileError> {
+    if thing.parent() == Some(dir) && disk::is_project(thing) {
         return Ok(());
     }
-    Err(FileError::new(Code::NotAllowed, "not one of the shapes"))
+    Err(FileError::new(
+        Code::NotAllowed,
+        "not one of the kept things",
+    ))
 }
 
 /// `own`: what is to be called so, and is not in its own way.
@@ -77,7 +98,7 @@ fn free_path(dir: &Path, name: &str, own: Option<&Path>) -> Result<PathBuf, File
             _ => dir.join(format!("{name} {number}.{PROJECT_EXTENSION}")),
         })
         .find(|path| is_own(path) || !path.exists())
-        .ok_or_else(|| FileError::new(Code::Failed, "too many shapes of the same name"))
+        .ok_or_else(|| FileError::new(Code::Failed, "too many things of the same name"))
 }
 
 /// What a file can be called and still looks like `name`.

@@ -32,7 +32,7 @@ use crate::mesh::{MeshData, MeshError};
 
 /// Goes up with every change that an older program would not understand, additions included,
 /// because unknown content is refused. The old form then stays readable: see [`read`].
-pub const FORMAT_VERSION: u64 = 4;
+pub const FORMAT_VERSION: u64 = 5;
 
 /// All parts together, unpacked: about 30 million triangles. It stops a small file that unpacks
 /// to endless data before the memory of the window, 4 GB at most, is full.
@@ -201,8 +201,12 @@ pub fn thumbnail(file: &[u8]) -> Result<Option<Vec<u8>>, CoreError> {
 }
 
 /// The lowest version that can hold the document, so that an older program still opens what it
-/// can understand. 2 brought effects, holes and texts, 3 materials, 4 pictures on surfaces.
+/// can understand. 2 brought effects, holes and texts, 3 materials, 4 pictures on surfaces, 5
+/// paint.
 pub(crate) fn version_for(document: &Document) -> u64 {
+    if document.meshes().any(|(_, mesh)| !mesh.coats().is_empty()) {
+        return 5;
+    }
     let mut materials = document.materials();
     if document.meshes().any(|(_, mesh)| !mesh.uvs().is_empty())
         || materials.any(|(_, material)| material.look.texture.is_some())
@@ -882,12 +886,12 @@ mod tests {
             ];
             read(&archive(&parts)).unwrap_err()
         };
-        let newer = refused(r#"{"format":"polyfinch","formatVersion":5,"new":[]}"#);
+        let newer = refused(r#"{"format":"polyfinch","formatVersion":6,"new":[]}"#);
         assert_eq!(
             newer,
             FileError::TooNew {
-                version: 5,
-                supported: 4
+                version: 6,
+                supported: 5
             }
         );
         for version in ["0", "-1", "1.5", "\"1\"", "null", "1e99"] {

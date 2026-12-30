@@ -9,6 +9,7 @@ use crate::modifiers::Modifier;
 use crate::session::Session;
 use crate::shapes::Shape;
 use crate::text::{Text, TextAlign};
+use crate::transform::Transform;
 
 const RED: Color = Color([255, 0, 0]);
 const BLUE: Color = Color([0, 0, 255]);
@@ -705,4 +706,38 @@ fn a_mixture_of_plain_objects_stays_as_it_always_was() {
         mixing.into_palette(),
         vec![None, Some(MaterialId(1))].into()
     );
+}
+
+#[test]
+fn what_is_painted_by_hand_is_told_as_it_looks() {
+    // Half of the light of red and of blue.
+    let halves = |coat| {
+        let mesh = crate::shapes::plane_grid(2.0, 1).unwrap();
+        let coats = vec![BARE, coat, coat, BARE];
+        let mut document = Document::default();
+        let place = Transform::at([5.0, 0.0, 0.0]);
+        let id = document.add_mesh_object("a", mesh.with_coats(coats).unwrap(), place);
+        (Session::new(document), id)
+    };
+    let below = |session: &Session, x: f64| {
+        let ray = Ray {
+            origin: [x, 0.0, 9.0],
+            direction: [0.0, 0.0, -1.0],
+        };
+        session.document().paint_query(ray).unwrap()
+    };
+    let (mut session, id) = halves([255, 0, 0, 255]);
+    let on_plain = below(&session, 5.0).unwrap();
+    assert_eq!((on_plain.object, on_plain.material), (id, None));
+    let seen = Color(over(PLAIN_COLOR.0, [255, 0, 0, 128]));
+    assert_eq!(on_plain.painted, Some(seen));
+
+    paint(&mut session, id, Paint::Look(look(BLUE)));
+    let on_blue = below(&session, 5.0).unwrap();
+    assert!(on_blue.material.is_some());
+    assert_eq!(on_blue.painted, Some(Color([188, 0, 187])));
+    assert_eq!(below(&session, 9.0), None);
+
+    let (session, _) = halves(BARE);
+    assert_eq!(below(&session, 5.0).unwrap().painted, None);
 }

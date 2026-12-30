@@ -223,6 +223,20 @@ describe('browser files', () => {
     expect(await later.recentFiles.list()).toEqual([]);
   });
 
+  it('keeps materials apart from shapes', async () => {
+    const { openPage } = fakeBrowser();
+    const { savedShapes, savedMaterials } = openPage();
+    const shape = await savedShapes.add('Tahta', Uint8Array.of(1));
+    const material = await savedMaterials.add('Tahta', Uint8Array.of(2));
+    // Neither is in the way of the other.
+    expect(material.name).toBe('Tahta.polyfinch');
+    await savedShapes.remove(shape);
+    const later = openPage();
+    expect(await later.savedShapes.list()).toEqual([]);
+    expect(await later.savedMaterials.list()).toEqual([material]);
+    expect((await later.readFile(material)).bytes).toEqual(Uint8Array.of(2));
+  });
+
   it('does not offer the work of a page that is still open', async () => {
     const { openPage } = fakeBrowser();
     const { recovery } = openPage();

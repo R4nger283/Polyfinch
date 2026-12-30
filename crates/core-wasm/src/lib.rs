@@ -7,12 +7,12 @@
 use polyfinch_core::io::{self, ExportOptions, ImportWarning, Imported};
 use polyfinch_core::{
     Change, Clip, Command, CoreError, Counter, Document, Drawing, Drawn, EditBuffers, EditUpdate,
-    FaceDirections, HistoryInfo, Image, ImageBytes, ImageId, KnifePlace, Listed, MeshId, More,
-    NewImage, ObjectId, Packing, Parcel, PrintCheck, PrintOptions, RenderBuffers, RenderPart, Room,
-    SoftArea, Source, Wanted, fits_plate, lay_out_ahead, repack, thumbnail,
+    FaceDirections, HistoryInfo, Image, ImageBytes, ImageId, KnifePlace, Listed, MaterialId,
+    MeshId, More, NewImage, ObjectId, Packing, Parcel, PrintCheck, PrintOptions, RenderBuffers,
+    RenderPart, Room, SoftArea, Source, Wanted, fits_plate, make_ahead, repack, thumbnail,
 };
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -38,6 +38,34 @@ extern "C" {
     fn set(this: &Bytes, piece: &[u8], at: usize);
     #[wasm_bindgen(method)]
     fn subarray(this: &Bytes, from: usize, to: usize) -> Vec<u8>;
+}
+
+/// A material that was kept for all projects, to paint with. Its pictures stay on this side: a
+/// `Command` would carry them across as text, for each thing that it is held over.
+#[wasm_bindgen]
+pub struct SavedMaterial(Clip);
+
+/// Whole objects, or faces of the edited one: without a list the selected ones.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Surfaces {
+    Objects(Vec<ObjectId>),
+    Faces(Option<Vec<u32>>),
+}
+
+impl SavedMaterial {
+    /// `on` is JSON of `Surfaces`.
+    fn on(&self, name: &str, on: &str) -> Result<Command, JsValue> {
+        let (clip, name) = (self.0.clone(), name.to_owned());
+        Ok(match from_json(on)? {
+            Surfaces::Objects(objects) => Command::PaintObjectsSaved {
+                objects,
+                clip,
+                name,
+            },
+            Surfaces::Faces(faces) => Command::PaintFacesSaved { clip, name, faces },
+        })
+    }
 }
 
 struct Unread<'a> {
@@ -163,10 +191,10 @@ pub fn read_file(bytes: &[u8], options: &str, on_progress: &OnProgress) -> Resul
 
 /// Answers a question of `Session.prepare`, for `Session.takePrepared`. `on_progress` hears now and
 /// then how much is done, from 0 to 1.
-#[wasm_bindgen(js_name = layOut)]
-pub fn lay_out(question: &Bytes, on_progress: &OnProgress) -> Result<Bytes, JsValue> {
+#[wasm_bindgen(js_name = makeAhead)]
+pub fn make_beforehand(question: &Bytes, on_progress: &OnProgress) -> Result<Bytes, JsValue> {
     let tell = |part: f32| on_progress.tell(&JsValue::NULL, part);
-    to_bytes(&lay_out_ahead(Unread::of(question), &tell).map_err(throw)?)
+    to_bytes(&make_ahead(Unread::of(question), &tell).map_err(throw)?)
 }
 
 /// Writes a file for other programs. `file` is a `.polyfinch` file such as `Session.snapshot`
@@ -298,6 +326,7 @@ struct RenderPartPlaces {
     lines: (usize, usize),
     slots: (usize, usize),
     uvs: (usize, usize),
+    coats: (usize, usize),
 }
 
 impl RenderPartPlaces {
@@ -310,6 +339,7 @@ impl RenderPartPlaces {
             lines: place(&part.lines),
             slots: place(&part.slots),
             uvs: place(&part.uvs),
+            coats: place(&part.coats),
         }
     }
 }
@@ -782,6 +812,62 @@ impl Session {
         change_or_throw(self.session.add_saved(file, name, [near_x, near_y]))
     }
 
+    /// The bytes of a `.polyfinch` file with only this material, to be kept for all projects. Not
+    /// compressed yet, like those of `save`.
+    #[wasm_bindgen(js_name = savedMaterial)]
+    pub fn saved_material(
+        &self,
+        material: f64,
+        thumbnail: Option<Vec<u8>>,
+    ) -> Result<Vec<u8>, JsValue> {
+        let id = MaterialId(material as u64);
+        let file = self.session.saved_material(id, thumbnail.as_deref());
+        file.map_err(throw)
+    }
+
+    /// The material in such a file, to paint with it.
+    #[wasm_bindgen(js_name = materialIn)]
+    pub fn material_in(&self, file: &[u8]) -> Result<SavedMaterial, JsValue> {
+        self.session
+            .material_in(file)
+            .map(SavedMaterial)
+            .map_err(throw)
+    }
+
+    /// Carries out what `SavedMaterial::on` says, as one step.
+    #[wasm_bindgen(js_name = executePaint)]
+    pub fn execute_paint(
+        &mut self,
+        saved: &SavedMaterial,
+        name: &str,
+        on: &str,
+    ) -> Result<String, JsValue> {
+        change_or_throw(self.session.execute(saved.on(name, on)?))
+    }
+
+    /// Shows it, like `preview`.
+    #[wasm_bindgen(js_name = previewPaint)]
+    pub fn preview_paint(
+        &mut self,
+        saved: &SavedMaterial,
+        name: &str,
+        on: &str,
+    ) -> Result<String, JsValue> {
+        change_or_throw(self.session.preview(saved.on(name, on)?))
+    }
+
+    /// What to calculate elsewhere before, like `prepare`.
+    #[wasm_bindgen(js_name = preparePaint)]
+    pub fn prepare_paint(
+        &mut self,
+        saved: &SavedMaterial,
+        name: &str,
+        on: &str,
+    ) -> Result<Option<Bytes>, JsValue> {
+        let question = self.session.prepare(&saved.on(name, on)?).map_err(throw)?;
+        question.as_ref().map(to_bytes).transpose()
+    }
+
     /// The bytes of the user's `.polyfinch` file, not compressed yet: see `tighten`. `thumbnail`
     /// is a PNG. First add `takeJournal` to the journal, then write the file, and call
     /// `markSaved` when that has worked.
@@ -887,7 +973,7 @@ impl Session {
         to_json(&self.session.fail_errand())
     }
 
-    /// What to calculate elsewhere before this command is executed: a question for `layOut`, whose
+    /// What to calculate elsewhere before this command is executed: a question for `makeAhead`, whose
     /// answer goes to `takePrepared`. `undefined` when the command does not take long.
     pub fn prepare(&mut self, command: &str) -> Result<Option<Bytes>, JsValue> {
         let question = self.session.prepare(&from_json(command)?).map_err(throw)?;
@@ -1017,6 +1103,16 @@ impl Session {
     pub fn paint_query(&self, ray: &str) -> Result<String, JsValue> {
         let document = self.session.document();
         to_json(&document.paint_query(from_json(ray)?).map_err(throw)?)
+    }
+
+    /// Answers with a `Fineness`. The id is an f64 like in `prepareRender`.
+    pub fn fineness(&self, object: f64) -> Result<String, JsValue> {
+        let id = ObjectId(if object.fract() == 0.0 {
+            object as u64
+        } else {
+            0
+        });
+        to_json(&self.session.document().fineness(id).map_err(throw)?)
     }
 
     /// A copy of the PNG or JPEG file of a picture. The id is an f64 like in `prepareRender`.

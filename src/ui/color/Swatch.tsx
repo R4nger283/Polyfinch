@@ -1,11 +1,13 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Paint } from '../../session';
-import { attachPull, type Pull } from '../../viewport';
+import { attachPull, type CarryOut, type Pull } from '../../viewport';
 import { Hint } from '../components/Hint';
 import { showProblem } from '../errors/showProblem';
 import { withJob } from '../jobs/withJob';
 import type { ToolContext } from '../tools/registry';
 import { attempt } from '../tools/runTool';
+import { bringSaved } from './bringSaved';
+import type { ReadMaterial } from './savedMaterials';
 import { showMaterials } from './showMaterials';
 
 interface PaintButtonProps {
@@ -18,8 +20,8 @@ interface PaintButtonProps {
   tutorialId: string;
   className: string;
   context: ToolContext | null;
-  /** What it gives to a thing that it is dropped on. */
-  paint: Paint;
+  /** What it gives to a thing that it is dropped on, or how to read that from its file. */
+  paint: Paint | (() => Promise<ReadMaterial | null>);
   /** Whether one has to see how it shines to know what it is. */
   isMaterial?: boolean;
   /** A click. */
@@ -74,12 +76,13 @@ export function PaintButton(props: PaintButtonProps) {
     if (!context) return;
     pull.current ??= attachPull(button, () => {
       const { name: called, paint, isMaterial } = latest.current;
+      const { session, viewport } = context;
       const restore = isMaterial ? showMaterials() : () => undefined;
-      const drag = context.viewport.bringPaint(paint, (command, rest) => {
+      const carryOut = (...[command, rest]: Parameters<CarryOut>) =>
         withJob('layingOut', called, rest).then(
           () => {
             attempt(() => {
-              context.session.execute(command);
+              session.execute(command);
             });
           },
           (error: unknown) => {
@@ -87,7 +90,10 @@ export function PaintButton(props: PaintButtonProps) {
             showProblem(error);
           },
         );
-      });
+      const drag =
+        typeof paint === 'function'
+          ? bringSaved({ viewport, session, reading: paint(), carryOut })
+          : viewport.bringPaint(paint, (...values) => void carryOut(...values));
       return {
         ...drag,
         finish(modifiers) {

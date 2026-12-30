@@ -18,7 +18,9 @@ use base64::prelude::{BASE64_STANDARD, Engine};
 use glam::DVec3;
 use serde_json::{Value, json};
 
+use crate::ahead::make_ahead;
 use crate::arrange::{AlignTo, Axis};
+use crate::clip::Clip;
 use crate::command::{Command, ImportedMaterial, ImportedObject};
 use crate::counts::Counter;
 use crate::document::{Document, ImageId, ObjectId};
@@ -51,7 +53,7 @@ use crate::surfaces::{Footing, Side};
 use crate::text::{Text, TextAlign};
 use crate::texture::{MapKind, Maps, Texture, TextureAdjustment, TextureChange};
 use crate::transform::Transform;
-use crate::unwrap::{Layout, lay_out_ahead};
+use crate::unwrap::Layout;
 
 mod promises;
 
@@ -656,9 +658,32 @@ impl Chance {
                 data: data.clone(),
                 map: self.map_kind(),
             },
+            Command::PaintPoints { .. } => {
+                let count = 1 + self.below(6);
+                let mut spot = |middle: f64| f64::from(self.number()) * 60.0 + middle;
+                let path = (0..count).map(|_| [spot(100.0), spot(50.0)]).collect();
+                Command::PaintPoints {
+                    object: self.object(document),
+                    view: self.view(document),
+                    path,
+                    radius: f64::from(self.positive()) * 40.0,
+                    strength: self.positive(),
+                    color: (!self.one_in(4)).then(|| self.material_look(document).color),
+                }
+            }
+            Command::PaintObjectsSaved { clip, name, .. } => Command::PaintObjectsSaved {
+                objects: self.objects(document),
+                clip: self.saved_material(document, clip),
+                name: self.text(name),
+            },
             Command::UnwrapObjects { .. } => Command::UnwrapObjects {
                 objects: self.objects(document),
                 layout: self.pick(&[Layout::Pieces, Layout::Square]),
+            },
+            Command::RefineObjects { .. } => Command::RefineObjects {
+                objects: self.objects(document),
+                // Much finer would only be slow.
+                spacing: self.positive().max(0.1) * self.size,
             },
             Command::RepairObjects { .. } => Command::RepairObjects {
                 objects: self.objects(document),
@@ -1020,6 +1045,11 @@ impl Chance {
                 map: self.map_kind(),
                 faces: self.one_in(4).then(|| vec![self.below(8) as u32]),
             },
+            Command::PaintFacesSaved { clip, name, .. } => Command::PaintFacesSaved {
+                clip: self.saved_material(document, clip),
+                name: self.text(name),
+                faces: self.one_in(4).then(|| vec![self.below(8) as u32]),
+            },
             Command::SetHole { .. } => Command::SetHole {
                 objects: self.objects(document),
                 hole: !self.one_in(4),
@@ -1296,6 +1326,12 @@ impl Chance {
             true => MaterialId(self.below(100) as u64),
             false => self.pick(&ids),
         }
+    }
+
+    /// As if one of this document had been kept, or else this one.
+    fn saved_material(&mut self, document: &Document, other: &Clip) -> Clip {
+        let alone = document.material_alone(self.material(document));
+        alone.map_or_else(|_| other.clone(), Clip::from)
     }
 
     fn paint(&mut self, document: &Document) -> Paint {
@@ -1761,8 +1797,7 @@ impl Patient {
         self.calculate();
     }
 
-    /// Every other time somebody else lays out flat what the command needs, before it is carried
-    /// out.
+    /// Every other time somebody else calculates what the command needs, before it is carried out.
     fn prepare(&mut self, command: &Command) {
         if self.chance.one_in(2) {
             return;
@@ -1771,8 +1806,9 @@ impl Patient {
         let Ok(Some(question)) = self.session.prepare(command) else {
             return;
         };
-        let answer = lay_out_ahead(&question.to_vec()[..], &|_| ()).unwrap();
-        self.session.take_prepared(&answer.to_vec()[..]).unwrap();
+        if let Ok(answer) = make_ahead(&question.to_vec()[..], &|_| ()) {
+            self.session.take_prepared(&answer.to_vec()[..]).unwrap();
+        }
     }
 
     /// Now and then: asks, answers, or forgets what was asked.

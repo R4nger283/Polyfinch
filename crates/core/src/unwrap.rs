@@ -10,7 +10,6 @@
 //! stands at that moment, to the nearest quarter: a wall that was drawn lying has its bricks lying
 //! once it stands, and one that leans a little has them along its edges.
 
-mod ahead;
 mod flatten;
 mod islands;
 mod packing;
@@ -21,15 +20,12 @@ use std::sync::Arc;
 use glam::{DVec2, Mat3, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
+use crate::ahead::{Making, Wish};
 use crate::document::{Document, MeshId, ObjectId};
 use crate::edit::Topology;
 use crate::error::CoreError;
 use crate::mesh::MeshData;
 use crate::transform::Transform;
-
-use ahead::Surface;
-pub use ahead::lay_out_ahead;
-pub(crate) use ahead::{Layouts, Preparations};
 
 /// Where the pieces of a surface go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,12 +161,13 @@ pub(crate) fn surfaces_of(
     document: &Document,
     ids: &BTreeSet<ObjectId>,
     layout: Layout,
-) -> Result<BTreeMap<MeshId, Surface>, CoreError> {
+) -> Result<BTreeMap<MeshId, Wish>, CoreError> {
     let mut surfaces = BTreeMap::new();
     for &id in ids {
         let object = document.object(id)?;
         let mesh = document.mesh(object.mesh)?;
-        let surface = (Arc::clone(mesh), Way::new(layout, &object.transform));
+        let way = Way::new(layout, &object.transform);
+        let surface = (Arc::clone(mesh), Making::LaidOut(way));
         surfaces.entry(object.mesh).or_insert(surface);
     }
     Ok(surfaces)
@@ -182,10 +179,10 @@ pub(crate) fn lay_out(
     ids: &BTreeSet<ObjectId>,
     layout: Layout,
 ) -> Result<(), CoreError> {
-    for (id, (mesh, way)) in surfaces_of(document, ids, layout)? {
-        let new = match document.layouts.find(&mesh, way) {
+    for (id, (mesh, making)) in surfaces_of(document, ids, layout)? {
+        let new = match document.ahead.find(&mesh, making) {
             Some(known) => known,
-            None => Arc::new(laid_out(&mesh, way)?),
+            None => Arc::new(making.made_of(&mesh)?),
         };
         if new != mesh {
             document.replace_mesh(id, new);
@@ -195,7 +192,7 @@ pub(crate) fn lay_out(
 }
 
 /// The mesh with places. A stretched object shows no stretched picture.
-fn laid_out(mesh: &MeshData, way: Way) -> Result<MeshData, CoreError> {
+pub(crate) fn laid_out(mesh: &MeshData, way: Way) -> Result<MeshData, CoreError> {
     let places = |mesh: &MeshData| match way.layout {
         Layout::Pieces => pieces(mesh),
         Layout::Square => unwrap(mesh, |_| false).places,

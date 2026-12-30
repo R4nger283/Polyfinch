@@ -20,15 +20,18 @@
 //! 3 0 1 2
 //! ```
 //!
-//! Faces may have a colour, but nothing says how they shine.
+//! Faces and points may have a colour, but nothing says how they shine.
 
-use super::draft::{Draft, MAX_MATERIALS, MeshBuilder};
-use super::finish::{PLAIN_COLOR, from_shown};
-use super::problem::{FilePart, ImportError, Loss};
+use std::collections::HashMap;
+
+use super::draft::{Draft, MeshBuilder};
+use super::finish::{Finish, PLAIN_COLOR, from_shown};
+use super::paint::color_at;
+use super::problem::{FilePart, ImportError};
 use super::space::{Space, Unit, UpAxis, placing, to_f32};
 use super::{ExportOptions, Format, FormatOption, Model, Piece, for_each_triangle};
 use crate::error::CoreError;
-use crate::material::{Color, MaterialLook};
+use crate::material::Color;
 
 pub(super) const FORMAT: Format = Format {
     id: "ply",
@@ -46,30 +49,62 @@ pub(super) const FORMAT: Format = Format {
 
 fn write(model: &Model, space: &Space, _: &ExportOptions) -> Result<Vec<u8>, CoreError> {
     let pieces = &model.pieces;
-    let sum = |count: fn(&Piece) -> usize| pieces.iter().map(count).sum::<usize>();
+    let is_painted = model.is_painted();
+    let painted: Vec<_> = match is_painted {
+        true => {
+            let painted = |piece| Painted::of(piece, &model.finishes);
+            pieces.iter().map(painted).collect()
+        }
+        false => vec![],
+    };
     let colours: Vec<_> = model
         .finishes
         .iter()
         .map(|finish| finish.color().0)
         .collect();
-    let has_colours = !model.is_plain();
-    let of_faces = match has_colours {
-        true => "property uchar red\nproperty uchar green\nproperty uchar blue\n",
-        false => "",
+    // Programs that read both would not know which of them is right.
+    let has_colours = !model.is_plain() && !is_painted;
+    let colour = "property uchar red\nproperty uchar green\nproperty uchar blue\n";
+    let of_points = if is_painted { colour } else { "" };
+    let of_faces = if has_colours { colour } else { "" };
+    let point_count: usize = match is_painted {
+        true => painted.iter().map(|it| it.points.len()).sum(),
+        false => pieces.iter().map(|piece| piece.mesh.point_count()).sum(),
     };
-    let point_count = sum(|piece| piece.mesh.point_count());
-    let triangle_count = sum(|piece| piece.mesh.triangle_count());
+    let triangle_count = pieces.iter().map(|piece| piece.mesh.triangle_count());
+    let triangle_count: usize = triangle_count.sum();
     if i32::try_from(point_count).is_err() {
         return Err(CoreError::ExportTooLarge);
     }
     let mut bytes = format!(
         "ply\nformat binary_little_endian 1.0\ncomment Made with Polyfinch\n\
          element vertex {point_count}\n\
-         property float x\nproperty float y\nproperty float z\n\
+         property float x\nproperty float y\nproperty float z\n{of_points}\
          element face {triangle_count}\n\
          property list uchar int vertex_indices\n{of_faces}end_header\n"
     )
     .into_bytes();
+    if is_painted {
+        for (piece, painted) in pieces.iter().zip(&painted) {
+            let place = placing(&piece.transform);
+            for &(point, colour) in &painted.points {
+                let point = piece.mesh.points().get(point as usize).copied();
+                let point = to_f32(space.point_to_file(place(point.unwrap_or_default())));
+                bytes.extend(point.iter().flat_map(|value| value.to_le_bytes()));
+                bytes.extend(colour.0);
+            }
+        }
+        let mut first = 0;
+        for painted in &painted {
+            for triangle in &painted.triangles {
+                bytes.push(3);
+                let points = triangle.iter().map(|point| first + point);
+                bytes.extend(points.flat_map(u32::to_le_bytes));
+            }
+            first += painted.points.len() as u32;
+        }
+        return Ok(bytes);
+    }
     for piece in pieces {
         let place = placing(&piece.transform);
         for &point in piece.mesh.points() {
@@ -94,6 +129,36 @@ fn write(model: &Model, space: &Space, _: &ExportOptions) -> Result<Vec<u8>, Cor
         first += piece.mesh.point_count() as u32;
     }
     Ok(bytes)
+}
+
+/// One object with paint on it, or beside one that has some.
+struct Painted {
+    /// Which points of the mesh these are, and what they look like. Where faces of different
+    /// colours meet, a point is there once for each of them.
+    points: Vec<(u32, Color)>,
+    triangles: Vec<[u32; 3]>,
+}
+
+impl Painted {
+    fn of(piece: &Piece, finishes: &[Finish]) -> Self {
+        let mut painted = Self {
+            points: Vec::with_capacity(piece.mesh.point_count()),
+            triangles: Vec::with_capacity(piece.mesh.triangle_count()),
+        };
+        let mut numbers = HashMap::new();
+        for_each_triangle(piece.mesh, |face, triangle| {
+            let below = finishes.get(piece.finish(face));
+            let below = below.map_or(PLAIN_COLOR, Finish::color);
+            painted.triangles.push(triangle.map(|point| {
+                let point = (point, color_at(piece.mesh, point, below));
+                *numbers.entry(point).or_insert_with(|| {
+                    painted.points.push(point);
+                    painted.points.len() as u32 - 1
+                })
+            }));
+        });
+        painted
+    }
 }
 
 // ---------------------------------------------------------------------------------- reading
@@ -149,7 +214,7 @@ enum Meaning {
     Coordinate(usize),
     /// The points of a face.
     Corners,
-    /// How much red, green or blue a face has.
+    /// How much red, green or blue a point or a face has.
     Colour(usize),
     Nothing,
 }
@@ -184,13 +249,10 @@ enum Encoding {
 struct Header {
     encoding: Encoding,
     elements: Vec<Element>,
-    /// Points may have some too, which are left out.
-    has_point_colours: bool,
 }
 
 fn read(bytes: &[u8], draft: &mut Draft) -> Result<(), ImportError> {
     let (header, rest) = Header::read(bytes)?;
-    draft.lose(Loss::Materials, header.has_point_colours.into());
     let mut values = Values {
         rest,
         encoding: header.encoding,
@@ -200,6 +262,8 @@ fn read(bytes: &[u8], draft: &mut Draft) -> Result<(), ImportError> {
     // Many programs write a point again for every colour or direction in which it is seen.
     let mut builder = MeshBuilder::default();
     let mut points = vec![];
+    // Those of the points end at the last one that has any.
+    let mut point_colours: Vec<Option<Color>> = vec![];
     let mut starts = vec![0];
     let mut corners: Vec<u32> = vec![];
     let mut colours: Vec<Option<Color>> = vec![];
@@ -240,6 +304,10 @@ fn read(bytes: &[u8], draft: &mut Draft) -> Result<(), ImportError> {
                     }
                 }
             }
+            let colour = match colour {
+                [Some(red), Some(green), Some(blue)] => Some(from_shown([red, green, blue])),
+                _ => None,
+            };
             match element.part {
                 Part::Points => {
                     let damaged = ImportError::Damaged {
@@ -250,30 +318,19 @@ fn read(bytes: &[u8], draft: &mut Draft) -> Result<(), ImportError> {
                         return Err(damaged);
                     }
                     Draft::check_point_count(points.len() + 1)?;
+                    if colour.is_some() {
+                        point_colours.resize(points.len(), None);
+                        point_colours.push(colour);
+                    }
                     points.push(builder.merged_point(position));
                 }
                 Part::Faces => {
                     starts.push(corners.len());
-                    colours.push(match colour {
-                        [Some(red), Some(green), Some(blue)] => {
-                            let colour = from_shown([red, green, blue]);
-                            Some(colour).filter(|&it| it != PLAIN_COLOR)
-                        }
-                        _ => None,
-                    });
+                    colours.push(colour);
                 }
                 Part::Other => {}
             }
         }
-    }
-
-    // As from a scanner: a few of thousands would only make it spotted.
-    let mut different: Vec<_> = colours.iter().flatten().collect();
-    different.sort_unstable();
-    different.dedup();
-    if different.len() > MAX_MATERIALS {
-        draft.lose(Loss::Materials, 1);
-        colours.clear();
     }
 
     let mut outline = vec![];
@@ -287,13 +344,13 @@ fn read(bytes: &[u8], draft: &mut Draft) -> Result<(), ImportError> {
         if outline.len() < numbers.len() {
             return Err(damaged);
         }
-        if let Some(&colour) = colours.get(index) {
-            let look = |color| MaterialLook {
-                color,
-                ..MaterialLook::default()
-            };
-            let material = colour.and_then(|colour| draft.add_material("", look(colour)));
-            builder.paint(material);
+        // What a face says is more exact than what its points say.
+        let own = colours.get(index).copied().flatten();
+        let of_point = |&number: &u32| point_colours.get(number as usize).copied().flatten();
+        builder.colors.clear();
+        if own.is_some() || !point_colours.is_empty() {
+            let of_corner = |number| own.or_else(|| of_point(number));
+            builder.colors.extend(numbers.iter().map(of_corner));
         }
         builder.face(&outline);
     }
@@ -319,7 +376,6 @@ impl Header {
         }
         let mut encoding = None;
         let mut elements: Vec<Element> = vec![];
-        let mut has_point_colours = false;
         loop {
             let (number, text) = line().ok_or(ImportError::Incomplete { bytes: bytes.len() })?;
             let bad_line = || ImportError::BadLine { line: number };
@@ -354,7 +410,6 @@ impl Header {
                     let known = |name| Number::of(name).ok_or_else(bad_line);
                     let length = length.map(known).transpose()?;
                     let meaning = Meaning::of(element.part, name, length.is_some());
-                    has_point_colours |= element.part == Part::Points && name == "red";
                     element.properties.push(Property {
                         meaning,
                         number: known(number)?,
@@ -367,7 +422,6 @@ impl Header {
         let header = Self {
             encoding: encoding.ok_or(ImportError::WrongFormat)?,
             elements,
-            has_point_colours,
         };
         Ok((header, rest))
     }
@@ -380,9 +434,9 @@ impl Meaning {
             (Part::Points, "y", false) => Self::Coordinate(1),
             (Part::Points, "z", false) => Self::Coordinate(2),
             (Part::Faces, "vertex_indices" | "vertex_index", true) => Self::Corners,
-            (Part::Faces, "red", false) => Self::Colour(0),
-            (Part::Faces, "green", false) => Self::Colour(1),
-            (Part::Faces, "blue", false) => Self::Colour(2),
+            (Part::Points | Part::Faces, "red", false) => Self::Colour(0),
+            (Part::Points | Part::Faces, "green", false) => Self::Colour(1),
+            (Part::Points | Part::Faces, "blue", false) => Self::Colour(2),
             _ => Self::Nothing,
         }
     }
@@ -516,7 +570,8 @@ mod tests {
     fn every_encoding_gives_the_same_model() {
         for encoding in ENCODINGS {
             let (document, warnings) = open(&file(encoding), "ply");
-            assert_eq!(short_names(&warnings), [("materials", 1)], "{encoding:?}");
+            // Red alone is no colour.
+            assert_eq!(short_names(&warnings), [], "{encoding:?}");
             let id = document.object_ids().next().unwrap();
             let mesh = document.mesh_of(id).unwrap();
             assert_eq!(mesh.point_count(), 5);
@@ -561,6 +616,34 @@ mod tests {
         // What we write for a face without any.
         assert_eq!(of("uchar", ["200 205 214", "0 64 0"])[0], None);
         assert_eq!(of("float", ["nan 7 -1", "0 0 0"])[0], Some([0, 255, 0]));
+    }
+
+    #[test]
+    fn points_keep_their_colours() {
+        // Two triangles whose colours meet: the points are there twice, as scanners write them.
+        let of = |points: [&str; 6]| {
+            let places = ["0 0 0", "1 0 0", "1 1 0", "0 0 0", "1 1 0", "0 1 0"];
+            let points = places.iter().zip(points);
+            let points: String = points
+                .map(|(at, color)| format!("{at} {color}\n"))
+                .collect();
+            let text = format!(
+                "ply\nformat ascii 1.0\nelement vertex 6\nproperty float x\nproperty float y\n\
+                 property float z\nproperty uchar red\nproperty uchar green\n\
+                 property uchar blue\nelement face 2\n\
+                 property list uchar int vertex_indices\nend_header\n{points}3 0 1 2\n3 3 4 5\n"
+            );
+            let (document, warnings) = open(text.as_bytes(), "ply");
+            assert_eq!(warnings, []);
+            let id = document.object_ids().next().unwrap();
+            let mesh = document.mesh_of(id).unwrap();
+            assert_eq!(mesh.point_count(), 4);
+            (mesh.slot_count(), mesh.coats().to_vec())
+        };
+        let (red, blue) = ("200 0 0", "0 0 200");
+        assert_eq!(of([red, red, red, blue, blue, blue]), (2, vec![]));
+        let coats = vec![[0; 4], [0; 4], [0; 4], [0, 0, 200, 255]];
+        assert_eq!(of([red, red, red, red, red, blue]), (1, coats));
     }
 
     #[test]

@@ -139,6 +139,7 @@ export interface ToolDefinition {
     | 'effects'
     | 'effect'
     | 'color'
+    | 'material'
     | 'picture'
     /** With a reference picture. */
     | 'card'

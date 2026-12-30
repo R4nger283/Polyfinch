@@ -2,8 +2,10 @@
 
 use std::collections::HashSet;
 
+use super::coats;
 use super::topology::Topology;
-use super::uvs::{Faces, Origin, Written, carry};
+use super::uvs::{self, Faces, Origin, Written};
+use crate::coat::Coat;
 use crate::error::CoreError;
 use crate::mesh::{EdgeLook, FaceLook, Look, MeshData, MeshError, look_in, sides};
 
@@ -13,7 +15,8 @@ use crate::mesh::{EdgeLook, FaceLook, Look, MeshData, MeshError, look_in, sides}
 /// Edges that are marked as sharp or soft stay so by themselves if both of their points stay. A
 /// tool has to say where its new points come from ([`Draft::add_copy`], [`Draft::add_point_on`]);
 /// with [`Draft::add_point`] the marks end there, and the edges go by their angle. From the same
-/// answers the new faces learn which part of a picture they show (`uvs.rs`).
+/// answers the new faces learn which part of a picture they show (`uvs.rs`), and the new points
+/// what has been painted there (`coats.rs`).
 pub(crate) struct Draft<'a> {
     old: &'a Topology<'a>,
     points: Vec<[f32; 3]>,
@@ -25,9 +28,11 @@ pub(crate) struct Draft<'a> {
     alone: HashSet<u32>,
     /// Edges that look sharp or soft whatever their angle is, between points of the old mesh.
     looks: Vec<EdgeLook>,
-    /// Where the added points come from; empty if no edge has a look and no face a picture.
+    /// Where the added points come from; empty if no edge has a look, no face a picture and no
+    /// point paint.
     origins: Vec<Origin>,
     has_origins: bool,
+    keeps_paint: bool,
 }
 
 /// The new mesh, and what became of the numbers of the points.
@@ -50,8 +55,11 @@ impl<'a> Draft<'a> {
             edges: vec![],
             alone: (0..mesh.point_count() as u32).filter(is_alone).collect(),
             looks: mesh.edge_looks().to_vec(),
-            has_origins: !mesh.edge_looks().is_empty() || !mesh.uvs().is_empty(),
+            has_origins: !mesh.edge_looks().is_empty()
+                || !mesh.uvs().is_empty()
+                || !mesh.coats().is_empty(),
             origins: vec![],
+            keeps_paint: false,
         }
     }
 
@@ -69,6 +77,24 @@ impl<'a> Draft<'a> {
 
     pub fn move_point(&mut self, point: u32, to: [f32; 3]) {
         self.points[point as usize] = to;
+    }
+
+    /// Where the added points come from is wanted, whatever the old mesh is like: ask
+    /// [`Draft::added`]. To be called before any is added.
+    pub fn remember_origins(&mut self) {
+        self.has_origins = true;
+    }
+
+    /// Points take their paint along wherever they go. Otherwise those that only slide inside a
+    /// face of theirs, as when an edge is rounded, take on what was seen there.
+    pub fn keep_paint(&mut self) {
+        self.keeps_paint = true;
+    }
+
+    /// Empty unless somebody has asked for it before.
+    pub fn added(&self) -> impl Iterator<Item = (u32, Origin)> {
+        let first = self.old.mesh.point_count() as u32;
+        (first..).zip(self.origins.iter().copied())
     }
 
     /// For a place beside the old mesh: its edges go by their angle.
@@ -170,15 +196,27 @@ impl<'a> Draft<'a> {
         if self.old.mesh.uvs().is_empty() {
             return vec![];
         }
-        let written = Written {
+        uvs::carry(self.old, &self.written())
+    }
+
+    /// What the points have of the paint that was on the old mesh.
+    fn coats(&self) -> Vec<Coat> {
+        if self.old.mesh.coats().is_empty() {
+            return vec![];
+        }
+        coats::carry(self.old, &self.written())
+    }
+
+    fn written(&self) -> Written<'_, impl Fn(u32) -> Origin> {
+        Written {
             faces: Faces {
                 points: &self.points,
                 starts: &self.starts,
                 corners: &self.corners,
             },
             origin: |point| self.origin(point),
-        };
-        carry(self.old, &written)
+            keeps_paint: self.keeps_paint,
+        }
     }
 
     pub fn face_count(&self) -> u32 {
@@ -237,6 +275,7 @@ impl<'a> Draft<'a> {
     pub fn finish(mut self) -> Result<Finished, CoreError> {
         let mut looks = self.edge_looks();
         let uvs = self.uvs();
+        let coats = self.coats();
         let mut used = vec![false; self.points.len()];
         let edges = self.edges.as_flattened().iter();
         for &point in self.corners.iter().chain(edges).chain(&self.alone) {
@@ -258,6 +297,8 @@ impl<'a> Draft<'a> {
         let number = |point: &u32| points[*point as usize].unwrap_or(0);
         let places = self.points.iter().zip(&used);
         let places = places.filter(|(_, used)| **used).map(|(place, _)| *place);
+        let coats = coats.into_iter().zip(&used);
+        let coats = coats.filter(|(_, used)| **used).map(|(coat, _)| coat);
         let edges = self.edges.iter().map(|[a, b]| [number(a), number(b)]);
         let mesh = MeshData::new(
             places.collect(),
@@ -270,6 +311,7 @@ impl<'a> Draft<'a> {
             *edge = edge.map(|point| number(&point));
         }
         let mesh = mesh.with_edge_looks(looks)?.with_uvs(uvs)?;
+        let mesh = mesh.with_coats(coats.collect())?;
         Ok(Finished { mesh, points })
     }
 }

@@ -11,7 +11,7 @@ import {
 } from '../session';
 import { DEFAULT_CAMERA, project, viewFrom } from './camera';
 import { bringPaint } from './painter';
-import type { CarryOut } from './types';
+import type { CarryOut, Coat } from './types';
 import type { Vec3 } from './vectors';
 
 beforeAll(() => {
@@ -40,10 +40,10 @@ async function setUp() {
   const [first = 0] = session.objects().map(({ id }) => id);
   const onProblem = vi.fn<(error: CoreError) => void>();
   const carryOut = vi.fn<CarryOut>();
-  const bring = (painting: CoreSession = session) =>
+  const bring = (painting: CoreSession = session, coat: Coat = RED) =>
     bringPaint(
       { size, onProblem, camera: () => camera, isThrough: () => false, session: painting },
-      RED,
+      coat,
       carryOut,
     );
   const painted = () => session.objects().map(({ materials }) => materials.length);
@@ -170,6 +170,30 @@ describe('bringPaint', () => {
     await settle();
     expect(painted()).toEqual([0, 0]);
     expect(onProblem).not.toHaveBeenCalled();
+  });
+
+  it('paints with a material that was kept, under the name that it has now', async () => {
+    const { session, run, first, bring, painted } = await setUp();
+    run({ name: 'object.setMaterial', params: { objects: [first], paint: RED } });
+    const file = session.savedMaterial(session.materials()[0]!.id);
+    session.undo();
+    expect(session.materials()).toEqual([]);
+
+    const saved = session.materialIn(file);
+    const drag = bring(session, { saved, name: 'Rust' });
+    drag.move(at([1, 0, 1]), none);
+    expect(painted()).toEqual([0, 1]);
+    drag.move(at([-1, 0, 1]), none);
+    expect(painted()).toEqual([1, 0]);
+    drag.finish(none);
+    saved.free();
+    // The command has everything that it needs: the file and its handle are gone by now.
+    session.undo();
+    expect(session.materials()).toEqual([]);
+    session.redo();
+    expect(session.materials()).toMatchObject([
+      { name: { custom: 'Rust' }, look: { color: '#ff0000' } },
+    ]);
   });
 
   it('means one face in the middle of editing, or all selected ones', async () => {

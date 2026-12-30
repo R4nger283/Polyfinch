@@ -1,7 +1,7 @@
 //! OBJ: text with points and polygons that share them. The format has no units and no axes; most
 //! programs read it with Y up, and Blender writes metres.
 //!
-//! Lines: `v x y z` a point, `vn x y z` a normal, `vt u v` a place in a picture, `f 1 2 3` a face by
+//! Lines: `v x y z` a point, or `v x y z r g b` with a colour from 0 to 1 as many programs write it, `vn x y z` a normal, `vt u v` a place in a picture, `f 1 2 3` a face by
 //! point numbers from 1 (or from -1 backwards), `f 1/6/4 2/7/4 3/8/5` one with the numbers of its
 //! places and normals (`1//4` without a place), `o` and `g` begin an object or a group, `s 1` a
 //! curved surface and `s off` flat faces. `usemtl name` says which
@@ -14,12 +14,14 @@ use std::ops::Range;
 use glam::Vec3;
 
 use super::draft::{Draft, MAX_OBJECTS, MeshBuilder, NO_NORMAL, NO_PLACE};
+use super::finish::from_shown;
 use super::mtl::{self, Library};
 use super::problem::{FilePart, ImportError, Loss};
 use super::space::{Space, Unit, UpAxis, placing, to_f32};
 use super::stl::parse_number;
 use super::{Beside, ExportOptions, Format, FormatOption, Model, Piece};
 use crate::error::CoreError;
+use crate::material::Color;
 use crate::render::{curved_normals, face_normal, surfaces};
 
 pub(super) const FORMAT: Format = Format {
@@ -67,9 +69,20 @@ fn write_text(
         let points: Vec<_> = points
             .map(|&point| to_f32(space.point_to_file(place(point))))
             .collect();
-        for [x, y, z] in &points {
+        let colors = match piece.is_painted() {
+            true => piece.point_colors(&model.finishes),
+            false => vec![],
+        };
+        for (number, [x, y, z]) in points.iter().enumerate() {
             // The shortest text that gives the same f32 again.
-            writeln!(text, "v {x} {y} {z}")?;
+            write!(text, "v {x} {y} {z}")?;
+            // Not in the standard, but many programs know it: how bright the screen is there.
+            if let Some(color) = colors.get(number) {
+                let part = |part: u8| (f64::from(part) / 255.0 * 1e4).round() / 1e4;
+                let [red, green, blue] = color.0.map(part);
+                write!(text, " {red} {green} {blue}")?;
+            }
+            text.push('\n');
         }
         first_point += write_faces(text, piece, points, first_point, &mut known, &materials)?;
     }
@@ -218,7 +231,8 @@ struct Contents<'a> {
     /// A group may be left and entered again, so equal names mean the same one.
     groups: Vec<&'a [u8]>,
     materials: Vec<&'a [u8]>,
-    has_colors: bool,
+    /// Of the points, which may have some behind their place. Ends at the last one that has any.
+    colors: Vec<Option<[f32; 3]>>,
     loose_parts: usize,
     curves: usize,
 }
@@ -229,10 +243,10 @@ fn read(bytes: &[u8], draft: &mut Draft) -> Result<(), ImportError> {
         return Err(ImportError::WrongFormat);
     }
     let contents = parse(bytes, draft)?;
-    draft.lose(Loss::Materials, contents.has_colors.into());
     draft.lose(Loss::LooseParts, contents.loose_parts);
     draft.lose(Loss::Curves, contents.curves);
 
+    let colors = contents.point_colors();
     let mut library = Library::read(draft.companions);
     // Which material of the draft each one of the file is, as soon as a face has it.
     let mut materials = vec![None; contents.materials.len()];
@@ -278,6 +292,13 @@ fn read(bytes: &[u8], draft: &mut Draft) -> Result<(), ImportError> {
             }
             builder.places.clear();
             builder.places.extend(contents.places_of(index));
+            builder.colors.clear();
+            if !colors.is_empty() {
+                let color = |&point: &u32| colors.get(point as usize).copied().flatten();
+                builder
+                    .colors
+                    .extend(contents.face(index).iter().map(color));
+            }
             builder.face(&face_corners);
         }
         draft.add_standing(&String::from_utf8_lossy(name), builder)?;
@@ -325,10 +346,14 @@ fn parse<'a>(bytes: &'a [u8], draft: &mut Draft) -> Result<Contents<'a>, ImportE
                 let [Some(x), Some(y), Some(z)] = position else {
                     return Err(bad_line());
                 };
+                // One more number is a weight, three or four are a colour.
+                let color = [words.next(), words.next(), words.next()].map(parse_number);
+                if let [Some(red), Some(green), Some(blue)] = color {
+                    contents.colors.resize(contents.points.len(), None);
+                    contents.colors.push(Some([red, green, blue]));
+                }
                 contents.points.push([x, y, z]);
                 Draft::check_point_count(contents.points.len())?;
-                // One more number is a weight, three or four are a colour.
-                contents.has_colors |= words.count() >= 3;
             }
             b"vn" => {
                 let normal = [words.next(), words.next(), words.next()].map(parse_number);
@@ -460,6 +485,28 @@ impl<'a> Contents<'a> {
 
     fn face(&self, index: usize) -> &[u32] {
         self.of_face(&self.corners, index)
+    }
+
+    /// Nothing if they say nothing.
+    fn point_colors(&self) -> Vec<Option<Color>> {
+        if self.colors.iter().flatten().next().is_none() {
+            return vec![];
+        }
+        // Most of them write numbers from 0 to 1, and a few from 0 to 255.
+        let is_large = |color: &[f32; 3]| color.iter().any(|&part| part > 1.0);
+        let most = match self.colors.iter().flatten().any(is_large) {
+            true => 255.0,
+            false => 1.0,
+        };
+        // Some programs write white for all points, whatever the materials are. Any other colour
+        // was meant, also if it is the same everywhere.
+        let mut known = self.colors.iter().flatten();
+        if !self.materials.is_empty() && known.all(|color| color == &[most as f32; 3]) {
+            return vec![];
+        }
+        let shown = |color: [f32; 3]| from_shown(color.map(|part| f64::from(part) / most));
+        let colors = self.colors.iter();
+        colors.map(|color| color.map(shown)).collect()
     }
 
     fn normals_of(&self, index: usize) -> impl Iterator<Item = Vec3> {
@@ -826,9 +873,46 @@ f 1//2 2//2 6//2
             ("materials", 1),
         ];
         assert_eq!(losses(&text), expected);
-        let colored = "v 0 0 0 1 0 0\nv 1 0 0 1 0 0\nv 1 1 0 1 0 0\nf 1 2 3\n";
-        assert_eq!(losses(colored), [("materials", 1)]);
         assert_eq!(losses("v 0 0 0 1\nv 1 0 0 1\nv 1 1 0 1\nf 1 2 3\n"), []);
+    }
+
+    #[test]
+    fn points_may_have_colours() {
+        let of = |colors: [&str; 4], material: &str| {
+            let points = ["0 0 0", "1 0 0", "1 1 0", "0 1 0"].iter().zip(colors);
+            let points: String = points
+                .map(|(at, color)| format!("v {at} {color}\n"))
+                .collect();
+            let text = format!("{points}{material}f 1 2 3\nf 1 3 4\n");
+            let (document, warnings) = open(text.as_bytes(), "obj");
+            assert_eq!(
+                short_names(&warnings).len(),
+                usize::from(!material.is_empty())
+            );
+            let id = document.object_ids().next().unwrap();
+            let palette = document.palette_of(id).unwrap();
+            let material = palette.material(0).map(|id| document.material(id).unwrap());
+            let mesh = document.mesh_of(id).unwrap();
+            (material.map(|it| it.look.color.0), mesh.coats().to_vec())
+        };
+        let (red, blue) = ("1 0 0", "0 0 1 1");
+        assert_eq!(of([red; 4], ""), (Some([255, 0, 0]), vec![]));
+        let coats = vec![[0; 4], [0; 4], [0; 4], [0, 0, 255, 255]];
+        assert_eq!(
+            of([red, red, red, blue], ""),
+            (Some([255, 0, 0]), coats.clone())
+        );
+        // Also if they count to 255, or if there is a material that nobody knows.
+        let large = ["200 0 0", "200 0 0", "200 0 0", "0 0 255"];
+        assert_eq!(of(large, ""), (Some([200, 0, 0]), coats.clone()));
+        assert_eq!(of([red, red, red, blue], "usemtl a\n").1, coats);
+        // The same white everywhere says nothing about a material.
+        assert_eq!(of(["1 1 1"; 4], "usemtl a\n"), (None, vec![]));
+        assert_eq!(of(["255 255 255"; 4], "usemtl a\n"), (None, vec![]));
+        // Another colour is what somebody painted all of it with.
+        assert_eq!(of([red; 4], "usemtl a\n"), (Some([255, 0, 0]), vec![]));
+        // Some points without any are no reason to paint the others.
+        assert_eq!(of([red, "", "0.5", red], ""), (Some([255, 0, 0]), vec![]));
     }
 
     /// The looks by slot, with the names, and the slot of every face of the only object.

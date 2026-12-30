@@ -18,12 +18,13 @@ use crate::closing::{CloseAnswer, Watchers, WindowMessage};
 use crate::dialogs::{self, Filter};
 use crate::error::{Code, FileError};
 use crate::files::{FileRef, Files};
+use crate::kept::Kind;
 use crate::launch;
 use crate::logging::{self, InterfaceLevel};
 use crate::recovery::{self, About, Recovery};
 use crate::transfers::{Parcel, Transfers};
 use crate::updates::{self, Plan, Search, Standing, Updates};
-use crate::{data_dir, recent, settings, shapes};
+use crate::{data_dir, kept, recent, settings};
 
 /// The body of a request is taken up by the bytes, so the rest goes into its headers.
 const UPLOAD_HEADER: &str = "polyfinch-upload";
@@ -223,41 +224,52 @@ pub fn remove_recent_file(
     recent::remove(&own_folder(&app)?, &files.path(&id)?)
 }
 
-/// The shapes that the user keeps for all projects.
+/// The shapes or the materials that the user keeps for all projects.
 #[tauri::command(async)]
-pub fn list_shapes(app: AppHandle, files: State<'_, Files>) -> Result<Vec<FileRef>, FileError> {
-    let shapes = shapes::list(&shapes_folder(&app)?)?;
-    Ok(shapes.iter().map(|path| files.grant(path)).collect())
+pub fn list_kept(
+    app: AppHandle,
+    files: State<'_, Files>,
+    kind: Kind,
+) -> Result<Vec<FileRef>, FileError> {
+    let paths = kept::list(&folder_of(&app, kind)?)?;
+    Ok(paths.iter().map(|path| files.grant(path)).collect())
 }
 
 #[tauri::command(async)]
-pub fn add_shape(
+pub fn add_kept(
     app: AppHandle,
     window: WebviewWindow,
     files: State<'_, Files>,
     transfers: State<'_, Transfers>,
+    kind: Kind,
     name: String,
     upload: u32,
 ) -> Result<FileRef, FileError> {
     let bytes = transfers.take(window.label(), upload)?;
-    let path = shapes::add(&shapes_folder(&app)?, &name, &bytes)?;
+    let path = kept::add(&folder_of(&app, kind)?, &name, &bytes)?;
     Ok(files.grant(&path))
 }
 
 #[tauri::command(async)]
-pub fn rename_shape(
+pub fn rename_kept(
     app: AppHandle,
     files: State<'_, Files>,
+    kind: Kind,
     id: String,
     name: String,
 ) -> Result<FileRef, FileError> {
-    let path = shapes::rename(&shapes_folder(&app)?, &files.path(&id)?, &name)?;
+    let path = kept::rename(&folder_of(&app, kind)?, &files.path(&id)?, &name)?;
     Ok(files.grant(&path))
 }
 
 #[tauri::command(async)]
-pub fn remove_shape(app: AppHandle, files: State<'_, Files>, id: String) -> Result<(), FileError> {
-    shapes::remove(&shapes_folder(&app)?, &files.path(&id)?)
+pub fn remove_kept(
+    app: AppHandle,
+    files: State<'_, Files>,
+    kind: Kind,
+    id: String,
+) -> Result<(), FileError> {
+    kept::remove(&folder_of(&app, kind)?, &files.path(&id)?)
 }
 
 #[derive(Deserialize)]
@@ -403,8 +415,8 @@ pub fn plan_update(updates: State<'_, Updates>, plan: Plan) {
     updates.plan(plan);
 }
 
-fn shapes_folder(app: &AppHandle) -> Result<PathBuf, FileError> {
-    Ok(own_folder(app)?.join("shapes"))
+fn folder_of(app: &AppHandle, kind: Kind) -> Result<PathBuf, FileError> {
+    Ok(own_folder(app)?.join(kind.folder()))
 }
 
 fn own_folder(app: &AppHandle) -> Result<PathBuf, FileError> {

@@ -177,22 +177,23 @@ describe('files', () => {
     ]);
   });
 
-  it('keeps shapes by name and changes them by their tickets', async () => {
+  it('keeps shapes and materials by name and changes them by their tickets', async () => {
     shell.answers = {
-      list_shapes: () => [chair],
-      add_shape: () => chair,
-      rename_shape: () => ({ ...chair, id: '9' }),
+      list_kept: () => [chair],
+      add_kept: () => chair,
+      rename_kept: () => ({ ...chair, id: '9' }),
     };
-    const { savedShapes } = createTauriPlatform();
+    const { savedShapes, savedMaterials } = createTauriPlatform();
     expect(await savedShapes.list()).toEqual([chair]);
     expect(await savedShapes.add('Sandalye', Uint8Array.of(1))).toEqual(chair);
     expect((await savedShapes.rename(chair, 'Koltuk')).id).toBe('9');
-    await savedShapes.remove(chair);
+    await savedMaterials.remove(chair);
     expect(sent('send_bytes')).toHaveLength(1);
-    expect(shell.calls.filter(({ command }) => command.endsWith('_shape'))).toEqual([
-      { command: 'add_shape', args: { name: 'Sandalye', upload: 1 } },
-      { command: 'rename_shape', args: { id: '4', name: 'Koltuk' } },
-      { command: 'remove_shape', args: { id: '4' } },
+    expect(shell.calls.filter(({ command }) => command.endsWith('_kept'))).toEqual([
+      { command: 'list_kept', args: { kind: 'shapes' } },
+      { command: 'add_kept', args: { kind: 'shapes', name: 'Sandalye', upload: 1 } },
+      { command: 'rename_kept', args: { kind: 'shapes', id: '4', name: 'Koltuk' } },
+      { command: 'remove_kept', args: { kind: 'materials', id: '4' } },
     ]);
   });
 

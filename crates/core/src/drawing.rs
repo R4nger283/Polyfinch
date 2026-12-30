@@ -34,6 +34,10 @@ pub struct Room {
     pub slots: u32,
     /// Two for each vertex, or none if the window wants none or there are none.
     pub uvs: u32,
+    /// Four bytes for each vertex, or none if nothing is painted. Paint may come later: a part
+    /// that brings the first of it is no reason for new buffers, and where nobody has written yet
+    /// there is none.
+    pub coats: u32,
 }
 
 /// What a window needs of a mesh besides its surface. It costs memory, so nobody gets it unasked.
@@ -54,6 +58,7 @@ pub(crate) fn bytes_of_buffers(mesh: &MeshData) -> u64 {
         mesh.corner_count()
     };
     let numbers = if mesh.uvs().is_empty() { 6 } else { 8 };
+    let numbers = numbers + u64::from(!mesh.coats().is_empty());
     // So many numbers for a vertex and three for a triangle.
     4 * (numbers * vertices as u64 + 3 * mesh.triangle_count() as u64)
 }
@@ -77,6 +82,9 @@ pub struct RenderPart {
     pub slots: Vec<f32>,
     /// Two for each vertex, like in [`MeshData::uvs`]. None if the window wanted none.
     pub uvs: Vec<f32>,
+    /// Four for each vertex, like in [`MeshData::coats`]. None if there is no paint, and the
+    /// window has not got any either.
+    pub coats: Vec<u8>,
 }
 
 /// What comes next for a mesh that needs new buffers.
@@ -132,6 +140,8 @@ struct DrawnMesh {
     mesh: Arc<MeshData>,
     vertices: Vertices,
     with_uvs: bool,
+    /// The window has paint for it, or had some.
+    with_coats: bool,
 }
 
 /// Which vertices a mesh has.
@@ -212,11 +222,13 @@ impl Drawn {
         }
         // Only now: before that the window has nothing of use.
         let making = self.making.take()?;
+        let mesh = making.mesh;
         self.remember(DrawnMesh {
             id: making.id,
-            mesh: making.mesh,
             vertices: making.vertices,
             with_uvs: making.with_uvs,
+            with_coats: !mesh.coats().is_empty(),
+            mesh,
         });
         None
     }
@@ -278,6 +290,17 @@ fn moved(before: &MeshData, now: &MeshData) -> Vec<bool> {
     pairs.map(|(before, now)| before != now).collect()
 }
 
+/// Which points have other paint than before; none if all have the same.
+fn painted(before: &MeshData, now: &MeshData) -> Vec<bool> {
+    if before.coats() == now.coats() {
+        return vec![];
+    }
+    let points = 0..now.point_count();
+    points
+        .map(|point| before.coat(point) != now.coat(point))
+        .collect()
+}
+
 /// First and end of the runs that together have everything that is marked, and little else.
 fn runs(marks: &[bool]) -> impl Iterator<Item = (u32, u32)> {
     let mut runs: Vec<(usize, usize)> = vec![];
@@ -313,25 +336,43 @@ impl DrawnMesh {
     /// `None` if it needs new buffers.
     fn update(&mut self, now: &Arc<MeshData>) -> Option<RenderPart> {
         let is_elsewhere = self.with_uvs && self.mesh.uvs() != now.uvs();
-        if is_elsewhere || !self.mesh.has_same_parts(now) || !self.mesh.looks_like(now) {
+        if is_elsewhere || !self.mesh.has_same_parts(now) || !self.mesh.looks_like_below_paint(now)
+        {
             return None;
         }
-        let part = RenderPart::between(&self.mesh, now, &mut self.vertices, self.with_uvs)?;
+        let with = With {
+            lines: false,
+            uvs: self.with_uvs,
+            coats: self.with_coats || !now.coats().is_empty(),
+        };
+        let part = RenderPart::between(&self.mesh, now, &mut self.vertices, with)?;
+        self.with_coats = with.coats;
         self.mesh = Arc::clone(now);
         Some(part)
     }
 }
 
+/// What belongs to the vertices and faces of a mesh besides the surface.
+#[derive(Debug, Clone, Copy)]
+struct With {
+    lines: bool,
+    uvs: bool,
+    coats: bool,
+}
+
 impl RenderPart {
-    /// For two that only differ in where their points are. `None` if so much is different that
-    /// everything is as good. `vertices` are those of `before`, and afterwards those of `now`.
+    /// For two that only differ in where their points are and in their paint. `None` if so many
+    /// points have moved that everything is as good. `vertices` are those of `before`, and
+    /// afterwards those of `now`.
     fn between(
         before: &MeshData,
         now: &MeshData,
         vertices: &mut Vertices,
-        with_uvs: bool,
+        with: With,
     ) -> Option<Self> {
         let is_moved = moved(before, now);
+        let is_painted = painted(before, now);
+        let only_paint = !is_moved.contains(&true);
         let has_one =
             |marks: &[bool], face: &[u32]| face.iter().any(|&point| marks[point as usize]);
         let mut faces: Vec<_> = now.faces().map(|face| has_one(&is_moved, face)).collect();
@@ -347,29 +388,18 @@ impl RenderPart {
         let Vertices::Shared(shared) = vertices else {
             for (number, face) in now.faces().enumerate() {
                 faces[number] |= now.is_smooth(number) && has_one(&is_near, face);
+                faces[number] |= !is_painted.is_empty() && has_one(&is_painted, face);
             }
             let runs: Vec<_> = runs(&faces).collect();
-            if count(&runs) as usize > now.face_count() / 2 {
+            if !only_paint && count(&runs) as usize > now.face_count() / 2 {
                 return None;
             }
             for (first, end) in runs {
-                part.add_corners(
-                    now,
-                    curves.as_mut(),
-                    first..end,
-                    Wanted {
-                        lines: false,
-                        uvs: with_uvs,
-                    },
-                );
+                part.add_corners(now, curves.as_mut(), first..end, with);
             }
             return Some(part);
         };
         let curves = curves.as_mut()?;
-        let points: Vec<_> = runs(&is_near).collect();
-        if count(&points) as usize > now.point_count() / 2 {
-            return None;
-        }
         let near = (0..).zip(&is_near).filter(|(_, is_near)| **is_near);
         // The faces there have to know their new vertices.
         for point in shared.look_again(now, curves, near.map(|(point, _)| point))? {
@@ -377,14 +407,22 @@ impl RenderPart {
                 faces[curves.corners().face(now, corner) as usize] = true;
             }
         }
+        // Paint changes nothing about the vertices.
+        for (is_near, is_painted) in is_near.iter_mut().zip(is_painted) {
+            *is_near |= is_painted;
+        }
+        let points: Vec<_> = runs(&is_near).collect();
+        if !only_paint && count(&points) as usize > now.point_count() / 2 {
+            return None;
+        }
         for (first, end) in points {
-            part.add_points(now, curves, shared, first..end);
+            part.add_points(now, curves, shared, first..end, with);
         }
         for (first, end) in runs(&shared.split_marks(&is_near)) {
-            part.add_split(now, curves, shared, first..end);
+            part.add_split(now, curves, shared, first..end, with);
         }
         for (first, end) in runs(&faces) {
-            part.add_faces(now, curves, shared, first..end, false);
+            part.add_faces(now, curves, shared, first..end, with);
         }
         Some(part)
     }
@@ -419,7 +457,7 @@ impl RenderPart {
         mesh: &MeshData,
         curves: Option<&mut Curves>,
         faces: Range<u32>,
-        wanted: Wanted,
+        with: With,
     ) {
         let first = Self::places_of(mesh, faces.start);
         self.add([first.corner, first.index, first.line_end], |part| {
@@ -433,12 +471,17 @@ impl RenderPart {
                     part.slots.extend(around.map(|_| slot));
                 }
             }
-            if wanted.uvs {
-                let corners = starts[0] as usize..starts[starts.len() - 1] as usize;
+            let corners = starts[0] as usize..starts[starts.len() - 1] as usize;
+            if with.coats {
+                let points = mesh.corners()[corners.clone()].iter();
+                let coats = points.flat_map(|&point| mesh.coat(point as usize));
+                part.coats.extend(coats);
+            }
+            if with.uvs {
                 part.uvs
                     .extend_from_slice(mesh.uvs()[corners].as_flattened());
             }
-            if !wanted.lines {
+            if !with.lines {
                 return;
             }
             for around in ends {
@@ -484,6 +527,11 @@ impl Making {
     /// `None` when all has been there.
     fn more(&mut self) -> Option<More> {
         let mesh = &*self.mesh;
+        let with = With {
+            lines: self.with_lines,
+            uvs: self.with_uvs,
+            coats: !mesh.coats().is_empty(),
+        };
         let (point_count, face_count) = (mesh.point_count() as u32, mesh.face_count() as u32);
         loop {
             // Flat faces have only two of the stages.
@@ -518,11 +566,12 @@ impl Making {
                         line_ends: if self.with_lines { 2 * corner_count } else { 0 },
                         slots: if mesh.slot_count() > 1 { vertices } else { 0 },
                         uvs: if self.with_uvs { 2 * vertices } else { 0 },
+                        coats: if with.coats { 4 * vertices } else { 0 },
                     }));
                 }
                 (Stage::Points(first), Some((shared, curves))) if first < point_count => {
                     let end = (first + AT_ONCE).min(point_count);
-                    part.add_points(mesh, curves, shared, first..end);
+                    part.add_points(mesh, curves, shared, first..end, with);
                     self.stage = Stage::Points(end);
                     return Some(More::Part(part));
                 }
@@ -531,7 +580,7 @@ impl Making {
                     if first < shared.split_count() =>
                 {
                     let end = shared.end_of_run(first, AT_ONCE);
-                    part.add_split(mesh, curves, shared, first..end);
+                    part.add_split(mesh, curves, shared, first..end, with);
                     self.stage = Stage::SplitPoints(end);
                     return Some(More::Part(part));
                 }
@@ -540,17 +589,9 @@ impl Making {
                     let end = end_of_run(mesh.face_starts(), first);
                     match shared {
                         Some((shared, curves)) => {
-                            part.add_faces(mesh, curves, shared, first..end, self.with_lines);
+                            part.add_faces(mesh, curves, shared, first..end, with);
                         }
-                        None => part.add_corners(
-                            mesh,
-                            self.curves.as_mut(),
-                            first..end,
-                            Wanted {
-                                lines: self.with_lines,
-                                uvs: self.with_uvs,
-                            },
-                        ),
+                        None => part.add_corners(mesh, self.curves.as_mut(), first..end, with),
                     }
                     self.stage = Stage::Faces(end);
                     return Some(More::Part(part));
@@ -566,6 +607,7 @@ pub(crate) mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+    use crate::coat::{BARE, Coat};
     use crate::command::Command;
     use crate::document::{ObjectId, ObjectInfo};
     use crate::edit::{ElementKind, Elements, SelectHow};
@@ -573,6 +615,7 @@ pub(crate) mod tests {
     use crate::material::{Color, MaterialLook, Paint};
     use crate::render::RenderBuffers;
     use crate::render::tests::normals_by_topology;
+    use crate::screen::tests::flat_view;
     use crate::session::Session;
     use crate::shapes::Shape;
 
@@ -606,6 +649,7 @@ pub(crate) mod tests {
         lines: Vec<u32>,
         slots: Vec<f32>,
         uvs: Vec<f32>,
+        coats: Vec<u8>,
     }
 
     impl Buffers {
@@ -618,6 +662,7 @@ pub(crate) mod tests {
                 lines: vec![u32::MAX; room.line_ends as usize],
                 slots: vec![f32::NAN; room.slots as usize],
                 uvs: vec![f32::NAN; room.uvs as usize],
+                coats: vec![7; room.coats as usize],
             }
         }
 
@@ -628,6 +673,9 @@ pub(crate) mod tests {
                 if !from.is_empty() {
                     to[at..at + from.len()].copy_from_slice(from);
                 }
+            }
+            if self.coats.is_empty() && !part.coats.is_empty() {
+                self.coats = vec![0; self.positions.len() / 3 * 4];
             }
             let mut read = [0; 3];
             for run in part.runs.as_chunks::<6>().0 {
@@ -648,6 +696,10 @@ pub(crate) mod tests {
                     let new = &part.uvs[2 * read[0]..2 * (read[0] + vertices)];
                     put(&mut self.uvs, 2 * vertex, new);
                 }
+                if !self.coats.is_empty() {
+                    let new = &part.coats[4 * read[0]..4 * (read[0] + vertices)];
+                    put(&mut self.coats, 4 * vertex, new);
+                }
                 let new = &part.indices[read[1]..read[1] + indices];
                 put(&mut self.indices, index, new);
                 let new = &part.lines[read[2]..read[2] + line_ends];
@@ -661,9 +713,15 @@ pub(crate) mod tests {
             assert_eq!(part.slots.len(), slot_count);
             let uv_count = if self.uvs.is_empty() { 0 } else { 2 * read[0] };
             assert_eq!(part.uvs.len(), uv_count);
+            let coat_count = if self.coats.is_empty() {
+                0
+            } else {
+                4 * read[0]
+            };
+            assert_eq!(part.coats.len(), coat_count);
             assert_eq!([part.indices.len(), part.lines.len()], read[1..]);
             let few = part.indices.len() + part.lines.len() + part.slots.len();
-            2 * part.positions.len() + few + part.uvs.len()
+            2 * part.positions.len() + few + part.uvs.len() + part.coats.len() / 4
         }
 
         /// The place and the normal at every corner of every triangle.
@@ -682,6 +740,14 @@ pub(crate) mod tests {
         fn uvs(&self) -> Vec<[f32; 2]> {
             let uvs = self.uvs.as_chunks::<2>().0;
             self.indices.iter().map(|&it| uvs[it as usize]).collect()
+        }
+
+        /// The paint at every corner of every triangle.
+        fn coats(&self) -> Vec<Coat> {
+            let coats = self.coats.as_chunks::<4>().0;
+            let coat = |&index: &u32| coats.get(index as usize).copied();
+            let coats = self.indices.iter().map(coat);
+            coats.map(|coat| coat.unwrap_or(BARE)).collect()
         }
     }
 
@@ -734,6 +800,9 @@ pub(crate) mod tests {
                     let corners = wanted.indices.iter().map(|&it| mesh.uvs()[it as usize]);
                     assert!(seen.uvs().into_iter().eq(corners));
                 }
+                let points = wanted.indices.iter().map(|&it| mesh.corners()[it as usize]);
+                let coats = points.map(|point| mesh.coat(point as usize));
+                assert!(seen.coats().into_iter().eq(coats));
                 let places = seen.positions.as_chunks::<3>().0;
                 let ends = seen.lines.iter().map(|&end| places[end as usize]);
                 assert!(ends.eq(lines_of(mesh)));
@@ -996,8 +1065,9 @@ pub(crate) mod tests {
             line_ends,
             slots,
             uvs,
+            coats,
         } = room(session.document());
-        assert_eq!([slots, uvs], [0, 0]);
+        assert_eq!([slots, uvs, coats], [0; 3]);
         assert_eq!([vertices, line_ends], [corners, 2 * corners]);
         let expected = |session: &Session| {
             bytes_of_buffers(session.document().meshes().next().unwrap().1) as u32
@@ -1024,6 +1094,46 @@ pub(crate) mod tests {
         run(&mut session, Command::SetFacesSmooth { smooth: false });
         assert_eq!(room(session.document()).vertices, corners);
         window.look(session.document());
+    }
+
+    /// Neither the first dab nor a stroke needs new buffers, and only what is under the brush is
+    /// sent.
+    #[test]
+    fn painting_sends_what_is_under_the_brush() {
+        for is_smooth in [false, true] {
+            let (mut session, object) = ball(is_smooth);
+            run(&mut session, Command::StopEditing {});
+            let mut window = Window::default();
+            window.look(session.document());
+            let all = window.sent;
+            let paint = |color, path: &[[f64; 2]]| Command::PaintPoints {
+                object,
+                view: flat_view(false),
+                path: path.to_vec(),
+                radius: 4.0,
+                strength: 0.7,
+                color,
+            };
+            let color = Some(Color([200, 30, 60]));
+            let path = [[100.0, 50.0], [103.0, 50.0], [103.0, 53.0], [95.0, 53.0]];
+            for length in 1..=path.len() {
+                session.preview(paint(color, &path[..length])).unwrap();
+                window.look(session.document());
+                assert!(window.sent > 0 && window.sent < all / 3, "{}", window.sent);
+            }
+            session.commit();
+            window.look(session.document());
+            assert_eq!(window.sent, 0);
+            // Also when nothing is left of it.
+            for _ in 0..4 {
+                let wiped = session.execute(paint(None, &path));
+                window.look(session.document());
+                assert!(wiped.is_ok() || window.sent == 0);
+            }
+            while session.undo().unwrap().is_some() {
+                window.look(session.document());
+            }
+        }
     }
 
     /// One vertex has one slot, so two colours that meet on a curved surface need more of them.

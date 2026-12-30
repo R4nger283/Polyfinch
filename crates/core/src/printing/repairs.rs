@@ -96,8 +96,8 @@ pub(super) fn closed(
     } else {
         wide.clear();
     }
-    let commands = [some(wide).map(wall), some(lidded).map(lids)];
-    commands.into_iter().flatten().collect()
+    let lids = some(lidded).map(|chosen| doable(document, chosen, objects, lids));
+    [some(wide).map(wall), lids].into_iter().flatten().collect()
 }
 
 pub(super) fn turned(document: &Document, scene: &Scene, objects: &[ObjectId]) -> Option<Command> {
@@ -139,7 +139,22 @@ fn helping(
 ) -> Option<Command> {
     let new = after(document, &command(objects.to_vec()))?;
     let helped = objects.iter().copied().filter(|id| helps(*id, &new));
-    some(helped.collect()).map(command)
+    some(helped.collect()).map(|helped| doable(document, helped, objects, command))
+}
+
+/// The command for `chosen`, or else for all of them. An effect can take its shape from another
+/// object: then it is that one which has to be repaired, and `chosen` alone would stay as they are.
+fn doable(
+    document: &Document,
+    chosen: Vec<ObjectId>,
+    objects: &[ObjectId],
+    command: impl Fn(Vec<ObjectId>) -> Command,
+) -> Command {
+    let only = command(chosen);
+    match after(document, &only) {
+        Some(_) => only,
+        None => command(objects.to_vec()),
+    }
 }
 
 fn some(objects: Vec<ObjectId>) -> Option<Vec<ObjectId>> {

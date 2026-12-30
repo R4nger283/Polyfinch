@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::f64::consts::{FRAC_PI_2, PI};
 
 use glam::{DVec3, Quat, Vec3};
-use polyfinch_core::{Bounds, CoreError, Document, ObjectId, Palette, Role};
+use polyfinch_core::{Bounds, Color, CoreError, Document, MaterialLook, ObjectId, Palette, Role};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -172,6 +172,9 @@ impl Studio {
             let palette = document.palette_of(id)?;
 
             let shape = document.evaluated(id)?;
+            let slots = 0..shape.mesh.slot_count() as u16;
+            let paints = slots.map(|slot| Paint::of(document, palette, slot, plain));
+            let paints: Vec<_> = paints.collect::<Result<_, _>>()?;
             let buffers = document.render_buffers(shape.id)?;
             let transform = object.transform;
             let rotation = Quat::from_array(transform.rotation);
@@ -186,7 +189,14 @@ impl Studio {
                     Some(DVec3::from(point.map(f64::from)))
                 };
                 let normal = read(&buffers.normals, a).unwrap_or([0.0, 0.0, 1.0]);
-                let color = paint_of(document, palette, shape.mesh.slot(face as usize))?;
+                // The number of a vertex is that of its corner.
+                let point = |vertex: u32| shape.mesh.corners().get(vertex as usize).copied();
+                let points = [a, b, c].map(|vertex| point(vertex).unwrap_or(0));
+                let paint = paints.get(usize::from(shape.mesh.slot(face as usize)));
+                let color = paint.map(|paint| {
+                    let below = shape.mesh.color_between(points, paint.below);
+                    paint.seen(below)
+                });
                 let (Some(a), Some(b), Some(c)) = (place(a), place(b), place(c)) else {
                     continue;
                 };
@@ -569,14 +579,43 @@ fn grid_line(camera: &Camera, square: f64, x: f64, y: f64) -> Option<GridLine> {
     found
 }
 
-/// What a face of this slot is painted with, if it is.
-fn paint_of(document: &Document, palette: &Palette, slot: u16) -> Result<Option<Vec3>, CoreError> {
-    let Some(material) = palette.material(slot) else {
-        return Ok(None);
-    };
-    let look = document.material(material)?.look;
-    let [red, green, blue] = document.tone_of(&look).0;
-    Ok(Some(Vec3::from([red, green, blue].map(f32::from))))
+/// What the faces of a slot look like.
+struct Paint {
+    /// The colour of the material, which paint may cover.
+    below: Color,
+    /// That of the picture on it, seen from far away. It darkens the paint too.
+    tone: Color,
+}
+
+impl Paint {
+    /// `plain` is for what has no material.
+    fn of(
+        document: &Document,
+        palette: &Palette,
+        slot: u16,
+        plain: Vec3,
+    ) -> Result<Self, CoreError> {
+        const WHITE: Color = Color([255; 3]);
+        let Some(material) = palette.material(slot) else {
+            return Ok(Self {
+                below: Color(plain.to_array().map(|part| part as u8)),
+                tone: WHITE,
+            });
+        };
+        let look = document.material(material)?.look;
+        Ok(Self {
+            below: look.color,
+            tone: document.tone_of(&MaterialLook {
+                color: WHITE,
+                ..look
+            }),
+        })
+    }
+
+    fn seen(&self, color: Color) -> Vec3 {
+        let part = |way: usize| u16::from(color.0[way]) * u16::from(self.tone.0[way]) / 255;
+        Vec3::from([0, 1, 2].map(|way| f32::from(part(way))))
+    }
 }
 
 #[cfg(test)]
@@ -681,6 +720,24 @@ mod tests {
             picture.caption
         );
         assert!(!picture.caption.contains("pink"));
+    }
+
+    #[test]
+    fn paint_covers_what_is_below() {
+        let mut steps = vec![cube([0.0; 3])];
+        let id = document(&steps).roles().into_keys().next().unwrap();
+        // Straight at the front, and so wide that it reaches every corner of it.
+        let corner =
+            |x: i32, z: i32| serde_json::json!({ "origin": [x, -9, z], "direction": [0, 1, 0] });
+        let corners = [corner(-2, 2), corner(2, 2), corner(2, -2), corner(-2, -2)];
+        steps.push(serde_json::json!({ "name": "object.paint", "params": {
+            "object": id,
+            "view": { "corners": corners, "size": [40, 40], "sight":
+                { "eye": null, "direction": [0, 1, 0], "through": true } },
+            "path": [[20, 20]], "radius": 400, "strength": 1, "color": "#0000ff",
+        } }));
+        let color = color_at(&document(&steps), View::Front, [0.5, 0.5]);
+        assert!(color.z > 100.0 && color.x < 60.0, "{color}");
     }
 
     #[test]

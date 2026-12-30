@@ -568,6 +568,16 @@ export function adjustableValues(
         },
       ];
     }
+    case 'object.refine': {
+      const { params } = command;
+      return [
+        {
+          ...{ id: 'spacing', label: 'field.spacing', value: params.spacing },
+          quantity: metresLike([params.spacing], false),
+          with: (spacing) => ({ ...command, params: { ...params, spacing } }),
+        },
+      ];
+    }
     case 'object.smoothByAngle': {
       const { params } = command;
       return [

@@ -508,6 +508,14 @@ export const SubdivideIcon = icon(
     <path d="M12 4v16M4 12h16" strokeDasharray="2.5 2.5" />
   </>,
 );
+/** More of them, and everywhere as many. */
+export const RefineIcon = icon(
+  'RefineIcon',
+  <>
+    <path d="M4 4h16v16H4z" />
+    <path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16" strokeWidth={1.2} />
+  </>,
+);
 /** The lines draw back to the rim. */
 export const UnsubdivideIcon = icon(
   'UnsubdivideIcon',

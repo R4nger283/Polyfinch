@@ -44,6 +44,12 @@ slots?: Array<number>,
  */
 uvs?: Array<[number, number]>, 
 /**
+ * What is painted on every point, over the colour of the material: red, green, blue and how
+ * much it covers, each from 0 to 255. Between the points the colours go over into each other.
+ * Left out if nothing is painted.
+ */
+paint?: Array<[number, number, number, number]>, 
+/**
  * What it was written from, so that the words can still be changed.
  */
 text?: Text, };

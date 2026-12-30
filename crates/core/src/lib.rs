@@ -5,11 +5,13 @@
 
 #![forbid(unsafe_code)]
 
+mod ahead;
 mod arrange;
 mod boxes;
 #[cfg(feature = "catalog")]
 mod catalog;
 mod clip;
+mod coat;
 mod command;
 mod counts;
 mod cutting;
@@ -44,6 +46,7 @@ mod random_tests;
 mod relations;
 mod render;
 mod repeat;
+mod saved_material;
 mod screen;
 mod session;
 pub mod shapes;
@@ -56,6 +59,7 @@ mod transform;
 mod triangulate;
 mod unwrap;
 
+pub use ahead::make_ahead;
 pub use arrange::{AlignTo, Axis};
 #[cfg(feature = "catalog")]
 pub use catalog::{CommandExample, command_examples, command_schema};
@@ -71,8 +75,8 @@ pub use document::{
 pub use drawing::{Drawing, Drawn, EditUpdate, More, RenderPart, Room, Wanted};
 pub use edit::{
     AxisSide, BisectKeep, Combining, CutHit, Edit, EditBuffers, EditInfo, EditPart, ElementHit,
-    ElementKind, Elements, ExtrudeWay, Falloff, KnifeHit, KnifePlace, MergeAt, OriginAt, PartName,
-    PointRails, Repair, SelectBy, SelectHow, Sight, SlideRail, Soft, SoftArea,
+    ElementKind, Elements, ExtrudeWay, Falloff, Fineness, KnifeHit, KnifePlace, MergeAt, OriginAt,
+    PartName, PointRails, Repair, SelectBy, SelectHow, Sight, SlideRail, Soft, SoftArea,
 };
 pub use errands::Calculator;
 pub use error::{CoreError, ErrorParam, ErrorReport};
@@ -107,4 +111,4 @@ pub use surfaces::{Footing, Rest, Side, Surface};
 pub use text::{Text, TextAlign};
 pub use texture::{Texture, TextureAdjustment, TextureChange};
 pub use transform::Transform;
-pub use unwrap::{Layout, Unwrapped, lay_out_ahead, unwrap};
+pub use unwrap::{Layout, Unwrapped, unwrap};

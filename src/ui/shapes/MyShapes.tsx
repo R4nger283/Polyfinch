@@ -4,19 +4,12 @@ import { useTranslation } from 'react-i18next';
 import type { CoreSession } from '../../session';
 import { TextField } from '../components/ValueField';
 import { showProblem } from '../errors/showProblem';
+import { inOrder, type Kept } from '../kept/keptFiles';
 import { useSessionValue } from '../scene/useSessionValue';
 import { tools, type ToolContext } from '../tools/registry';
 import { runTool } from '../tools/runTool';
 import { selectedIds } from '../tools/selected';
-import {
-  addShape,
-  inOrder,
-  readShapes,
-  removeShape,
-  renameShape,
-  useSavedShapes,
-  type SavedShape,
-} from './savedShapes';
+import { addShape, savedShapes, useSavedShapes } from './savedShapes';
 
 const readHasSelection = (session: CoreSession) => selectedIds(session).length > 0;
 
@@ -24,10 +17,10 @@ const readHasSelection = (session: CoreSession) => selectedIds(session).length >
 export function MyShapes({ context }: { context: ToolContext }) {
   const { session } = context;
   const { t, i18n } = useTranslation();
-  const shapes = useSavedShapes((state) => state.shapes);
+  const shapes = useSavedShapes((state) => state.all);
   useEffect(() => {
     const controller = new AbortController();
-    readShapes(session, controller.signal).catch(showProblem);
+    savedShapes.read(session, controller.signal).catch(showProblem);
     return () => {
       controller.abort();
     };
@@ -75,7 +68,7 @@ function KeepTile({ context }: { context: ToolContext }) {
   );
 }
 
-function ShapeTile({ context, shape }: { context: ToolContext; shape: SavedShape }) {
+function ShapeTile({ context, shape }: { context: ToolContext; shape: Kept }) {
   const { t } = useTranslation();
   const isNaming = useSavedShapes((state) => state.naming === shape.file.id);
   const [isAsking, setAsking] = useState(false);
@@ -115,7 +108,7 @@ function ShapeTile({ context, shape }: { context: ToolContext; shape: SavedShape
           label={t('myShapes.name')}
           shown={name}
           onEnter={(text) => {
-            void renameShape(shape, text);
+            void savedShapes.rename(shape, text);
           }}
           onDone={() => {
             useSavedShapes.setState({ naming: null });
@@ -151,7 +144,7 @@ function ShapeTile({ context, shape }: { context: ToolContext; shape: SavedShape
   );
 }
 
-function Picture({ shape: { picture, isUnreadable } }: { shape: SavedShape }) {
+function Picture({ shape: { picture, isUnreadable } }: { shape: Kept }) {
   const Icon = isUnreadable ? TriangleAlert : Shapes;
   return (
     <span className="shape-picture">
@@ -166,7 +159,7 @@ function Picture({ shape: { picture, isUnreadable } }: { shape: SavedShape }) {
 }
 
 /** In place of the shape: deleting it cannot be undone. */
-function Question({ shape, onNo }: { shape: SavedShape; onNo: () => void }) {
+function Question({ shape, onNo }: { shape: Kept; onNo: () => void }) {
   const { t } = useTranslation();
   return (
     <div role="group" aria-label={t('myShapes.remove', { name: shape.name })}>
@@ -176,7 +169,7 @@ function Question({ shape, onNo }: { shape: SavedShape; onNo: () => void }) {
           type="button"
           data-tutorial-id="myShapes.remove.yes"
           onClick={() => {
-            void removeShape(shape);
+            void savedShapes.remove(shape);
           }}
           className="button min-h-8 w-full px-2 text-small"
         >

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-rename-kept"
+description = "Enables the rename_kept command without any pre-configured scope."
+commands.allow = ["rename_kept"]
+
+[[permission]]
+identifier = "deny-rename-kept"
+description = "Denies the rename_kept command without any pre-configured scope."
+commands.deny = ["rename_kept"]

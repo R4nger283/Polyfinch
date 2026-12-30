@@ -12,6 +12,7 @@ import type { ElementKind } from './generated/ElementKind';
 import type { Elements } from './generated/Elements';
 import type { ExportMeasures } from './generated/ExportMeasures';
 import type { ExportOptions } from './generated/ExportOptions';
+import type { Fineness } from './generated/Fineness';
 import type { FormatInfo } from './generated/FormatInfo';
 import type { GroupId } from './generated/GroupId';
 import type { GroupInfo } from './generated/GroupInfo';
@@ -23,6 +24,7 @@ import type { ImportOptions } from './generated/ImportOptions';
 import type { ImportWarning } from './generated/ImportWarning';
 import type { KnifeHit } from './generated/KnifeHit';
 import type { KnifePlace } from './generated/KnifePlace';
+import type { MaterialId } from './generated/MaterialId';
 import type { MaterialInfo } from './generated/MaterialInfo';
 import type { MeshId } from './generated/MeshId';
 import type { NewImage } from './generated/NewImage';
@@ -54,8 +56,8 @@ export type { GroupId, GroupInfo, HistorySteps, Recovery, Shape, Text };
 export type { Companion, ExportMeasures, ExportOptions, FormatInfo, ImportOptions, ImportWarning };
 export type { CutHit, EditInfo, ElementHit, ElementKind, Elements, Sight, SlideRail };
 export type { Outline, PointRails };
-export type { MaterialInfo, PaintHit };
-export type { MaterialId } from './generated/MaterialId';
+export type { MaterialId, MaterialInfo, PaintHit };
+export type { Color } from './generated/Color';
 export type { LookChange } from './generated/LookChange';
 export type { MaterialLook } from './generated/MaterialLook';
 export type { MapKind } from './generated/MapKind';
@@ -115,6 +117,21 @@ export type CommandParams<Name extends CommandName> = Extract<Command, { name: N
 export type Surfaces = { objects: ObjectId[] } | { faces: number[] | null };
 
 /**
+ * A material that was kept for all projects. What is in it, with its pictures, stays on the side of
+ * the core, where it takes room until `free` is called.
+ */
+export interface SavedMaterial {
+  free(): void;
+}
+
+/** Paints with such a material, which gets this name; for `execute`, `preview` and `prepare`. */
+export interface SavedPaint {
+  saved: SavedMaterial;
+  name: string;
+  on: Surfaces;
+}
+
+/**
  * Views into WASM memory, in the mesh's own space. They are only valid inside the callback that
  * receives them: the next core call may grow the memory and detach them. Copy, never keep.
  */
@@ -136,6 +153,8 @@ export interface RenderRoom {
   slots: number;
   /** Two for each vertex; none if nobody has asked for them or the mesh has none. */
   uvs: number;
+  /** Four bytes for each vertex, or none if nothing is painted yet. */
+  coats: number;
 }
 
 /**
@@ -159,6 +178,12 @@ export interface RenderPart {
   slots: Float32Array;
   /** Two numbers for each vertex: where it is in a picture, in metres. */
   uvs: Float32Array;
+  /**
+   * What is painted there by hand, four numbers up to 255 for each vertex: red, green, blue and how
+   * much it covers. May come without room: until then nothing was painted, and where nobody writes
+   * nothing is.
+   */
+  coats: Uint8Array;
 }
 
 /** For the buffers of a mesh: first the room, once, and then all that belongs in there. */
@@ -240,6 +265,8 @@ export interface CoreSession {
   rayQuery(ray: Ray): RayHit | null;
   /** What the first face there is painted with; null without a face, or for a picture. */
   paintQuery(ray: Ray): PaintHit | null;
+  /** Whether an object has points enough to be painted with a brush, without its effects. */
+  fineness(object: ObjectId): Fineness;
   /** The corners of a face that `rayQuery` has found, in world space. */
   faceCorners(object: ObjectId, face: number): [number, number, number][];
   /** Visible objects inside a box on the screen; the rays go through its corners, in order. */
@@ -324,13 +351,13 @@ export interface CoreSession {
   offsetForCopies(objects: readonly ObjectId[]): [number, number, number];
 
   /** Carries a command out as one undoable step. */
-  execute(command: Command): Change;
+  execute(command: Command | SavedPaint): Change;
   /**
    * For dragging: shows what the command would do, always counted from the document before the
    * first preview. End with `commit` (one step) or `cancel` (no trace). Everything else that
    * changes the document is refused in between.
    */
-  preview(command: Command): Change;
+  preview(command: Command | SavedPaint): Change;
   commit(): Change;
   cancel(): Change;
   /** Repeats the last step with other values; it stays one step. */
@@ -341,7 +368,7 @@ export interface CoreSession {
    * nothing by itself. The document should stay as it is until then, or all was for nothing. Null
    * when there is nothing to wait for.
    */
-  prepare(command: Command, control?: JobControl): Promise<void> | null;
+  prepare(command: Command | SavedPaint, control?: JobControl): Promise<void> | null;
   /** False when there was nothing to undo. */
   undo(): boolean;
   redo(): boolean;
@@ -395,6 +422,10 @@ export interface CoreSession {
    * Not compressed yet, like the bytes of `save`.
    */
   savedShape(objects: readonly ObjectId[], thumbnail?: Uint8Array): Uint8Array;
+  /** The same for a material alone: the file has no objects, only what paints them. */
+  savedMaterial(material: MaterialId, thumbnail?: Uint8Array): Uint8Array;
+  /** The material in such a file, or the one that is used in any other `.polyfinch` file. */
+  materialIn(file: Uint8Array): SavedMaterial;
   /**
    * Adds what is in such a file, or in any other `.polyfinch` file, as one thing with this name. It
    * stands on the ground, near this place (x, y).

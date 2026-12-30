@@ -6,6 +6,7 @@
     "opening": "Açılıyor: {{name}}",
     "importing": "İçe aktarılıyor: {{name}}",
     "layingOut": "Yüzeyi açılıyor: {{name}}",
+    "refining": "Daha ince bölünüyor…",
     "saving": "Kaydediliyor: {{name}}",
     "exporting": "Dışa aktarılıyor: {{name}}",
     "calculating": "Efekt hesaplanıyor…",
@@ -35,6 +36,9 @@
     "exportedWith": "Dışa aktarıldı: {{name}}. Renkleri {{materials}} dosyasında; ikisi aynı klasörde kalsın.",
     "shapeKept": "\"{{name}}\" artık Şekillerim'de. İstersen başka bir ad yaz.",
     "shapeDamaged": "\"{{name}}\" açılamadı: dosyası bozulmuş. Onu sil, şekli yeniden ekle.",
+    "materialKept": "\"{{name}}\" artık Malzemelerim'de. İstersen başka bir ad yaz.",
+    "materialDamaged": "\"{{name}}\" açılamadı: dosyası bozulmuş. Onu sil, malzemeyi yeniden ekle.",
+    "nothingToKeep": "Saklanacak bir malzeme yok. Boyalı ve tek malzemesi olan bir nesne ya da yüz seç.",
     "linksCut": "Bağlı kopyaların bağı koptu: artık birini düzenlemek ötekini değiştirmez. İstemediysen geri al.",
     "mirrorAdded": "Ayna eklendi. Nesneyi düzenle: bir yanında yaptığın öteki yanda da olur. Aynanın yerini Özellikler'den kaydırabilirsin.",
     "holeMade": "Bu artık bir delik. Shift'e basılı tutarak delik açmak istediğin nesneyi de seç, sonra Grupla'ya bas.",
@@ -70,6 +74,8 @@
       "selectEvery": "Önce yan yana birkaç parça seç, örneğin Halkayı Seç ile."
     },
     "lookWider": "Daha geniş ara",
+    "fewPoints": "Bu nesnenin noktaları seyrek, boya onların arasına yayılıyor. Daha ince bölersen fırçanın izi belli olur.",
+    "refine": "Daha ince böl",
     "wrongMode": {
       "edit": "{{name}}, bir nesnenin parçaları için. Önce o nesneyi düzenlemeye başla.",
       "object": "{{name}}, bütün nesneler için. Önce düzenlemeyi bitir."
@@ -748,6 +754,10 @@
       "description": "Yüzeyi pürüzsüz gösterir. Seçtiğin açıdan daha çok kırılan kenarlar keskin olur.",
       "blender": "Shade Smooth by Angle"
     },
+    "refine": {
+      "name": "Daha İnce Böl",
+      "description": "Nesnenin her yerine eşit aralıkla nokta koyar. Fırçayla boyarken iz o zaman belli olur; yuvarlak yüzeyler daha da yuvarlaklaşır."
+    },
     "markSharp": {
       "name": "Keskin Yap",
       "description": "Pürüzsüz yüzey seçili kenarlarda kesilir ve kenar belirgin görünür. Şekil değişmez.",
@@ -933,6 +943,16 @@
       "description": "Modelde bir yere tıkla: seçili olan, oranın rengini alır.",
       "blender": "Eyedropper"
     },
+    "paintBrush": {
+      "name": "Fırçayla Boya",
+      "description": "Nesnenin üstünden sürükle: fırçanın geçtiği yer boyanır. Ctrl'ye basılı tutarsan boyayı siler.",
+      "blender": "Vertex Paint"
+    },
+    "keepMaterial": {
+      "name": "Malzemelerime Ekle",
+      "description": "Seçtiğin nesnenin rengini, malzemesini ve resmini saklar. Sonra her projede bir tıkla kullanırsın.",
+      "blender": "Mark as Asset"
+    },
     "coverWithPicture": {
       "name": "Resim Kapla",
       "description": "Seçili nesneleri ya da yüzleri bir fotoğrafla, desenle ya da etiketle kaplar: PNG ya da JPEG.",
@@ -973,7 +993,10 @@
       "combine": "Şekil birleştirme",
       "repair": "Baskı için onarma",
       "unwrap": "Yüzeyi düz açma",
+      "refine": "Daha ince bölme",
+      "paint": "Fırçayla boyama",
       "setTexture": "Resim kaplama",
+      "setSavedMaterial": "Kendi malzemeni verme",
       "setHole": "Delik yapma",
       "setOrigin": "Merkez noktasını değiştirme",
       "applyTransform": "Dönüşümü sabitleme",
@@ -1063,6 +1086,7 @@
       "setSmooth": "Yüzey görünümü",
       "setMaterial": "Renk verme",
       "setTexture": "Resim kaplama",
+      "setSavedMaterial": "Kendi malzemeni verme",
       "markSharp": "Kenar keskinliği",
       "separate": "Ayırma"
     },
@@ -1184,6 +1208,12 @@
     "name": "Yumuşak Seçim Ayarları",
     "description": "Çevrenin nasıl geleceğini seçersin: tepe ne kadar sivri olsun, ayrı duran parçalar da gelsin mi?",
     "connected": "Seçtiğine bağlı olmayan yerler, yakında olsa da yerinde kalır: bir parmağı çekince yandaki gelmez."
+  },
+  "paintBrush": {
+    "color": "Fırçanın rengi",
+    "colorHelp": "Boyanacak rengi seç ya da karıştır. Nesnenin kendi rengi altta kalır.",
+    "eraser": "Silgi",
+    "eraserHelp": "Fırça boyayı siler, altındaki renk çıkar. Ctrl'ye basılı tutmak da aynısını yapar."
   },
   "sketchBody": {
     "label": "Çizdiğin ne olsun?",
@@ -1380,6 +1410,7 @@
     "near": "En çok uzaklık",
     "reach": "Etki alanı",
     "brushSize": "Fırça boyu",
+    "spacing": "Nokta aralığı",
     "falloff": "Azalma",
     "connected": "Yalnızca bağlı parçalar",
     "mostEdges": "En çok kenar (0: hepsi)",
@@ -1526,7 +1557,8 @@
       "sketch": "köşelere tıkla ya da basılı tutup çiz",
       "place": "nesneyi tut, başka bir nesnenin yüzünde bırak",
       "align": "bir düğmeye tıkla; yerinde kalacak nesneye tıkla",
-      "takeColor": "rengini almak istediğin yere tıkla"
+      "takeColor": "rengini almak istediğin yere tıkla",
+      "paintBrush": "nesnenin üstünden sürükle, [Ctrl] siler"
     },
     "sketch": {
       "half": "kesikli çizginin bir yanına yarısını çiz",
@@ -1824,6 +1856,7 @@
   },
   "material": {
     "color": "Renk",
+    "saved": "Malzemem",
     "plastic": "Plastik",
     "glossy": "Parlak",
     "matte": "Mat",
@@ -1866,6 +1899,17 @@
     "usedBy_other": "{{count}} nesnede kullanılıyor.",
     "remove": "{{name}} malzemesini sil",
     "removeHelp": "Onu kullanan nesneler renksiz kalır."
+  },
+  "myMaterials": {
+    "title": "Malzemelerim",
+    "empty": "Beğendiğin bir malzemeyi sakla, her projede bir tıkla kullan.",
+    "name": "Malzemenin adı",
+    "rename": "{{name}} adını değiştir",
+    "remove": "{{name}} malzemesini Malzemelerim'den sil",
+    "question": "Silinsin mi?",
+    "yes": "Sil",
+    "no": "Vazgeç",
+    "unreadable": "Açılamıyor"
   },
   "texture": {
     "title": "Resim",

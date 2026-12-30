@@ -14,7 +14,8 @@ import * as icons from '../icons';
 import { useUi, type Cleanup } from '../state/store';
 import { watchLinks } from './links';
 import type { ToolDefinition } from './registry';
-import { changeSomething, idsWhere, selectedIds } from './selected';
+import { refineObjects } from './refining';
+import { changeSomething, idsWhere, refusePictures, selectedIds } from './selected';
 import type { Shortcut } from './shortcuts';
 
 /** Everything but what the tool does. */
@@ -230,6 +231,17 @@ export const editTools: readonly ToolDefinition[] = [
       const { changedMeshes } = session.execute({ name: 'object.smoothByAngle', params });
       // Nothing bends that much, or it was done before. The panel offers the angle all the same.
       if (changedMeshes.length === 0) useUi.getState().notify({ kind: 'nothingByAngle' });
+    },
+  ),
+  defineTool(
+    {
+      ...{ id: 'refine', command: 'object.refine', icon: icons.RefineIcon },
+      ...{ shortcut: { code: 'F8', shift: true }, group: 'surface' },
+      ...{ mode: 'object', level: 'advanced' },
+    },
+    (session) => {
+      refusePictures(session);
+      void refineObjects(session, selectedIds(session));
     },
   ),
   partsTool(

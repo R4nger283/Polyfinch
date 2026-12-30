@@ -266,11 +266,17 @@ for (const language of ['tr', 'en'] as const) {
     test.use({ settings: { level: 'advanced', language } });
 
     test('the brush has room below the view and above it', async ({ app }) => {
+      // The longest lines of hints.
+      const hintsFit = async () => {
+        const last = await app.locator('footer li').last().boundingBox();
+        expect((last?.x ?? 1280) + (last?.width ?? 0)).toBeLessThanOrEqual(1280);
+      };
+      await app.keyboard.press('Shift+F6');
+      await expect(byId(app, 'paintBrush.color')).toBeVisible();
+      await hintsFit();
       await byId(app, 'mode.edit').click();
       await app.keyboard.press('Shift+Z');
-      // The longest line of hints.
-      const last = await app.locator('footer li').last().boundingBox();
-      expect((last?.x ?? 1280) + (last?.width ?? 0)).toBeLessThanOrEqual(1280);
+      await hintsFit();
       // Two rows of switches: a third one would cover the model.
       const view = await byId(app, 'viewport.canvas').boundingBox();
       const field = await byId(app, 'brush.size').boundingBox();

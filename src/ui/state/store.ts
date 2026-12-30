@@ -16,7 +16,7 @@ export type DialogId =
   | ('firstStart' | 'welcome' | 'lessons')
   | ('about' | 'licences' | 'report');
 /** Small windows below a button; they do not cover the model. */
-export type PopoverId = 'view' | 'soft' | 'shapes';
+export type PopoverId = 'view' | 'soft' | 'shapes' | 'brushColor';
 export type PanelId = 'scene' | 'properties' | 'lastOperation' | 'history';
 
 export type Cleanup = 'closeHoles' | 'mergeNear' | 'dissolveFlat' | 'deleteLoose';
@@ -25,6 +25,15 @@ export type Finder =
   | ('findOpenEdges' | 'findCrowdedEdges' | 'findInterior' | 'findLoose' | 'findManySided')
   | ('findTriangles' | 'findSharp' | 'similarSize' | 'similarDirection' | 'similarCount')
   | 'selectEvery';
+
+/** What the painting brush does. */
+export interface PaintBrushState {
+  /** Like `#d2433c`. It is kept while paint is taken off. */
+  brushColor: string;
+  isErasing: boolean;
+  /** Up to 1. */
+  brushStrength: number;
+}
 
 /** A short sentence in the bottom strip. Stored as keys so that it follows a language change. */
 export type Notice =
@@ -35,6 +44,8 @@ export type Notice =
   | { kind: 'exportedWith'; name: string; materials: string }
   /** One of the shapes that the user keeps for all projects. */
   | { kind: 'shapeKept' | 'shapeDamaged'; name: string }
+  /** The same for materials. */
+  | { kind: 'materialKept' | 'materialDamaged'; name: string }
   /** Something came into the scene, which only whole objects can do. */
   | { kind: 'editingEnded'; name: string }
   | { kind: 'copied'; count: number }
@@ -48,6 +59,8 @@ export type Notice =
   | { kind: 'foundNothing'; tool: Finder; wider: readonly Command[] }
   /** A tool was asked for that only works with whole objects, or only with parts of one. */
   | { kind: 'wrongMode'; needed: 'object' | 'edit'; tool: ToolDefinition }
+  /** Its points are too far from each other for the brush. */
+  | { kind: 'fewPoints'; object: ObjectId }
   | {
       kind:
         | 'holdAndDrag'
@@ -55,6 +68,8 @@ export type Notice =
         | 'nothingToUndo'
         | 'nothingToRedo'
         | 'nothingToPaste'
+        /** The selected things are plain, or have different materials. */
+        | 'nothingToKeep'
         | 'nothingByAngle'
         | 'notANumber'
         /** With the knife: beside the model, and while a line is being drawn. */
@@ -103,6 +118,7 @@ export interface UiState {
   alignAnchor: ObjectId | null;
   /** What the pencil makes of a line: what was drawn last. */
   sketchBody: SketchBody;
+  paintBrush: PaintBrushState;
   /** With what the editing mode begins: what was used last. */
   elementKind: ElementKind;
   /** Not saved: transparent objects would puzzle whoever opens the program the next day. */
@@ -149,6 +165,7 @@ export interface UiState {
   /** Chosen again it does not count any more. */
   chooseAnchor: (object: ObjectId) => void;
   chooseSketchBody: (body: SketchBody) => void;
+  changeBrush: (change: Partial<PaintBrushState>) => void;
   rememberKind: (kind: ElementKind) => void;
   changeView: (change: Partial<Pick<UiState, 'shading' | 'flatView'>>) => void;
   setDragging: (dragging: DragInfo['kind'] | null) => void;
@@ -189,6 +206,7 @@ export const useUi = create<UiState>()((set) => ({
   activeTool: 'move',
   alignAnchor: null,
   sketchBody: 'thick',
+  paintBrush: { brushColor: '#d2433c', isErasing: false, brushStrength: 1 },
   elementKind: 'faces',
   shading: 'solid',
   flatView: false,
@@ -246,6 +264,9 @@ export const useUi = create<UiState>()((set) => ({
   chooseSketchBody: (sketchBody) => {
     set({ sketchBody });
   },
+  changeBrush: (change) => {
+    set(({ paintBrush }) => ({ paintBrush: { ...paintBrush, ...change } }));
+  },
   rememberKind: (elementKind) => {
     set({ elementKind });
   },
@@ -285,7 +306,9 @@ export const useUi = create<UiState>()((set) => ({
     clearTimeout(noticeTimer);
     set({ notice });
     const isLong =
-      notice.kind === 'updateMissed' || (notice.kind === 'foundNothing' && notice.wider.length > 0);
+      notice.kind === 'updateMissed' ||
+      notice.kind === 'fewPoints' ||
+      (notice.kind === 'foundNothing' && notice.wider.length > 0);
     noticeTimer = setTimeout(
       () => {
         set({ notice: null });

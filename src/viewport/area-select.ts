@@ -1,5 +1,6 @@
 /** Selecting with a drawn outline or a round brush, both of whole objects and of their parts. */
 import type { Command, CoreSession, EditInfo, Elements, ScreenArea } from '../session';
+import { createBrushRing, createPace } from './brush';
 import type { ScreenSize } from './camera';
 import type { Drag, Modifiers } from './gestures';
 import { boxMode, combineSelection, type SelectionMode } from './selection';
@@ -38,10 +39,6 @@ export interface AreaSelector {
   isWaiting(): boolean;
 }
 
-/** CSS pixels across. */
-export const BRUSH_SIZES = { smallest: 4, usual: 60, largest: 500 } as const;
-/** With this many pixels of the wheel the brush gets e times as wide. */
-const SIZE_PIXELS = 200;
 /** Points of the line that are closer to each other add nothing, in CSS pixels. */
 const CLOSEST_POINTS = 2;
 /**
@@ -51,34 +48,12 @@ const CLOSEST_POINTS = 2;
 const LINE_REACH = 3;
 /** And if it does not get farther than this either, it was a click whose pointer has slipped. */
 const LONGEST_SLIP = 12;
-/** With the drawing this and more would be too much for one frame, in milliseconds. */
-const LONG_STEP = 6;
 
 export function createAreaSelector(options: AreaSelectorOptions): AreaSelector {
   const { session, camera, size, isThrough, requestDraw, onArea, onBrushSize } = options;
   let tool: AreaTool | null = null;
-  /** Not rounded, or the small steps of some wheels would come to nothing. */
-  let brushSize: number = BRUSH_SIZES.usual;
-  /** Where the pointer is; null outside of the view. */
-  let place: ScreenPoint | null = null;
-  /** Set while the brush is pressed. */
-  let step: (() => void) | null = null;
-  let waits = false;
-  let isDrawingDue = false;
-  let isShown = false;
-
-  function show(area: SelectionArea | null) {
-    if (area || isShown) onArea(area);
-    isShown = area !== null;
-  }
-  const showBrush = () => {
-    const center = tool === 'brushSelect' ? place : null;
-    show(center && { kind: 'brush', center, size: brushSize, pressed: step !== null });
-  };
-  const stepSoon = () => {
-    waits = true;
-    requestDraw();
-  };
+  const ring = createBrushRing({ onArea, onSize: onBrushSize });
+  const pace = createPace(requestDraw);
   const collect = () => {
     const view = () => screenViewOf(camera(), size, isThrough());
     const edited = session.editInfo();
@@ -89,28 +64,31 @@ export function createAreaSelector(options: AreaSelectorOptions): AreaSelector {
     tool: () => tool,
     setTool(next) {
       tool = next;
-      showBrush();
+      ring.setOn(next === 'brushSelect');
     },
     setBrushSize(next) {
-      // It comes back rounded after every turn of the wheel.
-      if (Math.round(brushSize) !== next) brushSize = next;
-      showBrush();
+      ring.setSize(next);
     },
     hover(point) {
-      place = point;
-      showBrush();
+      ring.moveTo(point);
     },
     outline(start) {
       const points = [start];
+      let isShown = false;
+      const hide = () => {
+        if (isShown) onArea(null);
+        isShown = false;
+      };
       return {
         move(point) {
           const last = points.at(-1) ?? start;
           if (Math.hypot(point.x - last.x, point.y - last.y) < CLOSEST_POINTS) return;
           points.push(point);
-          show({ kind: 'outline', points: [...points] });
+          onArea({ kind: 'outline', points: [...points] });
+          isShown = true;
         },
         finish(modifiers) {
-          show(null);
+          hide();
           const found = collect();
           const path = points.map(numbersOf);
           found.add(
@@ -121,9 +99,7 @@ export function createAreaSelector(options: AreaSelectorOptions): AreaSelector {
           const command = found.command(boxMode(modifiers));
           if (command) session.execute(command);
         },
-        cancel() {
-          show(null);
-        },
+        cancel: hide,
         isClick() {
           const { length, width } = extentOf(points);
           return width < LINE_REACH && length < LONGEST_SLIP;
@@ -137,10 +113,9 @@ export function createAreaSelector(options: AreaSelectorOptions): AreaSelector {
       let isPreviewed = false;
       /** Since the last step. It begins where that one ended, so that nothing is jumped over. */
       let path = [start];
-      step = () => {
-        waits = false;
+      const step = () => {
         const hasMore = found.add({
-          ...{ kind: 'brush', path: path.map(numbersOf), radius: brushSize / 2 },
+          ...{ kind: 'brush', path: path.map(numbersOf), radius: ring.size() / 2 },
         });
         path = path.slice(-1);
         if (!hasMore && mode === shownMode) return;
@@ -151,25 +126,23 @@ export function createAreaSelector(options: AreaSelectorOptions): AreaSelector {
         isPreviewed = command !== null;
       };
       const end = () => {
-        step = null;
-        waits = false;
-        isDrawingDue = false;
-        showBrush();
+        pace.end();
+        ring.press(false);
       };
-      place = start;
-      showBrush();
-      stepSoon();
+      ring.moveTo(start);
+      ring.press(true);
+      pace.begin(step);
       return {
         move(point, now) {
           mode = boxMode(now);
           path.push(point);
-          place = point;
-          showBrush();
-          stepSoon();
+          ring.moveTo(point);
+          pace.ask();
         },
         finish(now) {
           mode = boxMode(now);
-          if (waits || mode !== shownMode) step?.();
+          pace.catchUp();
+          if (mode !== shownMode) step();
           end();
           if (isPreviewed) session.commit();
         },
@@ -180,22 +153,11 @@ export function createAreaSelector(options: AreaSelectorOptions): AreaSelector {
       };
     },
     turnWheel(pixels) {
-      const next = brushSize * Math.exp(pixels / SIZE_PIXELS);
-      brushSize = Math.min(Math.max(next, BRUSH_SIZES.smallest), BRUSH_SIZES.largest);
-      onBrushSize(Math.round(brushSize));
-      showBrush();
-      if (step) stepSoon();
+      ring.turnWheel(pixels);
+      pace.ask();
     },
-    advance() {
-      const isTurnOfDrawing = isDrawingDue;
-      isDrawingDue = false;
-      if (!step || !waits || isTurnOfDrawing) return false;
-      const start = performance.now();
-      step();
-      isDrawingDue = performance.now() - start > LONG_STEP;
-      return isDrawingDue;
-    },
-    isWaiting: () => waits,
+    advance: () => pace.advance(),
+    isWaiting: () => pace.isWaiting(),
   };
 }
 

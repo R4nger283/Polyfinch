@@ -1,11 +1,14 @@
 import type {
   Axes,
+  Color,
   Command,
   CoreError,
   CoreSession,
   JobControl,
   ObjectId,
+  MaterialId,
   Paint,
+  SavedPaint,
   Shape,
   SnapTo,
   Soft,
@@ -19,7 +22,13 @@ import type { PicturePlace } from './picture-place';
  * The button was let go before everything was ready for the paint. `rest` goes on with what has
  * been begun, and then the command is quick; until then nothing else may happen to the model.
  */
-export type CarryOut = (command: Command, rest: (control: JobControl) => Promise<void>) => void;
+export type CarryOut = (
+  command: Command | SavedPaint,
+  rest: (control: JobControl) => Promise<void>,
+) => void;
+
+/** What something can be painted with: also a material that was kept for all projects. */
+export type Coat = Paint | Omit<SavedPaint, 'on'>;
 
 export type Navigation = 'mouse' | 'touchpad';
 export type ViewSide = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
@@ -75,8 +84,18 @@ export type ViewTool =
   | 'place'
   /** A click paints what is selected with the colour there. */
   | 'takeColor'
+  /** Paints the points of an object below a round brush. */
+  | 'paintBrush'
   /** Selects as well, and shows handles that line up what is selected. */
   | 'align';
+
+/** What the painting brush does. */
+export interface PaintBrush {
+  /** Null takes paint off. */
+  color: Color | null;
+  /** How much it covers in its middle, up to 1 for all of what is below. */
+  strength: number;
+}
 
 /**
  * Along which axes the tools work, and what stays in place: the middle of everything, its base
@@ -259,8 +278,10 @@ export interface ViewportOptions {
   onProblem?(error: CoreError): void;
   /** The wheel has changed how far a soft selection reaches, in metres. */
   onReach?(radius: number): void;
-  /** The wheel has changed how wide the selecting brush is, in whole CSS pixels. */
+  /** The wheel has changed how wide the brush is, in whole CSS pixels. */
   onBrushSize?(size: number): void;
+  /** Somebody paints an object whose points are too far apart for it to look right. */
+  onFewPoints?(object: ObjectId): void;
   /**
    * Why nothing has happened. A click with the knife or with the pencil has met nothing to draw
    * on; a drawing that was begun is seen from its edge; or the user wants to turn the view, which
@@ -316,8 +337,9 @@ export interface Viewport {
   setFrames(frames: ToolFrames | null): void;
   /** Moving, turning and resizing parts takes their surroundings along; null for exactly them. */
   setSoft(soft: Soft | null): void;
-  /** How wide the selecting brush is, in CSS pixels. */
+  /** How wide the brush is that selects or paints, in CSS pixels. */
   setBrushSize(size: number): void;
+  setPaintBrush(paint: PaintBrush): void;
   /** What the pencil makes of a line. */
   setSketchBody(body: SketchBody): void;
   /** What a number means that is typed while an object is moved or resized: 0.01 for centimetres. */
@@ -379,7 +401,7 @@ export interface Viewport {
    * face, and has it when the button is let go. `carryOut` does what is left then, if the surface
    * is not ready yet.
    */
-  bringPaint(paint: Paint, carryOut: CarryOut): Drag & { stands(): boolean };
+  bringPaint(coat: Coat, carryOut: CarryOut): Drag & { stands(): boolean };
   /** What `bringPaint` would paint there, or null: CSS pixels of the window. */
   surfaceUnder(place: ScreenPoint): Surfaces | null;
   /** A small PNG of the model as it is seen now, without handles; null without a picture. */
@@ -389,6 +411,8 @@ export interface Viewport {
    * can be seen. The 3D view stays as it is.
    */
   portrait(objects: readonly ObjectId[]): Promise<Uint8Array | null>;
+  /** A small PNG of a ball that is made of this material; null if it cannot be drawn. */
+  sample(material: MaterialId): Promise<Uint8Array | null>;
   /** Resolves once every requested frame has been drawn and every picture in it was read. */
   whenIdle(): Promise<void>;
   dispose(): void;

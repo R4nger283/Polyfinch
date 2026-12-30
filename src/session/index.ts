@@ -1,6 +1,7 @@
 import init, {
   fileCompanions,
   fileFormats,
+  type SavedMaterial as CoreMaterial,
   Session,
 } from '../../crates/core-wasm/pkg/polyfinch_core.js';
 import { createEffects } from './effects';
@@ -27,6 +28,7 @@ import {
   type RenderBuffers,
   type RenderPart,
   type RenderRoom,
+  type SavedPaint,
   type SceneCounts,
   type SessionEvent,
   type SoftArea,
@@ -80,6 +82,8 @@ export async function createSession(log?: (message: string) => void): Promise<Co
   const mustAnnounce = (json: string) => announce(json) as Change;
   const send = (method: 'execute' | 'preview' | 'adjustLast', command: Command) =>
     mustAnnounce(callCore(() => core[method](JSON.stringify(command))));
+  const paint = (method: 'executePaint' | 'previewPaint', it: SavedPaint) =>
+    mustAnnounce(callCore(() => core[method](...paintParts(it))));
 
   /** The return type is what the Rust method promises in its comment. */
   const ask = <T>(call: () => string) => JSON.parse(callCore(call)) as T;
@@ -113,6 +117,7 @@ export async function createSession(log?: (message: string) => void): Promise<Co
     counts: () => (counted ??= ask<SceneCounts>(() => core.counts())),
     rayQuery: (ray) => ask(() => core.rayQuery(JSON.stringify(ray))),
     paintQuery: (ray) => ask(() => core.paintQuery(JSON.stringify(ray))),
+    fineness: (object) => ask(() => core.fineness(object)),
     faceCorners: (object, face) => ask(() => core.faceCorners(object, face)),
     boxQuery: (corners) => ask(() => core.boxQuery(JSON.stringify(corners))),
     withGroups: (objects) => ask(() => core.withGroups(JSON.stringify(objects))),
@@ -174,15 +179,21 @@ export async function createSession(log?: (message: string) => void): Promise<Co
         ),
       ),
     offsetForCopies: (objects) => ask(() => core.offsetForCopies(JSON.stringify(objects))),
-    execute: (command) => send('execute', command),
-    preview: (command) => send('preview', command),
+    execute: (command) =>
+      'saved' in command ? paint('executePaint', command) : send('execute', command),
+    preview: (command) =>
+      'saved' in command ? paint('previewPaint', command) : send('preview', command),
     commit: () => mustAnnounce(callCore(() => core.commit())),
     cancel: () => mustAnnounce(callCore(() => core.cancel())),
     adjustLast: (command) => send('adjustLast', command),
     prepare(command, control) {
-      const question = callCore(() => core.prepare(JSON.stringify(command)));
+      const question = callCore(() =>
+        'saved' in command
+          ? core.preparePaint(...paintParts(command))
+          : core.prepare(JSON.stringify(command)),
+      );
       if (!question) return null;
-      return jobs.layOut(question, control).then((answer) => {
+      return jobs.makeAhead(question, control).then((answer) => {
         callCore(() => {
           core.takePrepared(answer);
         });
@@ -226,6 +237,8 @@ export async function createSession(log?: (message: string) => void): Promise<Co
     },
     savedShape: (objects, thumbnail) =>
       callCore(() => core.savedShape(JSON.stringify(objects), thumbnail)),
+    savedMaterial: (material, thumbnail) => callCore(() => core.savedMaterial(material, thumbnail)),
+    materialIn: (file) => callCore(() => core.materialIn(file)),
     addSaved: (file, name, [x, y]) => mustAnnounce(callCore(() => core.addSaved(file, name, x, y))),
     thumbnailOf: (file) => callCore(() => Session.thumbnailOf(file)) ?? null,
     formats: () => ask<FormatInfo[]>(fileFormats),
@@ -326,6 +339,10 @@ export async function createSession(log?: (message: string) => void): Promise<Co
   return session;
 }
 
+/** `materialIn` is the only source of these, so it is one of the core's. */
+const paintParts = ({ saved, name, on }: SavedPaint) =>
+  [saved as CoreMaterial, name, JSON.stringify(on)] as const;
+
 /** Pointer and length of every array. */
 type EditPlaces = Record<keyof EditBuffers, [number, number]>;
 type RenderPartPlaces = Record<keyof RenderPart, [number, number]>;
@@ -370,6 +387,7 @@ function viewRenderPart(places: RenderPartPlaces, { buffer }: WebAssembly.Memory
     lines: new Uint32Array(buffer, ...places.lines),
     slots: new Float32Array(buffer, ...places.slots),
     uvs: new Float32Array(buffer, ...places.uvs),
+    coats: new Uint8Array(buffer, ...places.coats),
   };
 }
 

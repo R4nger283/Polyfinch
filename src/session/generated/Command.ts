@@ -5,6 +5,7 @@ import type { Axes } from "./Axes";
 import type { Axis } from "./Axis";
 import type { AxisSide } from "./AxisSide";
 import type { BisectKeep } from "./BisectKeep";
+import type { Color } from "./Color";
 import type { Combining } from "./Combining";
 import type { ElementKind } from "./ElementKind";
 import type { ElementTrait } from "./ElementTrait";
@@ -30,6 +31,7 @@ import type { OriginAt } from "./OriginAt";
 import type { Outline } from "./Outline";
 import type { Paint } from "./Paint";
 import type { Repair } from "./Repair";
+import type { ScreenView } from "./ScreenView";
 import type { SelectBy } from "./SelectBy";
 import type { SelectHow } from "./SelectHow";
 import type { Shape } from "./Shape";
@@ -481,11 +483,55 @@ data: string,
  * What the picture says about the surface, if that is not its colours. It lies like the
  * picture with the colours, and is multiplied with the number of the material.
  */
-map?: MapKind, } } | { "name": "object.unwrap", "params": { 
+map?: MapKind, } } | { "name": "object.paint", "params": { object: ObjectId, 
+/**
+ * How the user sees it. What the object hides of itself is not painted, unless one can
+ * look through it.
+ */
+view: ScreenView, 
+/**
+ * The way of the middle of the brush, 1 to 4096 places like those of an area on the
+ * screen; a single one is a dab.
+ */
+path: Array<[number, number]>, 
+/**
+ * Greater than 0, in the unit of the size of the view.
+ */
+radius: number, 
+/**
+ * How much the paint covers in the middle of the brush, up to 1 for all of what is below.
+ */
+strength: number, 
+/**
+ * Without one the brush takes paint off.
+ */
+color?: Color, } } | { "name": "object.setSavedMaterial", "params": { 
 /**
  * At least one.
  */
-objects: Array<ObjectId>, layout: Layout, } } | { "name": "object.repair", "params": { 
+objects: Array<ObjectId>, 
+/**
+ * Made by `Session::material_in`.
+ */
+clip: unknown, 
+/**
+ * What the user calls it: at most 100 characters. An empty text leaves the name that is
+ * in the file.
+ */
+name: string, } } | { "name": "object.unwrap", "params": { 
+/**
+ * At least one.
+ */
+objects: Array<ObjectId>, layout: Layout, } } | { "name": "object.refine", "params": { 
+/**
+ * At least one. Those that are fine enough stay as they are.
+ */
+objects: Array<ObjectId>, 
+/**
+ * About how far apart the points are at most, in metres, greater than 0. Nothing is
+ * divided into more than 4 million faces.
+ */
+spacing: number, } } | { "name": "object.repair", "params": { 
 /**
  * At least one. Those that need nothing stay as they are.
  */
@@ -887,6 +933,18 @@ data: string,
  * What the picture says about the surface, like in `object.setTexture`.
  */
 map?: MapKind, 
+/**
+ * These faces instead of the selected ones, whether they are selected or not.
+ */
+faces?: Array<number>, } } | { "name": "mesh.setSavedMaterial", "params": { 
+/**
+ * Made by `Session::material_in`.
+ */
+clip: unknown, 
+/**
+ * What the user calls it, like in `object.setSavedMaterial`.
+ */
+name: string, 
 /**
  * These faces instead of the selected ones, whether they are selected or not.
  */

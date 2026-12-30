@@ -9,6 +9,7 @@ import type {
   FileDropListener,
   FileOpenListener,
   FileRef,
+  KeptFiles,
   Platform,
   RecentFile,
   RecoveryEntry,
@@ -122,6 +123,15 @@ export function createTauriPlatform(): Platform {
     return upload;
   }
 
+  /** The folder of the shell for one kind of things that the user keeps. */
+  const createKeptFiles = (kind: 'shapes' | 'materials'): KeptFiles => ({
+    list: () => call<FileRef[]>('list_kept', { kind }),
+    add: (name, bytes) =>
+      untilWritten(send(bytes).then((upload) => call<FileRef>('add_kept', { kind, name, upload }))),
+    rename: ({ id }, name) => untilWritten(call<FileRef>('rename_kept', { kind, id, name })),
+    remove: ({ id }) => untilWritten(call<void>('remove_kept', { kind, id })),
+  });
+
   const store: RecoveryStore = {
     start: (document) =>
       untilWritten(
@@ -201,13 +211,8 @@ export function createTauriPlatform(): Platform {
       add: ({ id }) => untilWritten(call<void>('add_recent_file', { id })),
       remove: ({ id }) => untilWritten(call<void>('remove_recent_file', { id })),
     },
-    savedShapes: {
-      list: () => call<FileRef[]>('list_shapes'),
-      add: (name, bytes) =>
-        untilWritten(send(bytes).then((upload) => call<FileRef>('add_shape', { name, upload }))),
-      rename: ({ id }, name) => untilWritten(call<FileRef>('rename_shape', { id, name })),
-      remove: ({ id }) => untilWritten(call<void>('remove_shape', { id })),
-    },
+    savedShapes: createKeptFiles('shapes'),
+    savedMaterials: createKeptFiles('materials'),
     recovery: createRecovery(store),
     copyText,
 

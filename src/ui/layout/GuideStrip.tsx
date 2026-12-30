@@ -11,6 +11,7 @@ import { useUi, type Notice } from '../state/store';
 import { TipButtons, TipText } from '../tips/TipNote';
 import { tools, type ToolContext } from '../tools/registry';
 import { lookWider } from '../tools/finderTools';
+import { refineObjects } from '../tools/refining';
 import { attempt, runTool } from '../tools/runTool';
 import { ToolButton } from '../tools/ToolButton';
 import { toolText } from '../tools/toolText';
@@ -47,7 +48,7 @@ export function GuideStrip({ context }: { context: ToolContext | null }) {
   /** The least important of these: it goes away by itself. */
   const isCalculating = useCalculating(context?.session) && !job && !notice && !isBusy;
   const tip = useUi((state) => ((state.notice ?? job ?? isBusy) ? null : state.tip));
-  const isBrushing = activeTool === 'brushSelect';
+  const isBrushing = activeTool === 'brushSelect' || activeTool === 'paintBrush';
   /** Ctrl does the opposite of what is set. */
   const ctrlHint = (tool: DragInfo['kind']) => {
     if (snapping) return 'free';
@@ -87,6 +88,20 @@ export function GuideStrip({ context }: { context: ToolContext | null }) {
                 className="button"
               >
                 {t('notice.lookWider')}
+              </button>
+            )}
+            {notice.kind === 'fewPoints' && (
+              <button
+                type="button"
+                data-tutorial-id="notice.refine"
+                onClick={() => {
+                  attempt(() => {
+                    if (context) void refineObjects(context.session, [notice.object]);
+                  });
+                }}
+                className="button"
+              >
+                {t('notice.refine')}
               </button>
             )}
           </>
@@ -206,6 +221,8 @@ function noticeText(notice: Notice, t: TFunction): string {
     case 'exported':
     case 'shapeKept':
     case 'shapeDamaged':
+    case 'materialKept':
+    case 'materialDamaged':
       return t(`notice.${notice.kind}`, { name: notice.name });
     case 'exportedWith':
       return t('notice.exportedWith', { name: notice.name, materials: notice.materials });

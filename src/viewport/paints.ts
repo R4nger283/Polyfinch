@@ -66,11 +66,15 @@ export const PAINT_SHADER = /* glsl */ `
   }
 `;
 
-/** From the numbers of the screen to light. */
+/** From the numbers of the screen to light, and back. */
 export const LINEAR_SHADER = /* glsl */ `
   vec3 toLinear(vec3 color) {
     vec3 bright = pow((color + 0.055) / 1.055, vec3(2.4));
     return mix(color / 12.92, bright, step(0.04045, color));
+  }
+  vec3 toScreen(vec3 light) {
+    vec3 bright = 1.055 * pow(max(light, 0.0), vec3(1.0 / 2.4)) - 0.055;
+    return mix(light * 12.92, bright, step(0.0031308, light));
   }
 `;
 

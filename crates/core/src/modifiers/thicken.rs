@@ -47,11 +47,14 @@ pub(super) fn thicken(
         is_kept[end as usize] = true;
     }
     let mut points = Vec::with_capacity(old.point_count() * 2);
+    // Of which old point each new one is.
+    let mut of = Vec::with_capacity(old.point_count() * 2);
     let mut kept = vec![0; old.point_count()];
     for (point, &place) in old.points().iter().enumerate() {
         if is_kept[point] {
             kept[point] = points.len() as u32;
             points.push(place);
+            of.push(point);
         }
     }
     let mut surfaces = [(); 2].map(|()| vec![0_u32; old.corner_count()]);
@@ -76,6 +79,7 @@ pub(super) fn thicken(
                     (place / scale).as_vec3().to_array()
                 };
                 points.extend(here.iter().map(place));
+                of.resize(points.len(), point as usize);
             }
             for &corner in topology.corners_at(point) {
                 let fan = fans.find(corner);
@@ -145,11 +149,13 @@ pub(super) fn thicken(
         };
         lay_rest(faces, fronts.chain(backs).chain(walls).collect(), || 1.0)
     };
+    let coats = of.into_iter().map(|point| old.coat(point)).collect();
     MeshData::new(points, starts, corners)?
         .with_loose_edges(wires.collect())?
         .with_face_looks(face_looks)?
         .with_edge_looks(looks)?
-        .with_uvs(uvs)
+        .with_uvs(uvs)?
+        .with_coats(coats)
 }
 
 struct Shape<'a> {

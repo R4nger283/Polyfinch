@@ -4,6 +4,7 @@ import { initSync } from '../../crates/core-wasm/pkg/polyfinch_core.js';
 import { createSession, type Command, type CoreError } from '../session';
 import { DEFAULT_CAMERA, project, viewFrom } from './camera';
 import { createColorTaker } from './colorTaker';
+import { screenViewOf } from './sight';
 import type { Vec3 } from './vectors';
 
 beforeAll(() => {
@@ -65,6 +66,19 @@ describe('createColorTaker', () => {
     expect(session.materials()).toHaveLength(2);
     session.undo();
     expect(colors().slice(1)).toEqual([[], []]);
+  });
+
+  it('takes what the brush has painted as a colour alone', async () => {
+    const { session, taker, select, colors, ids } = await setUp();
+    const place = at([-1.5, 0, 1]);
+    // So large that all of the cube gets the same.
+    const stroke = { path: [[place.x, place.y]] as [number, number][], radius: 1e6, strength: 1 };
+    const view = screenViewOf(camera, size, true);
+    const params = { object: ids[0]!, view, ...stroke, color: '#00ff00' };
+    session.execute({ name: 'object.paint', params });
+    select(ids[2]!);
+    taker.take(place);
+    expect(colors()).toEqual([['#ff0000', '#0000ff'], [], ['#00ff00']]);
   });
 
   it('takes the paint off with a place that has none', async () => {

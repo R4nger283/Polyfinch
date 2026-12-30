@@ -12,6 +12,7 @@ use super::mirror::moves_mirror;
 use super::space::{Space, exact};
 use super::uvs::{Faces, plain, uvs_or_plain};
 use super::{Outcome, Work, check_range};
+use crate::coat::{BARE, Coat};
 use crate::document::{Document, ObjectId};
 use crate::error::CoreError;
 use crate::material::{Mixing, Palette};
@@ -225,6 +226,8 @@ struct Parts {
     looks: Vec<EdgeLook>,
     /// Empty until one of them has a picture.
     uvs: Vec<[f32; 2]>,
+    /// Empty until one of them has paint.
+    coats: Vec<Coat>,
 }
 
 impl Parts {
@@ -247,6 +250,12 @@ impl Parts {
                 self.uvs = plain(so_far);
             }
             self.uvs.extend_from_slice(&uvs_or_plain(mesh));
+        }
+        if !self.coats.is_empty() || !mesh.coats().is_empty() {
+            self.coats.resize(self.points.len(), BARE);
+            self.coats.extend_from_slice(mesh.coats());
+            self.coats
+                .resize(self.points.len() + mesh.point_count(), BARE);
         }
         let (first_point, first_corner) = (small(self.points.len())?, small(self.corners.len())?);
         self.points
@@ -278,7 +287,8 @@ impl Parts {
             .with_loose_edges(self.edges)?
             .with_face_looks(self.face_looks)?
             .with_edge_looks(self.looks)?
-            .with_uvs(self.uvs)
+            .with_uvs(self.uvs)?
+            .with_coats(self.coats)
     }
 }
 

@@ -48,6 +48,10 @@ import { isSeenThrough, type Shading } from './types';
  * `PICTURES` is only there while something shows a picture, in all modes that show colours, and
  * with it `SMALL` or `LARGE` or both, for the stacks that there are. `MAPS` is there with `SHINY`,
  * if some of them say how rough, metallic, bumpy or bright a place is.
+ *
+ * `PAINTED` is there while something is painted by hand. The paint lies on the colour of the
+ * material, and below the picture, which colours both. Paint is mixed as light, like in the core
+ * (`coat.rs`), with each colour counting as much as it covers.
  */
 const VERTEX_SHADER = /* glsl */ `
   uniform vec3 surfaceColor;
@@ -56,12 +60,17 @@ const VERTEX_SHADER = /* glsl */ `
   varying vec3 worldNormal;
   varying vec3 surface;
   ${PAINT_SHADER}
+  ${LINEAR_SHADER}
+  #ifdef PAINTED
+    /** Red, green, blue and how much it covers. */
+    attribute vec4 coat;
+    varying vec4 paint;
+  #endif
   #ifdef PICTURES
     ${PICTURE_SHADER}
     varying vec3 inPicture;
   #endif
   #ifdef SHINY
-    ${LINEAR_SHADER}
     ${TRAIT_SHADER}
     varying vec3 traits;
     varying vec3 glow;
@@ -94,6 +103,9 @@ const VERTEX_SHADER = /* glsl */ `
       float first = firstPaint;
     #endif
     surface = ownColor(first, surfaceColor);
+    #ifdef PAINTED
+      paint = vec4(toLinear(coat.rgb) * coat.a, coat.a);
+    #endif
     #ifdef PICTURES
       inPicture = vec3(inPictureOf(first, uv), layerOf(first));
     #endif
@@ -145,6 +157,19 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float stripes;
   varying vec3 worldNormal;
   varying vec3 surface;
+  ${LINEAR_SHADER}
+  #ifdef PAINTED
+    varying vec4 paint;
+
+    vec3 withPaint(vec3 below) {
+      if (paint.a <= 0.0) return below;
+      #ifdef SHINY
+        return below * (1.0 - paint.a) + paint.rgb;
+      #else
+        return toScreen(toLinear(below) * (1.0 - paint.a) + paint.rgb);
+      #endif
+    }
+  #endif
   #ifdef SHINY
     varying vec3 traits;
     varying vec3 glow;
@@ -157,7 +182,6 @@ const FRAGMENT_SHADER = /* glsl */ `
     const float FIRST_LARGE = ${String(FIRST_LARGE)}.0;
     /** Where in the picture, and which one; below 0 if there is none. */
     varying vec3 inPicture;
-    ${LINEAR_SHADER}
 
     /** This picture here; how much further on it is in the next pixels has to be known. */
     vec4 inkOf(float layer, vec2 across, vec2 along) {
@@ -226,6 +250,9 @@ const FRAGMENT_SHADER = /* glsl */ `
   void main() {
     if (onlyReversed && gl_FrontFacing) discard;
     vec3 seen = surface;
+    #ifdef PAINTED
+      seen = withPaint(seen);
+    #endif
     #ifdef PICTURES
       seen *= throughPicture();
     #endif
@@ -286,6 +313,8 @@ export interface SceneShading {
       hasCage: boolean;
       /** Whether there is something on the layer for glass. */
       hasGlass: boolean;
+      /** Whether something is painted by hand. */
+      hasPaint: boolean;
     },
   ): void;
   setTheme(theme: ViewportTheme): void;
@@ -320,8 +349,8 @@ export function createSceneShading(
       fragmentShader: FRAGMENT_SHADER,
       side: DoubleSide,
     });
-    // Without this, a shape without slots would read what another shader has left there.
-    Object.assign(material.defaultAttributeValues, { slot: [0] });
+    // Without these, a shape without slots or paint would read what another shader has left there.
+    Object.assign(material.defaultAttributeValues, { slot: [0], coat: [0, 0, 0, 0] });
     return material;
   };
   const surface = createSurface();
@@ -382,7 +411,7 @@ export function createSceneShading(
     material.needsUpdate = true;
   }
 
-  function prepare(isShiny: boolean) {
+  function prepare(isShiny: boolean, hasPaint: boolean) {
     if (isShiny && !light) {
       light = createRoomLight();
       room.room.value = light.uniforms.room.value;
@@ -390,7 +419,8 @@ export function createSceneShading(
     }
     const small = textures.pictures.value ? ['SMALL'] : [];
     const large = textures.largePictures.value ? ['LARGE'] : [];
-    const pictures = paints.showsPictures() ? ['PICTURES', ...small, ...large] : [];
+    const covered = paints.showsPictures() ? ['PICTURES', ...small, ...large] : [];
+    const pictures = [...(hasPaint ? ['PAINTED'] : []), ...covered];
     const maps = isShiny && paints.showsMaps() ? ['MAPS'] : [];
     const shiny = isShiny ? ['SHINY', ...maps] : [];
     for (const material of [surface, batchSurface]) define(material, [...shiny, ...pictures]);
@@ -405,9 +435,9 @@ export function createSceneShading(
       ...{ surface, edges, batchSurface, batchEdges, clear },
       ...{ result, resultEdges, cage: depthOnly, tool },
     },
-    draw(renderer, scene, eye, shading, pictures, { hasCage, hasGlass }) {
+    draw(renderer, scene, eye, shading, pictures, { hasCage, hasGlass, hasPaint }) {
       const isShiny = shading === 'material';
-      prepare(isShiny);
+      prepare(isShiny, hasPaint);
       stripes.value = STRIPE_WIDTH * renderer.getPixelRatio();
       if (pictures.shows('behind')) {
         eye.layers.set(BEHIND_LAYER);

@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::coat::light_of;
 use crate::document::Document;
 use crate::error::CoreError;
 use crate::material::{Color, MATERIAL_NAME, Material, MaterialId, MaterialLook, Palette};
@@ -16,7 +17,7 @@ use crate::mesh::MeshData;
 pub(super) const PLAIN_MATERIAL: &str = "Polyfinch plain";
 
 /// The colour that goes with it.
-pub(super) const PLAIN_COLOR: Color = Color([200, 205, 214]);
+pub(crate) const PLAIN_COLOR: Color = Color([200, 205, 214]);
 
 /// What a surface in the file looks like.
 #[derive(Debug, Clone, PartialEq)]
@@ -135,11 +136,7 @@ pub(crate) fn new_material(name: Option<String>, look: MaterialLook) -> Material
 /// How much light a colour is, each part from 0 to 1.
 pub(super) fn to_light(color: Color) -> [f64; 3] {
     color.0.map(|value| {
-        let value = f64::from(value) / 255.0;
-        let light = match value <= 0.04045 {
-            true => value / 12.92,
-            false => ((value + 0.055) / 1.055).powf(2.4),
-        };
+        let light = light_of(f64::from(value) / 255.0);
         // Enough to find the same colour again, and the last digits depend on the computer.
         (light * 1e6).round() / 1e6
     })

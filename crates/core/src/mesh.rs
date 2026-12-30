@@ -4,7 +4,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use thiserror::Error;
 
+use crate::coat::{BARE, Coat, cleaned, mixed, over};
 use crate::edit::Links;
+use crate::material::Color;
 use crate::text::Text;
 
 /// Compact mesh storage: what the document keeps and what display code reads.
@@ -38,6 +40,8 @@ pub struct MeshData {
     /// For every corner its place in the picture that a face may show: 0 to 1 is once across it,
     /// from the left and from below. Empty when nobody has laid it out.
     uvs: Arc<Vec<[f32; 2]>>,
+    /// For every point what has been painted there by hand. Empty when nothing has.
+    coats: Arc<Vec<Coat>>,
     /// What it was written from. Every other change makes it a shape like any other, so all that
     /// builds or changes a mesh leaves this out.
     text: Option<Arc<Text>>,
@@ -164,6 +168,8 @@ pub enum MeshError {
     WrongLook { number: usize },
     #[error("there must be one place in the picture for each corner, all of them finite numbers")]
     WrongUvs,
+    #[error("there must be paint for each point or for none")]
+    WrongCoats,
 }
 
 impl MeshError {
@@ -179,6 +185,7 @@ impl MeshError {
             Self::SmoothMismatch => "mesh.smoothMismatch",
             Self::WrongLook { .. } => "mesh.wrongLook",
             Self::WrongUvs => "mesh.wrongUvs",
+            Self::WrongCoats => "mesh.wrongCoats",
         }
     }
 }
@@ -240,6 +247,7 @@ impl MeshData {
             slot_count: 1,
             edge_looks: Arc::default(),
             uvs: Arc::default(),
+            coats: Arc::default(),
             text: None,
             links: KnownLinks::default(),
         };
@@ -347,6 +355,18 @@ impl MeshData {
         Ok(self)
     }
 
+    /// What has been painted on each point, or nothing at all.
+    pub fn with_coats(mut self, coats: Vec<Coat>) -> Result<Self, MeshError> {
+        if !coats.is_empty() && coats.len() != self.points.len() {
+            return Err(MeshError::WrongCoats);
+        }
+        let coats: Vec<_> = coats.into_iter().map(cleaned).collect();
+        let is_bare = coats.iter().all(|&coat| coat == BARE);
+        self.coats = Arc::new(if is_bare { vec![] } else { coats });
+        self.text = None;
+        Ok(self)
+    }
+
     /// Remembers what it was written from. The last thing to say about a mesh: whatever comes
     /// later forgets it.
     pub(crate) fn with_text(mut self, text: Option<Arc<Text>>) -> Self {
@@ -440,8 +460,19 @@ impl MeshData {
         Ok(())
     }
 
+    fn validate_coats(&self) -> Result<(), MeshError> {
+        let is_whole = self.coats.len() == self.points.len();
+        let is_clean = || self.coats.iter().all(|&coat| cleaned(coat) == coat);
+        let has_any = || self.coats.iter().any(|&coat| coat != BARE);
+        match self.coats.is_empty() || (is_whole && is_clean() && has_any()) {
+            true => Ok(()),
+            false => Err(MeshError::WrongCoats),
+        }
+    }
+
     fn validate_extras(&self) -> Result<(), MeshError> {
         self.validate_uvs()?;
+        self.validate_coats()?;
         let mut last = None;
         for (edge, &[a, b]) in self.loose_edges.iter().enumerate() {
             if a >= b || b as usize >= self.points.len() || last >= Some([a, b]) {
@@ -486,7 +517,7 @@ impl MeshData {
     }
 
     /// The point index of every corner, face after face.
-    pub(crate) fn corners(&self) -> &[u32] {
+    pub fn corners(&self) -> &[u32] {
         &self.corners
     }
 
@@ -575,6 +606,25 @@ impl MeshData {
         uvs.unwrap_or_default()
     }
 
+    /// What has been painted on every point; empty if nothing has.
+    pub fn coats(&self) -> &[Coat] {
+        &self.coats
+    }
+
+    pub(crate) fn coat(&self, point: usize) -> Coat {
+        self.coats.get(point).copied().unwrap_or(BARE)
+    }
+
+    /// What can be seen in the middle of a triangle of these points if that colour is below the
+    /// paint.
+    pub fn color_between(&self, points: [u32; 3], below: Color) -> Color {
+        let coats = points.map(|point| (self.coat(point as usize), 1.0));
+        match self.coats.is_empty() {
+            true => below,
+            false => Color(over(below.0, mixed(coats))),
+        }
+    }
+
     pub fn point_count(&self) -> usize {
         self.points.len()
     }
@@ -610,9 +660,20 @@ impl MeshData {
             && same(&self.loose_edges, &other.loose_edges)
     }
 
-    /// Its faces and edges are smooth or sharp like those of the other one, in the same slots, and
-    /// show the same parts of a picture.
+    /// The very same points and faces in memory, whatever they look like.
+    pub(crate) fn shares_shape(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.points, &other.points)
+            && Arc::ptr_eq(&self.face_starts, &other.face_starts)
+            && Arc::ptr_eq(&self.corners, &other.corners)
+    }
+
+    /// Its faces and edges are smooth or sharp like those of the other one, in the same slots, show
+    /// the same parts of a picture and have the same paint.
     pub(crate) fn looks_like(&self, other: &Self) -> bool {
+        self.looks_like_below_paint(other) && same(&self.coats, &other.coats)
+    }
+
+    pub(crate) fn looks_like_below_paint(&self, other: &Self) -> bool {
         same(&self.smooth, &other.smooth)
             && same(&self.slots, &other.slots)
             && same(&self.edge_looks, &other.edge_looks)
@@ -646,6 +707,7 @@ impl MeshData {
             + size(&self.slots, other.map(|mesh| &mesh.slots))
             + size(&self.edge_looks, other.map(|mesh| &mesh.edge_looks))
             + size(&self.uvs, other.map(|mesh| &mesh.uvs))
+            + size(&self.coats, other.map(|mesh| &mesh.coats))
     }
 }
 
@@ -803,6 +865,33 @@ mod tests {
                 ..mesh()
             };
             assert!(matches!(mesh.validate(), Err(MeshError::WrongLook { .. })));
+        }
+    }
+
+    #[test]
+    fn paint_is_there_for_each_point_or_for_none() {
+        let mesh = || square(&[0, 4], &[0, 1, 2, 3]).unwrap();
+        let red = [255, 0, 0, 9];
+        let painted = mesh().with_coats(vec![red, BARE, [1, 2, 3, 0], BARE]);
+        let painted = painted.unwrap();
+        assert_eq!(painted.coats(), [red, BARE, BARE, BARE]);
+        assert_eq!((painted.coat(0), painted.coat(9)), (red, BARE));
+        assert_eq!(painted.validate(), Ok(()));
+        assert_ne!(painted, mesh());
+        // What covers nothing is no paint.
+        assert_eq!(painted.with_coats(vec![[1, 2, 3, 0]; 4]).unwrap(), mesh());
+        let error = Err(MeshError::WrongCoats);
+        assert_eq!(mesh().with_coats(vec![red; 3]), error);
+        for wrong in [
+            vec![red; 3],
+            vec![BARE; 4],
+            vec![red, red, red, [1, 0, 0, 0]],
+        ] {
+            let coats = Arc::new(wrong);
+            assert_eq!(
+                MeshData { coats, ..mesh() }.validate(),
+                Err(MeshError::WrongCoats)
+            );
         }
     }
 

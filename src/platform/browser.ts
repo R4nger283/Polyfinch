@@ -10,6 +10,7 @@ import type {
   FileDropListener,
   FileFilter,
   FileRef,
+  KeptFiles,
   Platform,
   RecentFile,
   UpdateSearch,
@@ -22,8 +23,6 @@ export const PROGRESS_KEY = 'polyfinch.progress';
 export const UPDATE_KEY = 'polyfinch.update';
 /** Plays the shell of an installed program, as JSON (`UpdateState`). */
 export const UPDATE_STATE_KEY = 'polyfinch.updateState';
-/** Plays the folder of the kept shapes. */
-const SHAPES = 'shapes/';
 const MAX_RECENT_FILES = 20;
 const MAX_LOG_LINES = 200;
 
@@ -95,20 +94,42 @@ export function createBrowserPlatform(
     });
   }
 
-  const shapes = async () => {
-    const keys = await items.keys(`file/${SHAPES}`);
-    return keys.map((key) => shapeCalled(key.slice(`file/${SHAPES}`.length)));
-  };
-
-  /** `own` is not in its own way. Large and small letters are the same, as on the disk. */
-  async function freeShape(name: string, own?: FileRef): Promise<FileRef> {
-    const taken = (await shapes()).filter(({ id }) => id !== own?.id);
-    const names = new Set(taken.map((file) => file.name.toLowerCase()));
-    const plain = cleanName(name.trim()).slice(0, 80) || '_';
-    for (let number = 1; ; number += 1) {
-      const next = `${number === 1 ? plain : `${plain} ${String(number)}`}.polyfinch`;
-      if (!names.has(next.toLowerCase())) return shapeCalled(next);
+  /** Plays the folder for one kind of things that the user keeps; its name ends with a slash. */
+  function createKeptFiles(folder: string): KeptFiles {
+    const called = (name: string): FileRef => ({ id: `${folder}${name}`, name, path: '' });
+    const list = async () => {
+      const keys = await items.keys(`file/${folder}`);
+      return keys.map((key) => called(key.slice(`file/${folder}`.length)));
+    };
+    /** `own` is not in its own way. Large and small letters are the same, as on the disk. */
+    async function freeFile(name: string, own?: FileRef): Promise<FileRef> {
+      const taken = (await list()).filter(({ id }) => id !== own?.id);
+      const names = new Set(taken.map((file) => file.name.toLowerCase()));
+      const plain = cleanName(name.trim()).slice(0, 80) || '_';
+      for (let number = 1; ; number += 1) {
+        const next = `${number === 1 ? plain : `${plain} ${String(number)}`}.polyfinch`;
+        if (!names.has(next.toLowerCase())) return called(next);
+      }
     }
+    return {
+      list,
+      add: (name, bytes) =>
+        inFileOrder(folder, async () => {
+          const file = await freeFile(name);
+          await items.set(`file/${file.id}`, bytes.slice());
+          return file;
+        }),
+      rename: (file, name) =>
+        inFileOrder(folder, async () => {
+          const renamed = await freeFile(name, file);
+          if (renamed.id === file.id) return file;
+          const { bytes } = await readFile(file);
+          await items.set(`file/${renamed.id}`, bytes);
+          await items.deleteAll(`file/${file.id}`);
+          return renamed;
+        }),
+      remove: (file) => inFileOrder(folder, () => items.deleteAll(`file/${file.id}`)),
+    };
   }
 
   function askBeforeLeaving(event: BeforeUnloadEvent) {
@@ -183,25 +204,8 @@ export function createBrowserPlatform(
       remove: (file) =>
         changeRecentFiles((files) => files.filter((recent) => recent.file.id !== file.id)),
     },
-    savedShapes: {
-      list: shapes,
-      add: (name, bytes) =>
-        inFileOrder(SHAPES, async () => {
-          const file = await freeShape(name);
-          await items.set(`file/${file.id}`, bytes.slice());
-          return file;
-        }),
-      rename: (file, name) =>
-        inFileOrder(SHAPES, async () => {
-          const renamed = await freeShape(name, file);
-          if (renamed.id === file.id) return file;
-          const { bytes } = await readFile(file);
-          await items.set(`file/${renamed.id}`, bytes);
-          await items.deleteAll(`file/${file.id}`);
-          return renamed;
-        }),
-      remove: (file) => inFileOrder(SHAPES, () => items.deleteAll(`file/${file.id}`)),
-    },
+    savedShapes: createKeptFiles('shapes/'),
+    savedMaterials: createKeptFiles('materials/'),
     recovery: createRecovery(createBrowserRecoveryStore(items, environment.locks)),
     copyText,
 
@@ -232,7 +236,6 @@ export function createBrowserPlatform(
 }
 
 const fileCalled = (name: string): FileRef => ({ id: name, name, path: '' });
-const shapeCalled = (name: string): FileRef => ({ id: `${SHAPES}${name}`, name, path: '' });
 
 const cleanName = (text: string) => text.replace(/[<>:"/\\|?*]/g, '_');
 

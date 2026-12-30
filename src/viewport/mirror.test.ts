@@ -52,6 +52,7 @@ function fakeSession(objects: ObjectInfo[]) {
       lines: new Uint32Array(withLines ? [a, b, b, c, c, a] : []),
       slots: new Float32Array(),
       uvs: new Float32Array(withUvs ? [0, 0, 1, 0, 0, 1] : []),
+      coats: new Uint8Array(),
     };
   };
   let materials: readonly MaterialInfo[] = [];
@@ -76,6 +77,7 @@ function fakeSession(objects: ObjectInfo[]) {
           lines: new Uint32Array(),
           slots: new Float32Array(),
           uvs: new Float32Array(),
+          coats: new Uint8Array(),
         };
         show(part, read);
         return true;
@@ -83,7 +85,7 @@ function fakeSession(objects: ObjectInfo[]) {
       const count = counts.get(meshId) ?? 1;
       const lineEnds = wanted.withLines ? 6 * count : 0;
       const uvs = wanted.withUvs ? 6 * count : 0;
-      room = { vertices: 3 * count, indices: 3 * count, lineEnds, slots: 0, uvs };
+      room = { vertices: 3 * count, indices: 3 * count, lineEnds, slots: 0, uvs, coats: 0 };
       const height = heights.get(meshId) ?? 0;
       rest = Array.from({ length: count }, (_, number) => triangle(number, height, wanted));
       return false;

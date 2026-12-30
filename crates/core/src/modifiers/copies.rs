@@ -283,7 +283,7 @@ impl Joint {
         }
 
         let mut number = vec![0; self.first.len()];
-        let mut points = vec![];
+        let (mut points, mut coats) = (vec![], vec![]);
         for copy in copies.clone() {
             let place = way.of_copy(copy);
             for (index, &point) in old.points().iter().enumerate() {
@@ -292,6 +292,7 @@ impl Joint {
                     continue;
                 }
                 number[id] = points.len() as u32;
+                coats.push(old.coat(index));
                 points.push(match copy {
                     0 => point,
                     _ => {
@@ -325,7 +326,8 @@ impl Joint {
                     .map(|(edge, look)| (new(edge), look))
                     .collect(),
             )?
-            .with_uvs(uvs)?;
+            .with_uvs(uvs)?
+            .with_coats(coats)?;
         Ok(Some(mesh))
     }
 

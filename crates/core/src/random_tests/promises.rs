@@ -95,6 +95,7 @@ fn no_new_slots(command: &Command, old: &MeshData, new: &MeshData) {
         command,
         Command::PaintFaces { .. }
             | Command::TextureFaces { .. }
+            | Command::PaintFacesSaved { .. }
             | Command::JoinObjects { .. }
             | Command::CombineObjects { .. }
             | Command::MakeModifierPermanent { .. }
@@ -184,6 +185,8 @@ fn keeps_places(command: &Command) -> bool {
             | Command::RemoveMaterial { .. }
             | Command::PaintObjects { .. }
             | Command::TextureObjects { .. }
+            | Command::PaintPoints { .. }
+            | Command::PaintObjectsSaved { .. }
             | Command::UnwrapObjects { .. }
             | Command::StartEditing { .. }
             | Command::SetVisible { .. }
@@ -287,8 +290,20 @@ fn unrest(document: &Document, id: ObjectId, grain: f64) -> f64 {
         return f64::INFINITY;
     }
     let source = document.mesh(object.mesh).unwrap();
-    let made = Made::of(source, &stack).mesh;
+    let made = Made::of(source, &stack);
     let scale = DVec3::from(object.transform.scale.map(f64::from));
+    // Joining what lies a good part of the object apart can make a sheet of a body, and which way
+    // a sheet faces is decided by the axes of the object.
+    let flattens = |(step, input): (&Modifier, Bounds)| {
+        let [min, max] = [input.min, input.max].map(|it| DVec3::from(it.map(f64::from)));
+        let size = ((max - min) * scale).abs().max_element();
+        matches!(step, Modifier::MergeNear { distance } if f64::from(*distance) > size * 0.25)
+    };
+    let inputs = made.steps.iter().map(|report| report.input);
+    if stack.steps.iter().zip(inputs).any(flattens) {
+        return f64::INFINITY;
+    }
+    let made = made.mesh;
     let step = (grain / scale).as_vec3().to_array();
     let place = |point: &[f32; 3]| DVec3::from(point.map(f64::from)) * scale;
     (1..=4_u32)
@@ -360,7 +375,8 @@ fn keeps_closed(command: &Command, before: &Document) -> bool {
         | Command::DeleteLoose {}
         | Command::SetFacesSmooth { .. }
         | Command::PaintFaces { .. }
-        | Command::TextureFaces { .. } => true,
+        | Command::TextureFaces { .. }
+        | Command::PaintFacesSaved { .. } => true,
         // If only some faces are meant the others stay as they are.
         Command::Bisect { keep, close, .. } => {
             let is_whole = kind != Some(ElementKind::Faces) || edited(before).is_some_and(is_all);

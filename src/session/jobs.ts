@@ -55,7 +55,7 @@ export interface Jobs {
    */
   calculate(question: Uint8Array, control?: JobControl): Promise<Uint8Array>;
   /** Answers a question of the core about surfaces: see `CoreSession.prepare`. */
-  layOut(question: Uint8Array, control?: JobControl): Promise<Uint8Array>;
+  makeAhead(question: Uint8Array, control?: JobControl): Promise<Uint8Array>;
 }
 
 const LARGE_FILE = 512 * 1024;
@@ -180,7 +180,7 @@ export function createJobs(
     });
   }
 
-  const isQuestion = ({ name }: Job) => name === 'calculate' || name === 'layOut';
+  const isQuestion = ({ name }: Job) => name === 'calculate' || name === 'makeAhead';
   const isLargeFile = (file: Uint8Array) => file.length > LARGE_FILE;
   return {
     tighten: (file, control) =>
@@ -207,7 +207,7 @@ export function createJobs(
       ),
     // The core has already decided that it takes too long for the window.
     calculate: (file, control) => run({ name: 'calculate', file, options: '' }, true, control),
-    layOut: (file, control) => run({ name: 'layOut', file, options: '' }, true, control),
+    makeAhead: (file, control) => run({ name: 'makeAhead', file, options: '' }, true, control),
   };
 }
 

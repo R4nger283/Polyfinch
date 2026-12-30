@@ -9,7 +9,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use polyfinch_core::{
-    Command, Document, FORMAT_VERSION, JOURNAL_VERSION, Look, Session, thumbnail,
+    Command, Document, FORMAT_VERSION, JOURNAL_VERSION, Look, ObjectId, Session, thumbnail,
 };
 
 /// One grey pixel.
@@ -157,6 +157,41 @@ fn session_4() -> Session {
     session
 }
 
+/// What came with version 5: paint. A sheet that came with some, one point of it only half covered,
+/// and then a dab on a corner that had none. Also a material with a picture that the user has kept
+/// for all projects, on a whole object and on one face.
+fn session_5() -> Session {
+    let mut session = Session::new(Document::with_starting_cube().unwrap());
+    for json in [
+        r##"{"name":"object.import","params":{"meshes":[{"points":[[0,0,0],[2,0,0],[2,0,1],[0,0,1]],"faces":[[0,1,2,3]],"paint":[[208,52,44,255],[0,0,0,0],[20,90,200,128],[0,0,0,0]]}],"objects":[{"name":"Sign","mesh":0,"transform":{"position":[0,3,0],"rotation":[0,0,0,1],"scale":[1,1,1]}}]}}"##,
+        r##"{"name":"object.paint","params":{"object":4,"view":{"corners":[{"origin":[0,-9,1],"direction":[0,1,0]},{"origin":[2,-9,1],"direction":[0,1,0]},{"origin":[2,-9,0],"direction":[0,1,0]},{"origin":[0,-9,0],"direction":[0,1,0]}],"size":[200,100],"sight":{"eye":null,"direction":[0,1,0],"through":true}},"path":[[0,0]],"radius":20,"strength":1,"color":"#ffc356"}}"##,
+        r##"{"name":"object.setTexture","params":{"objects":[2],"data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg=="}}"##,
+    ] {
+        session.execute(command(json)).unwrap();
+    }
+    let (material, _) = session.document().materials().last().unwrap();
+    let kept = session.saved_material(material, None).unwrap();
+    let clip = session.material_in(&kept).unwrap();
+    let saved = [
+        Command::PaintObjectsSaved {
+            objects: vec![ObjectId(4)],
+            clip: clip.clone(),
+            name: "Rust".into(),
+        },
+        command(r#"{"name":"edit.start","params":{"object":2,"kind":"faces"}}"#),
+        Command::PaintFacesSaved {
+            clip,
+            name: "Moss".into(),
+            faces: Some(vec![0]),
+        },
+        command(r#"{"name":"edit.stop","params":{}}"#),
+    ];
+    for command in saved {
+        session.execute(command).unwrap();
+    }
+    session
+}
+
 /// Every kind of line that version 1 of the journal has.
 fn go_on_1(session: &mut Session) {
     // Takes back the outer group and the hidden plane that were there when the file was saved.
@@ -290,6 +325,27 @@ fn a_file_of_version_4_opens_with_its_places_in_a_picture() {
     assert!(mesh.uvs().contains(&[0.5, 0.25]));
 }
 
+#[test]
+fn a_file_of_version_5_opens_with_its_paint() {
+    let file = read("v5.polyfinch");
+    let mut session = Session::default();
+    session.open(&file).unwrap();
+    assert_eq!(session.document(), session_5().document());
+    let document = session.document();
+    let mut meshes = document.object_ids().map(|id| {
+        let object = document.object(id).unwrap();
+        document.mesh(object.mesh).unwrap()
+    });
+    let mesh = meshes.find(|mesh| !mesh.coats().is_empty()).unwrap();
+    let expected = [
+        [208, 52, 44, 255],
+        [0; 4],
+        [20, 90, 200, 128],
+        [255, 195, 86, 255],
+    ];
+    assert_eq!(mesh.coats(), expected);
+}
+
 /// Program version 0.1.0 wrote this one: joining two objects had tied 2 and 4 to each other. It
 /// could not open the file again, and moving 8, which hangs on 4, never came to an end.
 #[test]
@@ -350,6 +406,17 @@ fn a_journal_of_version_4_is_replayed() {
 }
 
 #[test]
+fn a_journal_of_version_5_is_replayed() {
+    let journal = String::from_utf8(read("v5.journal.jsonl")).unwrap();
+    for file in [None, Some(read("v5.polyfinch"))] {
+        let mut session = Session::default();
+        let recovery = session.recover(file.as_deref(), &journal).unwrap();
+        assert_eq!(recovery.lost, 0);
+        assert_eq!(session.document(), session_5().document());
+    }
+}
+
+#[test]
 fn a_journal_of_version_1_is_replayed() {
     let journal = String::from_utf8(read("v1.journal.jsonl")).unwrap();
     for kind in ["new", "saved", "execute", "adjust", "undo", "redo", "patch"] {
@@ -378,7 +445,7 @@ fn write_the_samples_of_a_new_version() {
             Err(error) => println!("{name} stays as it is: {error}"),
         }
     };
-    let mut session = session_4();
+    let mut session = session_5();
     let file = session.save(Some(THUMBNAIL)).unwrap();
     write(format!("v{FORMAT_VERSION}.polyfinch"), &file);
     let journal = session.take_journal();

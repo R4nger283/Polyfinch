@@ -5,18 +5,20 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::ahead::{Making, Preparations, Prepared};
 use crate::clip::Clip;
 use crate::command::Command;
 use crate::document::{Document, ImageId, MAX_ID, MeshId, ObjectId};
-use crate::edit::{AreaSearch, ElementKind, Elements, Links};
+use crate::edit::{self, AreaSearch, Canvas, ElementKind, Elements, Links};
 use crate::errands::{Delivery, Errands};
 use crate::error::CoreError;
 use crate::evaluate::{Outcome, Patience};
 use crate::file::{FileError, Packing, Parcel, Source};
 use crate::journal::{self, Entry, Journal, JournalError, Patch};
+use crate::material::MaterialId;
 use crate::screen::{ScreenArea, ScreenView};
 use crate::sharing::Meshes;
-use crate::unwrap::{self, Layouts, Preparations};
+use crate::unwrap;
 
 /// In bytes of geometry. A longer journal line would take more time as text than a frame has;
 /// what is larger is left to a copy of the document, see [`Session::needs_copy`].
@@ -164,6 +166,8 @@ pub struct Session {
     ///
     /// [`elements_in_area`]: Session::elements_in_area
     area_search: Option<Arc<AreaSearch>>,
+    /// The object that was painted last.
+    canvas: Canvas,
     /// Who is next to whom in what is being edited: as it was before the first preview, and as
     /// it is shown. Every tool and every look at it needs that ([`Topology::of`]).
     links: [Option<Arc<Links>>; 2],
@@ -208,6 +212,7 @@ impl Session {
             journal,
             saving: None,
             area_search: None,
+            canvas: Canvas::default(),
             links: [None, None],
             patience,
             errands: Errands::default(),
@@ -519,11 +524,11 @@ impl Session {
     }
 
     /// What to calculate elsewhere before `command` is carried out, if that would hold up the
-    /// window: a question for [`lay_out_ahead`]. Its answer goes to [`take_prepared`], and then the
+    /// window: a question for [`make_ahead`]. Its answer goes to [`take_prepared`], and then the
     /// command is quick. `None` if it is quick already, or if nobody has asked not to wait
     /// ([`let_effects_wait`]).
     ///
-    /// [`lay_out_ahead`]: crate::lay_out_ahead
+    /// [`make_ahead`]: crate::make_ahead
     /// [`take_prepared`]: Session::take_prepared
     /// [`let_effects_wait`]: Session::let_effects_wait
     pub fn prepare(&mut self, command: &Command) -> Result<Option<Parcel>, CoreError> {
@@ -531,10 +536,16 @@ impl Session {
             return Ok(None);
         };
         let document = self.settled();
-        let (ids, layout) = command.lays_out(document)?;
-        let surfaces = unwrap::surfaces_of(document, &ids, layout)?;
-        let surfaces: Vec<_> = surfaces.into_values().collect();
-        self.preparations.ask(&surfaces, patience)
+        let wishes: Vec<_> = if let Some((ids, spacing)) = command.refines(document)? {
+            let all = edit::to_refine(document, &ids, spacing)?.into_iter();
+            let wish = |(mesh, finer)| Ok((Arc::clone(document.mesh(mesh)?), Making::Finer(finer)));
+            all.map(wish).collect::<Result<_, CoreError>>()?
+        } else {
+            let (ids, layout) = command.lays_out(document)?;
+            let surfaces = unwrap::surfaces_of(document, &ids, layout)?;
+            surfaces.into_values().collect()
+        };
+        self.preparations.ask(&wishes, patience)
     }
 
     /// Only makes the command quicker for which it was calculated: nothing changes, and nobody has
@@ -546,7 +557,7 @@ impl Session {
     /// Carries a command out as one step. On an error nothing has changed.
     pub fn execute(&mut self, command: Command) -> Result<Change, CoreError> {
         self.refuse_while_dragging()?;
-        let (after, finished) = applied(&self.document, &command, &self.preparations.known)?;
+        let (after, finished) = self.applied(self.document.clone(), &command)?;
         if let Command::SetModifierEnabled { enabled: true, .. } = command {
             // Whoever switches an effect on wants to see it, and other programs may be closed now.
             self.errands.forget_what_was_too_large();
@@ -564,7 +575,7 @@ impl Session {
     /// [`commit`]: Session::commit
     /// [`cancel`]: Session::cancel
     pub fn preview(&mut self, command: Command) -> Result<Change, CoreError> {
-        let (after, finished) = applied(self.settled(), &command, &self.preparations.known)?;
+        let (after, finished) = self.applied(self.settled().clone(), &command)?;
         let shown = self.show(after);
         let change = self.change(ChangeKind::Preview, Some(&command), &shown);
         // The first preview starts from what is on the screen.
@@ -716,6 +727,25 @@ impl Session {
         self.execute(Command::AddSaved { clip, name, offset })
     }
 
+    /// The file in which a material of this document is kept for all projects; `thumbnail` is a
+    /// PNG. Its parts are [`Packing::Loose`], like those of [`save`].
+    ///
+    /// [`save`]: Session::save
+    pub fn saved_material(
+        &self,
+        id: MaterialId,
+        thumbnail: Option<&[u8]>,
+    ) -> Result<Vec<u8>, CoreError> {
+        let alone = self.document.material_alone(id)?;
+        alone.packed(thumbnail, Packing::Loose)
+    }
+
+    /// The material in such a file, or in any other one, for [`Command::PaintObjectsSaved`] and
+    /// [`Command::PaintFacesSaved`].
+    pub fn material_in(&self, file: &[u8]) -> Result<Clip, CoreError> {
+        Clip::material_from_file(file, self.patience)
+    }
+
     /// Does what the last step did once more, now with what is selected. After copying something
     /// to the side it makes a row of copies. While an object is edited, only what was done to its
     /// parts counts: adding or deleting whole objects once more would end the editing.
@@ -746,10 +776,11 @@ impl Session {
         let last = last
             .filter(|step| step.command.name() == command.name() && is_adjustable(&command))
             .ok_or(CoreError::NotAdjustable(command.name()))?;
-        let (after, finished) = match applied(&last.document, &command, &self.preparations.known) {
+        let start = last.document.clone();
+        let (after, finished) = match self.applied(start.clone(), &command) {
             // Its numbers can be turned down until nothing is left of it, and up again.
             Err(CoreError::NothingChanges) => {
-                let mut same = last.document.clone();
+                let mut same = start;
                 same.refresh_results();
                 (same, vec![])
             }
@@ -938,10 +969,38 @@ impl Session {
         self.forget_old_results();
     }
 
+    /// The document after a command, with the results that it could not wait for.
+    fn applied(
+        &mut self,
+        mut document: Document,
+        command: &Command,
+    ) -> Result<(Document, Vec<Arc<Outcome>>), CoreError> {
+        let mut finished = vec![];
+        if command.reads_results() {
+            // Those of an old step may be forgotten.
+            document.refresh_results();
+            finished = document.finish_results();
+        }
+        document.ahead = self.preparations.known.clone();
+        document.canvas = mem::take(&mut self.canvas);
+        let result = command.apply(&mut document);
+        self.canvas = mem::take(&mut document.canvas);
+        document.ahead = Prepared::default();
+        result?;
+        // Only a manipulated file can begin with ids as high as that. What is added then could be
+        // saved, but the file could not be opened any more.
+        if document.last_id() > MAX_ID {
+            let id = document.last_id();
+            return Err(FileError::WrongId { id }.into());
+        }
+        Ok((document, finished))
+    }
+
     /// To be called after everything that changes the document.
     fn change(&mut self, kind: ChangeKind, command: Option<&Command>, before: &Document) -> Change {
         self.area_search
             .take_if(|search| !search.is_current(&self.document));
+        self.canvas.forget_old(&self.document);
         let shown = self.document.edited_links();
         if kind != ChangeKind::Preview {
             self.links[0].clone_from(&shown);
@@ -962,30 +1021,6 @@ impl Session {
 
 fn is_adjustable(command: &Command) -> bool {
     !command.is_selection() || command.is_search()
-}
-
-/// With the results that it could not wait for.
-fn applied(
-    document: &Document,
-    command: &Command,
-    layouts: &Layouts,
-) -> Result<(Document, Vec<Arc<Outcome>>), CoreError> {
-    let mut copy = document.clone();
-    copy.layouts = layouts.clone();
-    let mut finished = vec![];
-    if command.reads_results() {
-        // Those of an old step may be forgotten.
-        copy.refresh_results();
-        finished = copy.finish_results();
-    }
-    command.apply(&mut copy)?;
-    copy.layouts = Layouts::default();
-    // Only a manipulated file can begin with ids as high as that. What is added then could be
-    // saved, but the file could not be opened any more.
-    if copy.last_id() > MAX_ID {
-        return Err(FileError::WrongId { id: copy.last_id() }.into());
-    }
-    Ok((copy, finished))
 }
 
 #[cfg(test)]
@@ -1992,10 +2027,10 @@ mod tests {
 
         let journal_error = |error| Err(CoreError::Journal(error));
         let newer = JournalError::TooNew {
-            version: 5,
-            supported: 4,
+            version: 6,
+            supported: 5,
         };
-        let first = r#"{"n":0,"do":"begin","journal":5}"#;
+        let first = r#"{"n":0,"do":"begin","journal":6}"#;
         assert_eq!(
             damaged(&|lines| lines[0] = first.into()),
             journal_error(newer)

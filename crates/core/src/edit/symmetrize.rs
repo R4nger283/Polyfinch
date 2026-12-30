@@ -153,6 +153,8 @@ fn with_image(
     }
 
     let mut draft = Draft::with_edges(&topology);
+    // The image of a point may lie in a face that reaches across the middle.
+    draft.keep_paint();
     let mut together = Sets::new(half.point_count());
     for point in (0..count).filter(|&point| is_middle[point as usize]) {
         let mut place = draft.point(point);

@@ -1,5 +1,5 @@
 //! The files the user has given to the app. The page never sees or sends a path that counts:
-//! it holds a ticket, and only a dialog, a drop, the recent list, the kept shapes and the recovery
+//! it holds a ticket, and only a dialog, a drop, the recent list, what the user keeps and the recovery
 //! store hand out tickets. A page that was taken over can therefore not reach any other file.
 
 use std::fs::File;

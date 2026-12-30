@@ -11,7 +11,7 @@ import { taughtAs, toolText } from '../tools/toolText';
 import { useShortcutText } from '../tools/useShortcutText';
 import { MyShapes } from './MyShapes';
 import { ReadyParts } from './ReadyParts';
-import { openShapes, shapeSections, useSavedShapes } from './savedShapes';
+import { openShapes, shapeSections, useShapeSection } from './savedShapes';
 
 interface MoreShapesProps {
   tool: ToolDefinition;
@@ -81,7 +81,7 @@ export function MoreShapes({ tool, context }: MoreShapesProps) {
 
 function Sections({ context }: { context: ToolContext }) {
   const { t } = useTranslation();
-  const section = useSavedShapes((state) => state.section);
+  const section = useShapeSection((state) => state.section);
   const heading = useId();
   return (
     <>
@@ -94,7 +94,7 @@ function Sections({ context }: { context: ToolContext }) {
           value={section}
           choices={shapeSections.map((value) => ({ value, text: t(`shapeSections.${value}`) }))}
           onChange={(value) => {
-            useSavedShapes.setState({ section: value });
+            useShapeSection.setState({ section: value });
           }}
         />
       </div>

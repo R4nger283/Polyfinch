@@ -41,12 +41,16 @@ import { createSelectionOutline } from './outline';
 import { placeForPicture } from './picture-place';
 import { createPictureCards } from './pictures';
 import { bringPaint, surfaceUnder } from './painter';
+import { createBrushPainter } from './paintBrush';
 import { createPlacer } from './placer';
 import { plateUnder, withPlate, type Plate } from './plate';
 import { createElementPicker } from './picker';
 import { drawAlone, placeAt, toPng } from './portrait';
 import type { Brought } from './pull';
 import { looksAt, pictureToFollow, viewOf } from './sheet';
+import { readSamplePictures } from './samplePictures';
+import { createSampler } from './samples';
+import { createRoomLight } from './shine';
 import { createSketcher } from './sketcher';
 import { createSlicer } from './slicer';
 import { boxBetween, boxMode, clickMode, combineSelection, type SelectionMode } from './selection';
@@ -93,6 +97,8 @@ const NOTHING: ReadonlySet<ObjectId> = new Set();
 
 /** Pixels of both sides of the picture inside a saved file. */
 const PICTURE_SIZE = 256;
+/** Of the ball that shows a material: twice as large as on the screen, for small pixels. */
+const SAMPLE_SIZE = 64;
 
 /** Throws `GpuUnavailableError` when the browser gives no usable WebGL2 context. */
 export function createViewport(options: ViewportOptions): Viewport {
@@ -184,15 +190,26 @@ export function createViewport(options: ViewportOptions): Viewport {
     dragListeners.forEach((listener) => listener(info));
   }
 
-  const areaSelector = createAreaSelector({
+  const brushOptions = {
     ...{ session, requestDraw, size: cssSize },
     camera: () => camera,
     isThrough: () => isSeenThrough(shading),
-    onArea: (area) => {
+    onArea(area: SelectionArea | null) {
       areaListeners.forEach((listener) => listener(area));
     },
-    onBrushSize: (size) => options.onBrushSize?.(size),
+    onBrushSize: (size: number) => options.onBrushSize?.(size),
+  };
+  const areaSelector = createAreaSelector(brushOptions);
+  const brushPainter = createBrushPainter({
+    ...brushOptions,
+    onProblem: (error) => options.onProblem?.(error),
+    onFewPoints: (object) => options.onFewPoints?.(object),
   });
+  /** The one that is in the hand. */
+  const brushNow = () => {
+    if (brushPainter.isOn()) return brushPainter;
+    return areaSelector.tool() === 'brushSelect' ? areaSelector : null;
+  };
 
   /** Where the pointer rests while the next click would cut. */
   let cutPlace: ScreenPoint | null = null;
@@ -316,10 +333,10 @@ export function createViewport(options: ViewportOptions): Viewport {
   const isIdle = () => requestedFrame === 0 && !nextTurn.isAsked() && !isLoading();
 
   function onFrame(now: number) {
-    // This frame still counts as requested, so what is selected here does not ask for another.
-    const isLate = advanceSelection();
+    // This frame still counts as requested, so what the brush does here asks for no other.
+    const isLate = advanceBrush();
     requestedFrame = 0;
-    if (isLate || areaSelector.isWaiting()) requestDraw();
+    if (isLate || brushNow()?.isWaiting()) requestDraw();
     if (isLate) return;
     // The restored context asks for a new frame, and `whenIdle` keeps waiting for that one.
     if (gl.isContextLost()) return;
@@ -329,9 +346,9 @@ export function createViewport(options: ViewportOptions): Viewport {
     if (isIdle()) finishIdle();
   }
 
-  function advanceSelection(): boolean {
+  function advanceBrush(): boolean {
     try {
-      return areaSelector.advance();
+      return brushNow()?.advance() ?? false;
     } catch (error) {
       reportError(error);
       return false;
@@ -348,7 +365,8 @@ export function createViewport(options: ViewportOptions): Viewport {
     const eye = placeEye();
     mirror.follow(eye);
     const isCage = mirror.showsCage();
-    const shown = { hasCage: isCage, hasGlass: mirror.showsGlass() };
+    const [hasGlass, hasPaint] = [mirror.showsGlass(), mirror.showsPaint()];
+    const shown = { hasCage: isCage, hasGlass, hasPaint };
     look.draw(renderer, scene, eye, shading, pictures, shown);
     if (isPicture) return;
     const cut = cutPlace && isCutting() ? picker.cut(cutPlace) : null;
@@ -678,9 +696,9 @@ export function createViewport(options: ViewportOptions): Viewport {
         placer.turnWheel(pixels);
         return;
       }
-      const isBrushing = areaSelector.tool() === 'brushSelect';
-      if (isBrushing && (byWheel || gestures.isDragging())) {
-        areaSelector.turnWheel(pixels);
+      const brush = brushNow();
+      if (brush && (byWheel || gestures.isDragging())) {
+        brush.turnWheel(pixels);
         return;
       }
       // The wheel in the middle of a drag would pull the object away from the pointer.
@@ -701,6 +719,7 @@ export function createViewport(options: ViewportOptions): Viewport {
       if (isMeasuring) return measurer.start(point);
       if (isSlicing) return slicer.start(point);
       if (areaSelector.tool() === 'brushSelect') return areaSelector.brush(point, modifiers);
+      if (brushPainter.isOn()) return brushPainter.start(point, modifiers);
       if (knife.isOn()) return knife.start(point);
       if (sketcher.isOn()) return sketcher.start(point, modifiers);
       if (isTakingColor) return { ...colorTaker.start(point), mayBeClick: true };
@@ -749,7 +768,7 @@ export function createViewport(options: ViewportOptions): Viewport {
     },
     doubleClick(point, modifiers) {
       if (isMeasuring || isTakingColor || isCutting()) return;
-      if (areaSelector.tool() === 'brushSelect') return;
+      if (brushNow()) return;
       if (knife.isOn()) {
         knife.doubleClick();
         return;
@@ -771,6 +790,7 @@ export function createViewport(options: ViewportOptions): Viewport {
       pointer = point;
       transformer.hover(point);
       areaSelector.hover(point);
+      brushPainter.hover(point);
       if (knife.isOn()) knife.hover(point);
       if (sketcher.isOn()) sketcher.hover(point, modifiers);
       const next = isCutting() ? point : null;
@@ -918,7 +938,10 @@ export function createViewport(options: ViewportOptions): Viewport {
       isPlacing = tool === 'place';
       isTakingColor = tool === 'takeColor';
       const isArea = isAreaTool(tool);
+      // Off before the other one comes on: it takes its ring away with it.
+      if (tool !== 'paintBrush') brushPainter.setOn(false);
       areaSelector.setTool(isArea ? tool : null);
+      if (tool === 'paintBrush') brushPainter.setOn(true);
       knife.setOn(tool === 'knife');
       sketcher.setOn(tool === 'sketch');
       if (tool === 'sketch') turnToSheet();
@@ -926,7 +949,8 @@ export function createViewport(options: ViewportOptions): Viewport {
       aligner.setOn(tool === 'align');
       const isOwn = tool === 'measure' || tool === 'bisect' || tool === 'weld' || tool === 'knife';
       const isPlain = tool === 'sketch' || tool === 'place' || tool === 'align';
-      const isNone = isArea || isOwn || isPlain || tool === 'takeColor';
+      const isColor = tool === 'takeColor' || tool === 'paintBrush';
+      const isNone = isArea || isOwn || isPlain || isColor;
       transformer.setTool(isNone ? null : tool);
       cutPlace = null;
       measurer.clear();
@@ -948,6 +972,10 @@ export function createViewport(options: ViewportOptions): Viewport {
     },
     setBrushSize(size) {
       areaSelector.setBrushSize(size);
+      brushPainter.setBrushSize(size);
+    },
+    setPaintBrush(paint) {
+      brushPainter.setPaint(paint);
     },
     setSketchBody(body) {
       if (sketchBody === body) return;
@@ -1053,12 +1081,12 @@ export function createViewport(options: ViewportOptions): Viewport {
       transition = null; // The scene must not swim away under the pointer.
       return fromOutside(placer.bring(shape));
     },
-    bringPaint(paint, carryOut) {
+    bringPaint(coat, carryOut) {
       transition = null;
       return fromOutside(
         bringPaint(
           { ...surfaces, onProblem: (error) => options.onProblem?.(error) },
-          paint,
+          coat,
           carryOut,
         ),
       );
@@ -1101,7 +1129,7 @@ export function createViewport(options: ViewportOptions): Viewport {
       try {
         pixels = drawAlone(renderer, PICTURE_SIZE, bounds, (eye) => {
           mirror.sync(session, new Set(), { only });
-          const shown = { hasCage: false, hasGlass: false };
+          const shown = { hasCage: false, hasGlass: false, hasPaint: mirror.showsPaint() };
           look.draw(renderer, scene, eye, 'solid', { shows: () => false }, shown);
         });
       } finally {
@@ -1109,6 +1137,29 @@ export function createViewport(options: ViewportOptions): Viewport {
         requestDraw();
       }
       return toPng(pixels, PICTURE_SIZE);
+    },
+    async sample(id) {
+      const material = session.materials().find((it) => it.id === id);
+      if (!material) return null;
+      const pictures = await readSamplePictures(session, material.look.texture);
+      try {
+        if (disposed || gl.isContextLost()) return null;
+        // Rarely asked for: nothing of it stays on the graphics card.
+        const light = createRoomLight();
+        const sampler = createSampler(renderer, light);
+        try {
+          // Of a ready pattern half is enough, so that its stones do not become too small.
+          const share = material.pattern ? 0.5 : 1;
+          const pixels = sampler.draw(material.look, SAMPLE_SIZE, { ...pictures, share });
+          return await toPng(pixels, SAMPLE_SIZE);
+        } finally {
+          sampler.dispose();
+          light.dispose();
+          requestDraw();
+        }
+      } finally {
+        pictures.dispose();
+      }
     },
     whenIdle: () =>
       disposed || (isIdle() && !gl.isContextLost())

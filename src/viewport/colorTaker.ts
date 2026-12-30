@@ -1,5 +1,5 @@
 /** Takes the colour of a place on the model, and paints with it what is selected. */
-import { CoreError, type CoreSession, type Paint } from '../session';
+import { CoreError, type CoreSession, type Paint, type PaintHit } from '../session';
 import { rayThrough, type ScreenSize } from './camera';
 import type { Drag } from './gestures';
 import type { CameraState, ScreenPoint } from './types';
@@ -20,13 +20,19 @@ export interface ColorTaker {
   start(point: ScreenPoint): Drag;
 }
 
+/** Paint from the brush is only a colour. Whatever gets it stays as shiny as it is. */
+function paintOf({ material, painted }: PaintHit): Paint {
+  if (painted !== null) return { change: { color: painted } };
+  return material === null ? 'plain' : { material };
+}
+
 export function createColorTaker(options: ColorTakerOptions): ColorTaker {
   const { session, camera, size, onTaken, onProblem } = options;
 
   function take(point: ScreenPoint) {
     const hit = session.paintQuery(rayThrough(camera(), point, size));
     if (!hit) return;
-    const paint: Paint = hit.material === null ? 'plain' : { material: hit.material };
+    const paint = paintOf(hit);
     try {
       if (session.editInfo()) session.execute({ name: 'mesh.setMaterial', params: { paint } });
       else {

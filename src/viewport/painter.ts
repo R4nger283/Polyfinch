@@ -4,13 +4,13 @@ import {
   type Command,
   type CoreSession,
   type JobControl,
-  type Paint,
+  type SavedPaint,
   type Surfaces,
 } from '../session';
 import { rayThrough, type ScreenSize } from './camera';
 import type { Brought } from './pull';
 import { sightOf } from './sight';
-import type { CameraState, CarryOut, ScreenPoint } from './types';
+import type { CameraState, CarryOut, Coat, ScreenPoint } from './types';
 
 interface SurfaceOptions {
   session: Pick<CoreSession, 'editInfo' | 'elementQuery' | 'paintQuery'>;
@@ -29,7 +29,7 @@ interface PainterOptions extends SurfaceOptions {
 
 /** Paint that waits for its surface to be laid out flat. */
 interface Waiting {
-  command: Command;
+  command: Command | SavedPaint;
   job: AbortController;
   ready: Promise<void>;
   /** How far it is, and who wants to know. */
@@ -57,7 +57,7 @@ export function surfaceUnder(options: SurfaceOptions, point: ScreenPoint): Surfa
  * What is under the pointer shows the paint already, and keeps it when the button is let go. A
  * large surface has to be laid out flat for a picture first; it follows as soon as that is done.
  */
-export function bringPaint(options: PainterOptions, paint: Paint, carryOut: CarryOut): Brought {
+export function bringPaint(options: PainterOptions, coat: Coat, carryOut: CarryOut): Brought {
   const { session, onProblem } = options;
   /** What has the paint now; the same place again needs no work. */
   let shown: string | null = null;
@@ -67,9 +67,9 @@ export function bringPaint(options: PainterOptions, paint: Paint, carryOut: Carr
   /** Said once is enough. */
   let refused = false;
 
-  function commandAt(point: ScreenPoint): Command | null {
-    const on = surfaceUnder(options, point);
-    if (!on) return null;
+  function commandFor(on: Surfaces): Command | SavedPaint {
+    if (typeof coat === 'object' && 'saved' in coat) return { ...coat, on };
+    const paint = coat;
     if ('objects' in on) return { name: 'object.setMaterial', params: { ...on, paint } };
     const { faces } = on;
     return { name: 'mesh.setMaterial', params: faces ? { paint, faces } : { paint } };
@@ -86,7 +86,7 @@ export function bringPaint(options: PainterOptions, paint: Paint, carryOut: Carr
     refused = true;
     onProblem(error);
   }
-  function show(command: Command) {
+  function show(command: Command | SavedPaint) {
     hasBegun = true;
     try {
       session.preview(command);
@@ -97,7 +97,7 @@ export function bringPaint(options: PainterOptions, paint: Paint, carryOut: Carr
     stands = true;
   }
   /** Shows it at once, or as soon as its surface is ready. */
-  function begin(command: Command) {
+  function begin(command: Command | SavedPaint) {
     const job = new AbortController();
     let mine: Waiting | null = null;
     const ready = session.prepare(command, {
@@ -141,14 +141,14 @@ export function bringPaint(options: PainterOptions, paint: Paint, carryOut: Carr
 
   return {
     move(point) {
-      const command = commandAt(point);
-      const next = command && JSON.stringify(command);
+      const on = surfaceUnder(options, point);
+      const next = on && JSON.stringify(on);
       if (next === shown) return;
       leave();
       shown = next;
-      if (!command) return;
+      if (!on) return;
       try {
-        begin(command);
+        begin(commandFor(on));
       } catch (error) {
         report(error);
       }

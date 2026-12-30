@@ -35,45 +35,59 @@ struct Node {
 
 const LEAF: usize = 4;
 
+/// Into so many cells along each axis the room around the things is divided.
+const CELLS: u64 = 1 << 21;
+
 impl BoxTree {
+    /// Sorts the things only once, along a path through all cells that seldom leaves a
+    /// neighbourhood: with a million of them that is several times as fast as looking for the best
+    /// way to divide them again and again.
     pub fn of(boxes: &[Cuboid]) -> Self {
+        let middle = |(min, max): &Cuboid| (*min + *max) / 2.0;
+        let (low, high) = around(boxes.iter().map(middle));
+        let cells = (CELLS - 1) as f64 / (high - low).max_element().max(f64::MIN_POSITIVE);
+        let cell = |(item, thing): (u32, &Cuboid)| {
+            let [x, y, z] = ((middle(thing) - low) * cells).to_array();
+            let along = spread(x as u64) << 2 | spread(y as u64) << 1 | spread(z as u64);
+            (along, item)
+        };
+        let mut path: Vec<_> = (0..).zip(boxes).map(cell).collect();
+        path.sort_unstable();
         let mut tree = Self {
             nodes: Vec::with_capacity(boxes.len()),
-            items: (0..boxes.len() as u32).collect(),
+            items: path.iter().map(|(_, item)| *item).collect(),
         };
-        if !boxes.is_empty() {
-            tree.divide(boxes, 0, boxes.len());
+        if !path.is_empty() {
+            tree.divide(boxes, &path, 0);
         }
         tree
     }
 
-    fn divide(&mut self, boxes: &[Cuboid], start: usize, end: usize) {
-        let items = &mut self.items[start..end];
-        let around = items.iter().map(|&item| boxes[item as usize]);
-        let around = around.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
-        let (min, max) = around.unwrap_or_default();
-        let slack = (max - min).max_element() * 1e-9 + 1e-12;
+    /// `start` is the number of the first item on this part of the path. Tells how large the box
+    /// around them is.
+    fn divide(&mut self, boxes: &[Cuboid], path: &[(u64, u32)], start: usize) -> Cuboid {
         let number = self.nodes.len();
         self.nodes.push(Node {
-            min: min - slack,
-            max: max + slack,
+            min: DVec3::ZERO,
+            max: DVec3::ZERO,
             start: start as u32,
-            count: (end - start) as u32,
+            count: path.len() as u32,
         });
-        if end - start <= LEAF {
-            return;
-        }
-        let axis = (max - min).max_position();
-        let middle = |item: &u32| {
-            let (min, max) = boxes[*item as usize];
-            min[axis] + max[axis]
+        let grow = |a: Cuboid, b: Cuboid| (a.0.min(b.0), a.1.max(b.1));
+        let (min, max) = if path.len() <= LEAF {
+            let around = path.iter().map(|(_, item)| boxes[*item as usize]);
+            around.reduce(grow).unwrap_or_default()
+        } else {
+            let half = middle_of(path);
+            let first = self.divide(boxes, &path[..half], start);
+            self.nodes[number].start = self.nodes.len() as u32;
+            self.nodes[number].count = 0;
+            grow(first, self.divide(boxes, &path[half..], start + half))
         };
-        let half = items.len() / 2;
-        items.select_nth_unstable_by(half, |a, b| middle(a).total_cmp(&middle(b)));
-        self.divide(boxes, start, start + half);
-        self.nodes[number].start = self.nodes.len() as u32;
-        self.nodes[number].count = 0;
-        self.divide(boxes, start + half, end);
+        let slack = (max - min).max_element() * 1e-9 + 1e-12;
+        self.nodes[number].min = min - slack;
+        self.nodes[number].max = max + slack;
+        (min, max)
     }
 
     /// Whether one of the things is meant, out of those whose boxes a line may meet within the
@@ -109,8 +123,9 @@ impl BoxTree {
     }
 
     fn any(&self, is_met: impl Fn(&Node) -> bool, is_meant: &mut dyn FnMut(u32) -> bool) -> bool {
-        // Twice as deep as a tree with four thousand million things.
-        let mut waiting = [0_u32; 64];
+        // One for each time the room can be halved, and then for as many things in one cell as there
+        // can be.
+        let mut waiting = [0_u32; 96];
         let mut count = usize::from(!self.nodes.is_empty());
         while count > 0 {
             count -= 1;
@@ -132,6 +147,26 @@ impl BoxTree {
         }
         false
     }
+}
+
+/// Where a part of the path leaves the first half of the room in which it lies.
+fn middle_of(path: &[(u64, u32)]) -> usize {
+    let (first, last) = (path[0].0, path[path.len() - 1].0);
+    match (first ^ last).checked_ilog2() {
+        Some(bit) => path.partition_point(|(along, _)| along >> bit & 1 == 0),
+        // All in one cell.
+        None => path.len() / 2,
+    }
+}
+
+/// Puts two empty bits before each one of a number below [`CELLS`].
+fn spread(number: u64) -> u64 {
+    let mut bits = number.min(CELLS - 1);
+    bits = (bits | bits << 32) & 0x001f_0000_0000_ffff;
+    bits = (bits | bits << 16) & 0x001f_0000_ff00_00ff;
+    bits = (bits | bits << 8) & 0x100f_00f0_0f00_f00f;
+    bits = (bits | bits << 4) & 0x10c3_0c30_c30c_30c3;
+    (bits | bits << 2) & 0x1249_2492_4924_9249
 }
 
 #[cfg(test)]
@@ -218,5 +253,32 @@ mod tests {
             }
             assert!(found.len() < 60, "{}", found.len());
         }
+    }
+
+    #[test]
+    fn the_bits_of_a_number_are_spread() {
+        for number in [0, 1, 2, 5, 0x0015_5555, CELLS - 1] {
+            let wanted = (0..21).fold(0, |all, bit| all | (number >> bit & 1) << (3 * bit));
+            assert_eq!(spread(number), wanted, "{number}");
+        }
+        assert_eq!(spread(CELLS + 7), spread(CELLS - 1));
+    }
+
+    #[test]
+    fn everything_is_found_where_much_lies_in_one_place() {
+        // Next to something that is so far away, all of these are in one cell.
+        let near = |number: u32| {
+            let place = DVec3::new(f64::from(number), 0.0, 0.0);
+            (place, place + 0.5)
+        };
+        let far = (DVec3::splat(1e12), DVec3::splat(1e12));
+        let boxes: Vec<_> = (0..1000).map(near).chain([far; 1000]).collect();
+        let tree = BoxTree::of(&boxes);
+        for (item, meant) in (0..).zip(&boxes) {
+            let mut found = vec![];
+            tree.for_each_near(*meant, |item| found.push(item));
+            assert!(found.contains(&item), "{item}");
+        }
+        assert!(tree.any(|_| true, &mut |item| item == 1999));
     }
 }

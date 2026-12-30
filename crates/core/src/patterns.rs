@@ -172,21 +172,21 @@ impl Pattern {
     pub(crate) fn width(self) -> f32 {
         self.design().width
     }
+}
 
-    /// How large one repetition is on these faces, in the unit of their places. `scale` is that of
-    /// the object.
-    fn size_on(self, mesh: &MeshData, scale: [f32; 3], faces: &[usize]) -> f32 {
-        let units = units_per_metre(mesh, scale, faces);
-        let places = faces.iter().flat_map(|&face| mesh.uvs_of(face));
-        let extent = extent_of(places.copied()) / units;
-        let [least, most] = SIZES;
-        (fitted(self.width(), extent) * units).clamp(least, most)
-    }
+/// How large one repetition that is `width` metres wide is on these faces, in the unit of their
+/// places. `scale` is that of the object.
+pub(crate) fn size_on(width: f32, mesh: &MeshData, scale: [f32; 3], faces: &[usize]) -> f32 {
+    let units = units_per_metre(mesh, scale, faces);
+    let places = faces.iter().flat_map(|&face| mesh.uvs_of(face));
+    let extent = extent_of(places.copied()) / units;
+    let [least, most] = SIZES;
+    (fitted(width, extent) * units).clamp(least, most)
 }
 
 /// How much further two corners are from each other in the picture than on the surface, on average:
 /// 1 where the places are in metres.
-fn units_per_metre(mesh: &MeshData, scale: [f32; 3], faces: &[usize]) -> f32 {
+pub(crate) fn units_per_metre(mesh: &MeshData, scale: [f32; 3], faces: &[usize]) -> f32 {
     let scale = DVec3::from(scale.map(f64::from));
     let (mut shown, mut real) = (0.0, 0.0);
     let (mut points, mut places) = (vec![], vec![]);
@@ -292,12 +292,13 @@ impl Document {
         })
     }
 
-    /// Whole objects, each in the size that suits it.
-    pub(crate) fn pattern_objects(
+    /// How large one repetition that is `width` metres wide is on each of these objects, in the
+    /// unit of its places. Afterwards all of them have some.
+    pub(crate) fn sizes_on(
         &mut self,
         ids: &BTreeSet<ObjectId>,
-        pattern: Pattern,
-    ) -> Result<(), CoreError> {
+        width: f32,
+    ) -> Result<Vec<(f32, BTreeSet<ObjectId>)>, CoreError> {
         let without = self.without_places(ids.iter().copied())?;
         unwrap::lay_out(self, &without, Layout::Pieces)?;
         // Many objects often have few shapes, and those few sizes.
@@ -311,12 +312,24 @@ impl Document {
                 .entry((object.mesh, scale.map(f32::to_bits)))
                 .or_insert_with(|| {
                     let faces: Vec<_> = (0..mesh.face_count()).collect();
-                    pattern.size_on(mesh, scale, &faces)
+                    size_on(width, mesh, scale, &faces)
                 });
             sizes.entry(size.to_bits()).or_default().insert(id);
         }
-        for (size, ids) in sizes {
-            let look = self.look_of_pattern(pattern, f32::from_bits(size))?;
+        let sizes = sizes.into_iter();
+        Ok(sizes
+            .map(|(size, ids)| (f32::from_bits(size), ids))
+            .collect())
+    }
+
+    /// Whole objects, each in the size that suits it.
+    pub(crate) fn pattern_objects(
+        &mut self,
+        ids: &BTreeSet<ObjectId>,
+        pattern: Pattern,
+    ) -> Result<(), CoreError> {
+        for (size, ids) in self.sizes_on(ids, pattern.width())? {
+            let look = self.look_of_pattern(pattern, size)?;
             self.paint_objects(&ids, Paint::Look(look))?;
         }
         Ok(())
@@ -335,7 +348,7 @@ impl Document {
         let mesh = self.mesh(object.mesh)?;
         let meant = (0..mesh.face_count()).filter(|&face| is_meant.get(face) == Some(&true));
         let meant: Vec<_> = meant.collect();
-        let size = pattern.size_on(mesh, object.transform.scale, &meant);
+        let size = size_on(pattern.width(), mesh, object.transform.scale, &meant);
         let look = self.look_of_pattern(pattern, size)?;
         self.paint_faces(Paint::Look(look), only)
     }

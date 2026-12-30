@@ -6,6 +6,7 @@
     "opening": "Opening: {{name}}",
     "importing": "Importing: {{name}}",
     "layingOut": "Laying out the surface: {{name}}",
+    "refining": "Dividing more finely…",
     "saving": "Saving: {{name}}",
     "exporting": "Exporting: {{name}}",
     "calculating": "Calculating the effect…",
@@ -35,6 +36,9 @@
     "exportedWith": "Exported: {{name}}. Its colors are in {{materials}}; keep both in the same folder.",
     "shapeKept": "“{{name}}” is now in My Shapes. Type another name if you like.",
     "shapeDamaged": "“{{name}}” could not be opened: its file is damaged. Delete it and add the shape again.",
+    "materialKept": "“{{name}}” is now in My Materials. Type another name if you like.",
+    "materialDamaged": "“{{name}}” could not be opened: its file is damaged. Delete it and add the material again.",
+    "nothingToKeep": "There is no material to keep. Select an object or a face that is painted and has only one material.",
     "linksCut": "Linked copies are not linked any more: editing one no longer changes the other. Undo if you did not want that.",
     "mirrorAdded": "Mirror added. Edit the object: what you do on one side happens on the other as well. You can move the mirror in Properties.",
     "holeMade": "This is a hole now. Hold Shift and also select the object that is to get the hole, then press Group.",
@@ -70,6 +74,8 @@
       "selectEvery": "First select a few parts side by side, for example with Select Loop."
     },
     "lookWider": "Look wider",
+    "fewPoints": "The points of this object are far apart, and the paint spreads between them. Divide it more finely to see where the brush has been.",
+    "refine": "Divide more finely",
     "wrongMode": {
       "edit": "{{name}} is for the parts of an object. Start editing that object first.",
       "object": "{{name}} is for whole objects. Finish editing first."
@@ -748,6 +754,10 @@
       "description": "Shows the surface as smooth. Edges that bend more than the angle you choose become sharp.",
       "blender": "Shade Smooth by Angle"
     },
+    "refine": {
+      "name": "Divide More Finely",
+      "description": "Puts points everywhere on the object, evenly spaced. A brush then leaves a clear mark, and round surfaces become rounder."
+    },
     "markSharp": {
       "name": "Make Sharp",
       "description": "The smooth surface ends at the selected edges, so they stand out. The shape does not change.",
@@ -933,6 +943,16 @@
       "description": "Click a place on the model: what is selected gets the color there.",
       "blender": "Eyedropper"
     },
+    "paintBrush": {
+      "name": "Paint with a Brush",
+      "description": "Drag over the object: it gets painted where the brush goes. Hold Ctrl to take paint off.",
+      "blender": "Vertex Paint"
+    },
+    "keepMaterial": {
+      "name": "Add to My Materials",
+      "description": "Keeps the color, the material and the picture of the selected object. After that, one click uses it in any project.",
+      "blender": "Mark as Asset"
+    },
     "coverWithPicture": {
       "name": "Cover with Picture",
       "description": "Covers the selected objects or faces with a photo, a pattern or a label: PNG or JPEG.",
@@ -973,7 +993,10 @@
       "combine": "Combining shapes",
       "repair": "Repairing for printing",
       "unwrap": "Laying the surface out flat",
+      "refine": "Dividing more finely",
+      "paint": "Painting with a brush",
       "setTexture": "Putting a picture on",
+      "setSavedMaterial": "Using your own material",
       "setHole": "Making a hole",
       "setOrigin": "Moving the center point",
       "applyTransform": "Applying the transform",
@@ -1063,6 +1086,7 @@
       "setSmooth": "Surface look",
       "setMaterial": "Color",
       "setTexture": "Putting a picture on",
+      "setSavedMaterial": "Using your own material",
       "markSharp": "Edge sharpness",
       "separate": "Separating"
     },
@@ -1184,6 +1208,12 @@
     "name": "Soft Selection Settings",
     "description": "Choose how the surroundings come along: how pointed the hill is, and whether separate parts come too.",
     "connected": "What is not joined to the selection stays where it is, however near: pull one finger and the next one does not come."
+  },
+  "paintBrush": {
+    "color": "Color of the brush",
+    "colorHelp": "Choose or mix the color to paint with. The object's own color stays below it.",
+    "eraser": "Eraser",
+    "eraserHelp": "The brush takes paint off, and the color below it comes back. Holding Ctrl does the same."
   },
   "sketchBody": {
     "label": "What your drawing becomes",
@@ -1380,6 +1410,7 @@
     "near": "Farthest apart",
     "reach": "Reach",
     "brushSize": "Brush size",
+    "spacing": "Point spacing",
     "falloff": "Fades out",
     "connected": "Only connected parts",
     "mostEdges": "Most edges (0: all)",
@@ -1526,7 +1557,8 @@
       "sketch": "click the corners, or hold and draw",
       "place": "hold an object, let go on a face of another one",
       "align": "click a button; click the object that shall stay",
-      "takeColor": "click where the color you want is"
+      "takeColor": "click where the color you want is",
+      "paintBrush": "drag to paint, [Ctrl] erases"
     },
     "sketch": {
       "half": "draw one half beside the dashed line",
@@ -1824,6 +1856,7 @@
   },
   "material": {
     "color": "Color",
+    "saved": "My material",
     "plastic": "Plastic",
     "glossy": "Glossy",
     "matte": "Matte",
@@ -1866,6 +1899,17 @@
     "usedBy_other": "{{count}} objects have it.",
     "remove": "Delete the material {{name}}",
     "removeHelp": "Objects that have it are left without a color."
+  },
+  "myMaterials": {
+    "title": "My Materials",
+    "empty": "Keep a material that you like and use it in any project with one click.",
+    "name": "Name of the material",
+    "rename": "Rename {{name}}",
+    "remove": "Delete {{name}} from My Materials",
+    "question": "Delete it?",
+    "yes": "Delete",
+    "no": "Cancel",
+    "unreadable": "Cannot be opened"
   },
   "texture": {
     "title": "Picture",

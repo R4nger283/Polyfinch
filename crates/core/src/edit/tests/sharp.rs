@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::examples::PIXEL;
+use crate::examples::{PIXEL, saved_material};
 use crate::image::ImageBytes;
 use crate::material::{MaterialLook, Paint};
 use crate::mesh::{EdgeLook, Look};
@@ -731,6 +731,15 @@ pub(super) fn uses() -> Vec<(Option<Use>, Use, usize)> {
             (FACES, cap, |_| Command::TextureFaces {
                 data: ImageBytes::from(PIXEL),
                 map: None,
+                faces: None,
+            }),
+            108,
+        ),
+        (
+            None,
+            (FACES, cap, |_| Command::PaintFacesSaved {
+                clip: saved_material().unwrap(),
+                name: String::new(),
                 faces: None,
             }),
             108,

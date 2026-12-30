@@ -15,7 +15,7 @@ use super::inside::faces_inside;
 use super::space::exact;
 use super::topology::Topology;
 use super::{ElementKind, Elements, Outcome, Work, check_range};
-use crate::document::{Document, ObjectId};
+use crate::document::{Document, MeshId, ObjectId};
 use crate::error::CoreError;
 use crate::mesh::MeshData;
 
@@ -41,27 +41,36 @@ pub(crate) fn repair(
     ids: &BTreeSet<ObjectId>,
     repair: Repair,
 ) -> Result<(), CoreError> {
-    let edited = document.edit().map(|edit| edit.object);
     let mut is_done = false;
     for &id in ids {
         let mesh_id = document.object(id)?.mesh;
         let Some(new) = repaired(document.mesh(mesh_id)?, repair)? else {
             continue;
         };
-        check_range(&new)?;
-        document.replace_mesh(mesh_id, Arc::new(new));
+        replace_whole(document, mesh_id, Arc::new(new))?;
         is_done = true;
-        // The numbers of what is selected mean something else now.
-        if let Some(edited) =
-            edited.filter(|it| document.object(*it).is_ok_and(|it| it.mesh == mesh_id))
-        {
-            document.forget_elements(edited);
-        }
     }
     match is_done {
         true => Ok(()),
         false => Err(CoreError::NothingChanges),
     }
+}
+
+/// A tool for whole objects has made something else of a mesh, also while one of them is edited.
+pub(super) fn replace_whole(
+    document: &mut Document,
+    mesh_id: MeshId,
+    new: Arc<MeshData>,
+) -> Result<(), CoreError> {
+    check_range(&new)?;
+    document.replace_mesh(mesh_id, new);
+    // The numbers of what is selected mean something else now.
+    let edited = document.edit().map(|edit| edit.object);
+    let is_new = |id: ObjectId| document.object(id).is_ok_and(|it| it.mesh == mesh_id);
+    if let Some(edited) = edited.filter(|id| is_new(*id)) {
+        document.forget_elements(edited);
+    }
+    Ok(())
 }
 
 /// Rims that are nearer to each other than this part of the size of the object were meant to be
