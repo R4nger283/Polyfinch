@@ -176,7 +176,7 @@ fn sharp_edges_stay_sharp_on_both_sides() {
     let sharp = cube.with_edge_looks(looks).unwrap();
     for side in SIDES {
         let new = made(thick(0.1, side), &sharp);
-        assert_eq!(new.edge_looks().len(), 24);
+        assert_eq!(new.edge_looks().count(), 24);
     }
 }
 

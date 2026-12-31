@@ -16,6 +16,7 @@ import { attempt, runTool } from '../tools/runTool';
 import { ToolButton } from '../tools/ToolButton';
 import { toolText } from '../tools/toolText';
 import { useActiveTool, useEditState, useEditing } from '../tools/useEditing';
+import { layOutAnew } from '../unwrap/layOut';
 import { useKnife } from '../view/useKnife';
 import { useSketch } from '../view/useSketch';
 import { KnifeHints } from './KnifeHints';
@@ -102,6 +103,18 @@ export function GuideStrip({ context }: { context: ToolContext | null }) {
                 className="button"
               >
                 {t('notice.refine')}
+              </button>
+            )}
+            {notice.kind === 'seamsWait' && (
+              <button
+                type="button"
+                data-tutorial-id="notice.layOutAnew"
+                onClick={() => {
+                  if (context) layOutAnew(context.session, notice.object, notice.layout);
+                }}
+                className="button"
+              >
+                {t('notice.layOutAnew')}
               </button>
             )}
           </>

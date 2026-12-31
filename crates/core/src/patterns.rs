@@ -20,7 +20,7 @@ use crate::image::{Image, ImageBytes};
 use crate::material::{Color, MaterialLook, Paint};
 use crate::mesh::MeshData;
 use crate::texture::{Maps, SIZES, Texture};
-use crate::unwrap::{self, Layout};
+use crate::unwrap::{self, Layout, Task};
 
 /// A ready pattern with its colours, its bumps and how it shines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -300,7 +300,7 @@ impl Document {
         width: f32,
     ) -> Result<Vec<(f32, BTreeSet<ObjectId>)>, CoreError> {
         let without = self.without_places(ids.iter().copied())?;
-        unwrap::lay_out(self, &without, Layout::Pieces)?;
+        unwrap::lay_out(self, &without, Task::LayOut(Layout::Pieces))?;
         // Many objects often have few shapes, and those few sizes.
         let mut known = BTreeMap::new();
         let mut sizes: BTreeMap<u32, BTreeSet<ObjectId>> = BTreeMap::new();
@@ -343,7 +343,7 @@ impl Document {
     ) -> Result<(), CoreError> {
         let id = self.editing()?.object;
         let is_meant = self.painted_faces(only)?;
-        unwrap::lay_out(self, &self.without_places([id])?, Layout::Pieces)?;
+        self.lay_out_first(id)?;
         let object = self.object(id)?;
         let mesh = self.mesh(object.mesh)?;
         let meant = (0..mesh.face_count()).filter(|&face| is_meant.get(face) == Some(&true));

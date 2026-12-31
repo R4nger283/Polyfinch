@@ -15,6 +15,7 @@ import { useUi, type Cleanup } from '../state/store';
 import { watchLinks } from './links';
 import type { ToolDefinition } from './registry';
 import { refineObjects } from './refining';
+import { sew } from './seams';
 import { changeSomething, idsWhere, refusePictures, selectedIds } from './selected';
 import type { Shortcut } from './shortcuts';
 
@@ -259,6 +260,26 @@ export const editTools: readonly ToolDefinition[] = [
     { name: 'mesh.markSharp', params: { sharp: false } },
     'surface',
     'advanced',
+  ),
+  defineTool(
+    {
+      ...{ id: 'markSeam', command: 'mesh.setSeam', icon: icons.MarkSeamIcon },
+      ...{ shortcut: { code: 'F9', shift: true }, group: 'surface' },
+      ...{ mode: 'edit', level: 'advanced' },
+    },
+    (session) => {
+      sew(session, true);
+    },
+  ),
+  defineTool(
+    {
+      ...{ id: 'clearSeam', command: 'mesh.setSeam', icon: icons.ClearSeamIcon },
+      ...{ shortcut: { code: 'F9', ctrl: true }, group: 'surface' },
+      ...{ mode: 'edit', level: 'advanced' },
+    },
+    (session) => {
+      sew(session, false);
+    },
   ),
   partsTool(
     'fixFacing',

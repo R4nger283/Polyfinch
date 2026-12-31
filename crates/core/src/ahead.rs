@@ -6,7 +6,7 @@
 //! The command never depends on that. Whatever is not known it calculates itself, with the same
 //! result; it only takes longer.
 
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -67,8 +67,7 @@ pub(crate) struct Prepared(Arc<Vec<Known>>);
 
 #[derive(Debug)]
 struct Known {
-    /// Not kept alive by this: once it is gone nobody can ask for it any more.
-    source: Weak<MeshData>,
+    source: Arc<MeshData>,
     making: Making,
     result: Arc<MeshData>,
 }
@@ -82,8 +81,9 @@ impl PartialEq for Prepared {
 
 impl Prepared {
     pub fn find(&self, mesh: &Arc<MeshData>, making: Making) -> Option<Arc<MeshData>> {
-        let this = Arc::downgrade(mesh);
-        let is_this = |it: &&Known| it.source.ptr_eq(&this) && it.making == making;
+        // One that a command has made anew is another one in memory, but shares its arrays.
+        let is_same = |it: &Known| Arc::ptr_eq(&it.source, mesh) || it.source == *mesh;
+        let is_this = |it: &&Known| it.making == making && is_same(it);
         self.0.iter().find(is_this).map(|it| Arc::clone(&it.result))
     }
 }
@@ -92,7 +92,7 @@ impl Prepared {
 #[derive(Clone, Default)]
 pub(crate) struct Preparations {
     last_ticket: u32,
-    asked: Vec<(Weak<MeshData>, Making)>,
+    asked: Vec<Wish>,
     pub known: Prepared,
 }
 
@@ -120,8 +120,7 @@ impl Preparations {
             makings: new.iter().map(|(_, making)| *making).collect(),
         };
         let parcel = parcel::wrap(question, new.iter().map(|(mesh, _)| &**mesh))?;
-        let asked = new.iter().map(|(mesh, it)| (Arc::downgrade(mesh), *it));
-        self.asked = asked.collect();
+        self.asked = new.into_iter().cloned().collect();
         Ok(Some(parcel))
     }
 

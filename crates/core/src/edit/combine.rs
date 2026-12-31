@@ -19,9 +19,10 @@ use super::space::{Space, area_normal, exact};
 use super::topology::Sets;
 use super::uvs::{Picture, uvs_or_plain};
 use crate::coat::{BARE, Coat};
-use crate::mesh::{FaceLook, Look, MeshData, sides};
+use crate::mesh::{EdgeMark, FaceLook, Look, MarkedEdge, MeshData, sides};
 use crate::modifiers::MAX_PARTS;
 use crate::transform::Transform;
+use crate::unwrap::Laid;
 
 /// What becomes of bodies that stand in each other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -366,9 +367,11 @@ struct Assembly {
     /// The body and the face there that each one is a part of.
     origins: Vec<(u32, u32)>,
     face_looks: Vec<FaceLook>,
-    looks: Vec<([u32; 2], Look)>,
+    marks: Vec<MarkedEdge>,
     /// For every corner its place in the picture; empty if none of the bodies has one.
     uvs: Vec<[f32; 2]>,
+    /// How the first body that has one was laid out.
+    laid: Option<Laid>,
     /// For every point its paint; empty if none of the bodies has any.
     coats: Vec<Coat>,
 }
@@ -446,8 +449,9 @@ impl Assembly {
             faces: vec![],
             origins: vec![],
             face_looks: vec![],
-            looks: vec![],
+            marks: vec![],
             uvs: vec![],
+            laid: None,
             coats: vec![],
         };
         for ((number, face), parts) in parts {
@@ -463,7 +467,7 @@ impl Assembly {
                 all.face_looks.push(look);
             }
         }
-        all.find_looks(bodies);
+        all.find_marks(bodies);
         all.find_uvs(bodies, own);
         all.find_coats(bodies, own);
         Some(all)
@@ -475,6 +479,8 @@ impl Assembly {
         if bodies.iter().all(|body| body.mesh.uvs().is_empty()) {
             return;
         }
+        let laid = bodies.iter().filter_map(|body| body.mesh.laid());
+        self.laid = laid.reduce(Laid::and);
         let shown: Vec<_> = bodies.iter().map(|body| uvs_or_plain(body.mesh)).collect();
         // Parts of the same face come one after the other.
         let mut last: Option<((u32, u32), Option<Picture>)> = None;
@@ -524,9 +530,9 @@ impl Assembly {
 
     /// Edges look as before. Where the surface of one body ends at that of another one there is
     /// an edge, also between two curved surfaces.
-    fn find_looks(&mut self, bodies: &[Body]) {
-        let looks: Vec<_> = bodies.iter().map(Body::looks).collect();
-        let is_plain = looks.iter().all(HashMap::is_empty);
+    fn find_marks(&mut self, bodies: &[Body]) {
+        let marks: Vec<_> = bodies.iter().map(Body::marks).collect();
+        let is_plain = marks.iter().all(HashMap::is_empty);
         let is_smooth = |face: usize| self.face_looks[face].smooth;
         if is_plain && !self.face_looks.iter().any(|look| look.smooth) {
             return;
@@ -538,14 +544,14 @@ impl Assembly {
                     continue;
                 };
                 let ((body, one), (other_body, two)) = (self.origins[face], self.origins[other]);
-                let look = match body == other_body {
+                let mark = match body == other_body {
                     true => {
                         let faces = (one.min(two), one.max(two));
-                        looks[body as usize].get(&faces).copied()
+                        marks[body as usize].get(&faces).copied()
                     }
-                    false => (is_smooth(face) && is_smooth(other)).then_some(Look::Sharp),
+                    false => (is_smooth(face) && is_smooth(other)).then(|| Look::Sharp.into()),
                 };
-                self.looks.extend(look.map(|look| ([a, b], look)));
+                self.marks.extend(mark.map(|mark| ([a, b], mark)));
             }
         }
     }
@@ -555,9 +561,10 @@ impl Assembly {
         let Self {
             points: all,
             faces,
-            mut looks,
+            mut marks,
             face_looks,
             uvs,
+            laid,
             coats: painted,
             ..
         } = self;
@@ -578,7 +585,7 @@ impl Assembly {
             }
             starts.push(corners.len() as u32);
         }
-        for (edge, _) in &mut looks {
+        for (edge, _) in &mut marks {
             *edge = edge.map(|point| number_of(point, &mut points));
         }
 
@@ -615,8 +622,9 @@ impl Assembly {
         let mesh = MeshData::new(points, starts, corners).ok()?;
         let mesh = mesh.with_loose_edges(edges).ok()?;
         let mesh = mesh.with_face_looks(face_looks).ok()?;
-        let mesh = mesh.with_edge_looks(looks).ok()?;
-        mesh.with_uvs(uvs).ok()?.with_coats(coats).ok()
+        let mesh = mesh.with_edge_marks(marks).ok()?;
+        let mesh = mesh.with_uvs_laid(uvs, laid).ok()?;
+        mesh.with_coats(coats).ok()
     }
 }
 
@@ -640,23 +648,24 @@ impl Body<'_> {
         Picture::of(&places?, uvs.get(start..start + corners.len())?)
     }
 
-    /// The looks of its edges, by the two faces there.
-    fn looks(&self) -> HashMap<(u32, u32), Look> {
-        let mut looks = HashMap::new();
-        if self.mesh.edge_looks().is_empty() {
-            return looks;
+    /// What is said about its edges, by the two faces there.
+    fn marks(&self) -> HashMap<(u32, u32), EdgeMark> {
+        let mut marks = HashMap::new();
+        if self.mesh.edge_marks().is_empty() {
+            return marks;
         }
         let mut first_side = HashMap::new();
         for (face, corners) in (0..).zip(self.mesh.faces()) {
             for [a, b] in sides(corners) {
-                if let Some(look) = self.mesh.edge_look(a, b)
+                let mark = self.mesh.edge_mark(a, b);
+                if !mark.says_nothing()
                     && let Some(other) = first_side.insert([a, b], face)
                 {
-                    looks.insert((face.min(other), face.max(other)), look);
+                    marks.insert((face.min(other), face.max(other)), mark);
                 }
             }
         }
-        looks
+        marks
     }
 
     /// Makes as few faces as possible out of what is left of one face. One with a hole cannot be

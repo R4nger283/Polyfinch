@@ -5,7 +5,8 @@ import { steady } from '../scene/steady';
 import { useUi } from '../state/store';
 
 const lasting = [
-  ...(['object', 'kind', 'mirror', 'points', 'edges', 'faces', 'openEdges', 'sharpEdges'] as const),
+  ...(['object', 'kind', 'mirror', 'points', 'edges', 'faces'] as const),
+  ...(['openEdges', 'sharpEdges', 'seamEdges'] as const),
   ...(['selected', 'selectedPoints', 'selectedFaces'] as const),
 ];
 

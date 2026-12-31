@@ -23,7 +23,7 @@ use crate::file::zip::ZipReader;
 use crate::material::MaterialId;
 
 /// Goes up when an older program could no longer replay the lines.
-pub const JOURNAL_VERSION: u64 = 5;
+pub const JOURNAL_VERSION: u64 = 6;
 
 /// Why a journal cannot be replayed at all. The texts are for logs.
 #[derive(Debug, Clone, PartialEq, Error)]

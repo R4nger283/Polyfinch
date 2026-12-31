@@ -62,6 +62,8 @@ export interface ElementOverlay {
 const LINE_WIDTH = 2.5;
 /** So wide that both sides of it can be seen when the edge is selected. */
 const SHARP_WIDTH = 5;
+/** The same again, for an edge that is also sharp. */
+const SEAM_WIDTH = 7.5;
 const POINT_SIZE = 7;
 const MARKED_POINT_SIZE = 10;
 const FACE_OPACITY = 0.55;
@@ -208,11 +210,13 @@ export function createElementOverlay(theme: ViewportTheme): ElementOverlay {
     marked: { value: theme.selection },
     open: { value: theme.backface },
     sharp: { value: theme.sharp },
+    seam: { value: theme.seam },
     guide: { value: theme.highlight },
   };
   const halfView = { value: new Vector2(1, 1) };
   const width = { value: LINE_WIDTH };
   const sharpWidth = { value: SHARP_WIDTH };
+  const seamWidth = { value: SEAM_WIDTH };
   const pointSize = { value: POINT_SIZE };
   const markedPointSize = { value: MARKED_POINT_SIZE };
 
@@ -242,6 +246,8 @@ export function createElementOverlay(theme: ViewportTheme): ElementOverlay {
     cage: plain(colors.cage, 1),
     openEdges: thick(colors.open),
     thinOpenEdges: plain(colors.open, 1),
+    seamEdges: thick(colors.seam, 1, seamWidth),
+    thinSeamEdges: plain(colors.seam, 1),
     sharpEdges: thick(colors.sharp, 1, sharpWidth),
     thinSharpEdges: plain(colors.sharp, 1),
     markedEdges: thick(colors.marked),
@@ -339,6 +345,7 @@ export function createElementOverlay(theme: ViewportTheme): ElementOverlay {
       add(shape);
     }
     lines(buffers.openEdges, materials.openEdges, materials.thinOpenEdges);
+    lines(buffers.seamEdges, materials.seamEdges, materials.thinSeamEdges);
     lines(buffers.sharpEdges, materials.sharpEdges, materials.thinSharpEdges);
     lines(buffers.markedEdges, materials.markedEdges, materials.thinMarkedEdges);
     if (edited?.kind === 'points') {
@@ -432,6 +439,7 @@ export function createElementOverlay(theme: ViewportTheme): ElementOverlay {
       colors.marked.value = next.selection;
       colors.open.value = next.backface;
       colors.sharp.value = next.sharp;
+      colors.seam.value = next.seam;
       colors.guide.value = next.highlight;
     },
     clear() {

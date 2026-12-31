@@ -5,7 +5,7 @@ use glam::{DMat3, DVec3, Vec2};
 
 use super::{WallSide, exact};
 use crate::edit::{Faces, Sets, Topology, clear_normal, lay_rest};
-use crate::mesh::{EdgeLook, MeshData, MeshError};
+use crate::mesh::{MarkedEdge, MeshData, MeshError};
 
 /// `thickness` is what is seen of an object that is stretched by `scale`. Where the surface bends
 /// more sharply than the walls are thick, they run through each other.
@@ -119,19 +119,17 @@ pub(super) fn thicken(
             face_looks.push(old.face_look(face as usize));
         }
     }
-    let mut looks: Vec<EdgeLook> = Vec::with_capacity(old.edge_looks().len() * 2);
-    for &([a, b], look) in old.edge_looks() {
+    let mut marks: Vec<MarkedEdge> = Vec::with_capacity(old.edge_marks().len() * 2);
+    for &([a, b], mark) in old.edge_marks() {
         let edge = topology.edge_between(a, b);
         for &side in edge.map_or(&[][..], |edge| topology.sides(edge)) {
             let ends = [side, topology.next(side)].map(|it| it as usize);
             for surface in [&front, &back] {
                 let [a, b] = ends.map(|end| surface[end]);
-                looks.push(([a.min(b), a.max(b)], look));
+                marks.push(([a.min(b), a.max(b)], mark));
             }
         }
     }
-    looks.sort_unstable();
-    looks.dedup();
     let wires = old.loose_edges().iter();
     let wires = wires.map(|edge| edge.map(|end| kept[end as usize]));
     // The same picture on both sides; the walls go on where the front ends.
@@ -153,8 +151,8 @@ pub(super) fn thicken(
     MeshData::new(points, starts, corners)?
         .with_loose_edges(wires.collect())?
         .with_face_looks(face_looks)?
-        .with_edge_looks(looks)?
-        .with_uvs(uvs)?
+        .with_edge_marks(marks)?
+        .with_uvs_laid(uvs, old.laid())?
         .with_coats(coats)
 }
 

@@ -76,6 +76,7 @@ function PaintParts({ session, context, materials, objects }: PaintSectionProps)
   const isPlain = looks.every((look) => look === null);
   const color = looks.find((look) => look !== null)?.color ?? NEW_COLOR;
   const [pattern = null] = infos.map((info) => info?.pattern ?? null);
+  const isPattern = Boolean(infos.find((info) => info?.look.texture)?.pattern);
   const isEverywhere = isAdvanced && only !== null && only.objects > 1 && everywhere === only.id;
 
   const paint = (next: Paint): Command =>
@@ -177,7 +178,7 @@ function PaintParts({ session, context, materials, objects }: PaintSectionProps)
         }}
       />
       <MyMaterials {...{ session, context, objects }} shown={only?.name.custom ?? null} />
-      <PictureSection {...{ session, context, looks, objects, change }} />
+      <PictureSection {...{ session, context, looks, isPattern, objects, change }} />
       {/* Last, because it grows while a colour is mixed: the mixer has to stay under the mouse. */}
       {known.length > 0 && isAdvanced && (
         <MaterialList

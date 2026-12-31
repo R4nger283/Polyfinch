@@ -18,7 +18,7 @@ use super::topology::Topology;
 use super::{ElementKind, Outcome, Work};
 use crate::document::Document;
 use crate::error::CoreError;
-use crate::mesh::{FaceLook, MeshData};
+use crate::mesh::{EdgeMark, FaceLook, MeshData};
 
 pub(crate) const MAX_SEGMENTS: u32 = 32;
 
@@ -674,9 +674,13 @@ impl<'a> Plan<'a> {
             })
             .collect();
         let point = |spot: &u32| points[*spot as usize];
+        let is_seam = |corner: u32| {
+            let [a, b] = topology.ends(topology.edge(corner));
+            mesh.edge_mark(a, b).is_seam
+        };
         // An edge that becomes round is no sharp one any more.
         for &edge in edges {
-            draft.forget_look(topology.ends(edge));
+            draft.forget_mark(topology.ends(edge));
         }
         for (face, &is_cut) in (0..).zip(&self.is_cut) {
             if !is_cut {
@@ -684,9 +688,21 @@ impl<'a> Plan<'a> {
                 continue;
             }
             let mut outline = vec![];
-            for corner in topology.corners(face) {
+            let around = topology.corners(face);
+            let mut last = around.end - 1;
+            for corner in around {
+                let before = std::mem::replace(&mut last, corner);
                 match self.corners.get(&corner) {
-                    Some(cut) => outline.extend(cut.iter().map(point)),
+                    Some(cut) => {
+                        // A seam that goes around this corner goes on along the end of the strip.
+                        if cut.len() > 1 && is_seam(before) && is_seam(corner) {
+                            for pair in cut.windows(2) {
+                                let [a, b] = [&pair[0], &pair[1]].map(point);
+                                draft.mark_new(a, b, EdgeMark::SEAM);
+                            }
+                        }
+                        outline.extend(cut.iter().map(point));
+                    }
                     None => outline.push(topology.point(corner)),
                 }
             }
@@ -703,6 +719,15 @@ impl<'a> Plan<'a> {
             let [Some(near), Some(far)] = ends else {
                 continue;
             };
+            // A seam runs on both sides of the strip, so what it kept apart stays apart.
+            let [a, b] = topology.ends(edge);
+            if mesh.edge_mark(a, b).is_seam {
+                for (near, far) in [(near.first(), far.last()), (near.last(), far.first())] {
+                    if let (Some(near), Some(far)) = (near, far) {
+                        draft.mark_new(point(near), point(far), EdgeMark::SEAM);
+                    }
+                }
+            }
             for (near, far) in near.windows(2).zip(far.windows(2).rev()) {
                 let face = [&near[1], &near[0], &far[1], &far[0]].map(point);
                 draft.push(&face, look);

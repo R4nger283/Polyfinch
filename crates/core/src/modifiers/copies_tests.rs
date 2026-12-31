@@ -234,7 +234,7 @@ fn marks_and_wires_go_along() {
         (row(3, Beside::Nothing, [5.0, 0.0, 0.0]), 3),
         (round(4, TURN, [5.0, 0.0, 0.0]), 4),
     ] {
-        assert_eq!(made(modifier, &marked).edge_looks().len(), count);
+        assert_eq!(made(modifier, &marked).edge_looks().count(), count);
     }
     let wire = mesh(&[[0.0; 3], [1.0, 0.0, 0.0]], &[]);
     let wire = wire.with_loose_edges(vec![[0, 1]]).unwrap();

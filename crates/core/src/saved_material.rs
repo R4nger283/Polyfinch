@@ -16,7 +16,7 @@ use crate::io::ImportError;
 use crate::material::{Material, MaterialId, Paint, SAVED_NAME};
 use crate::patterns::{size_on, units_per_metre};
 use crate::texture::{SIZES, Texture};
-use crate::unwrap::{self, Layout};
+use crate::unwrap::{self, Layout, Task};
 
 impl Document {
     /// A document with only this material, its picture in metres.
@@ -90,7 +90,11 @@ impl Document {
         };
         let object = self.editing()?.object;
         let is_meant = self.painted_faces(only)?;
-        unwrap::lay_out(self, &self.without_places([object])?, Layout::Pieces)?;
+        unwrap::lay_out(
+            self,
+            &self.without_places([object])?,
+            Task::LayOut(Layout::Pieces),
+        )?;
         let object = self.object(object)?;
         let mesh = self.mesh(object.mesh)?;
         let meant = (0..mesh.face_count()).filter(|&face| is_meant.get(face) == Some(&true));

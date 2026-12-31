@@ -522,7 +522,11 @@ name: string, } } | { "name": "object.unwrap", "params": {
 /**
  * At least one.
  */
-objects: Array<ObjectId>, layout: Layout, } } | { "name": "object.refine", "params": { 
+objects: Array<ObjectId>, layout: Layout, } } | { "name": "object.packPlaces", "params": { 
+/**
+ * At least one.
+ */
+objects: Array<ObjectId>, } } | { "name": "object.refine", "params": { 
 /**
  * At least one. Those that are fine enough stay as they are.
  */
@@ -952,7 +956,25 @@ faces?: Array<number>, } } | { "name": "mesh.markSharp", "params": {
 /**
  * `false` makes the edges look round.
  */
-sharp: boolean, } } | { "name": "mesh.separate", "params": Record<symbol, never> } | { "name": "selection.set", "params": { 
+sharp: boolean, } } | { "name": "mesh.setSeam", "params": { 
+/**
+ * `false` takes the marks away.
+ */
+isSeam: boolean, } } | { "name": "mesh.transformPlaces", "params": { 
+/**
+ * To the right and upwards in the picture. In metres on the surface, or in sides of the
+ * square if the layout is one (`object.unwrap`).
+ */
+offset?: [number, number], 
+/**
+ * To the left, in radians.
+ */
+angle?: number, 
+/**
+ * How many times as wide and as high, from 0.001 to 1000. The picture on the surface gets
+ * smaller where this is larger than 1.
+ */
+factor?: [number, number], } } | { "name": "mesh.separate", "params": Record<symbol, never> } | { "name": "selection.set", "params": { 
 /**
  * An empty list selects nothing.
  */

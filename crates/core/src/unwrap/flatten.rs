@@ -13,6 +13,7 @@ use glam::{DVec2, DVec3};
 
 use super::islands::Cut;
 use super::packing::Outline;
+use super::rings::Piece;
 use crate::edit::{Sets, Topology};
 use crate::triangulate::triangulate;
 
@@ -23,6 +24,13 @@ const MOST_STEPS: usize = 1500;
 const ACCURACY: f64 = 1e-12;
 /// How often the border is looked at again after something was cut off.
 const LOOKS: usize = 6;
+/// Less stretched than this is good enough (`Sheet::stretch`): a fifth longer or shorter all over is
+/// 1.07.
+const LOOSE: f64 = 1.1;
+/// What a triangle counts that is turned over or has nearly vanished.
+const MOST_STRETCH: f64 = 100.0;
+/// At how many borders a piece is opened to see whether that helps.
+const MOST_WAYS: usize = 4;
 
 pub(super) struct Island {
     pub faces: Vec<u32>,
@@ -70,7 +78,7 @@ struct Sheet {
     face_of: Vec<u32>,
 }
 
-/// Cuts further where a piece would lie on top of itself.
+/// Cuts further where a piece would lie on top of itself, unless somebody wanted it so.
 pub(super) fn flatten(topology: &Topology, cut: &mut Cut) -> Vec<Island> {
     let mut order: Vec<u32> = (0..cut.island_of.len() as u32).collect();
     order.sort_by_key(|&face| cut.island_of[face as usize]);
@@ -87,6 +95,12 @@ pub(super) fn flatten(topology: &Topology, cut: &mut Cut) -> Vec<Island> {
     while let Some(faces) = waiting.pop() {
         let sheet = desk.sheet(topology, &faces, &cut.is_joined);
         let places = sheet.lay_out();
+        let is_final = faces.iter().all(|&face| cut.is_final[face as usize]);
+        if is_final && places.iter().all(|place| place.is_finite()) {
+            let (sheet, places) = desk.opened(topology, &faces, &mut cut.is_joined, sheet, places);
+            islands.push(sheet.island(faces, &places));
+            continue;
+        }
         let Some(misfits) = sheet.misfits(&places) else {
             // All of it is on top of itself, like the stairs in a tower.
             let halves = desk.halves(topology, &faces, &mut cut.is_joined);
@@ -188,6 +202,63 @@ impl Desk {
             around: around_face,
             face_of,
         }
+    }
+
+    /// A piece that somebody has cut out may still be a sleeve, with a border at each end. Nobody
+    /// wants to see it squeezed onto a plane, so it is opened from the one to the other. Holes in
+    /// something that lies there well enough stay holes.
+    fn opened(
+        &mut self,
+        topology: &Topology,
+        faces: &[u32],
+        is_joined: &mut [bool],
+        sheet: Sheet,
+        places: Vec<DVec2>,
+    ) -> (Sheet, Vec<DVec2>) {
+        let mut stretch = sheet.stretch(&places);
+        let mut best = (sheet, places);
+        if stretch <= LOOSE {
+            return best;
+        }
+        let ways = Piece {
+            topology,
+            faces,
+            is_joined,
+            place_of: |corner| {
+                let index = self.number_of[corner as usize];
+                best.0.corners[index as usize].1
+            },
+            place_count: best.0.points.len(),
+        }
+        .ways_open();
+        // Trousers need two of them before anything becomes better.
+        let mut in_vain = vec![];
+        for mut way in ways.into_iter().take(MOST_WAYS) {
+            way.retain(|&edge| is_joined[edge as usize]);
+            for &edge in &way {
+                is_joined[edge as usize] = false;
+            }
+            in_vain.extend(way);
+            let sheet = self.sheet(topology, faces, is_joined);
+            let places = sheet.lay_out();
+            let now = if places.iter().all(|place| place.is_finite()) {
+                sheet.stretch(&places)
+            } else {
+                f64::INFINITY
+            };
+            if now - 1.0 < (stretch - 1.0) / 2.0 {
+                stretch = now;
+                best = (sheet, places);
+                in_vain.clear();
+                if stretch <= LOOSE {
+                    break;
+                }
+            }
+        }
+        for edge in in_vain {
+            is_joined[edge as usize] = true;
+        }
+        best
     }
 
     /// Two or more parts of about the same size, each in one piece.
@@ -304,6 +375,34 @@ impl Sheet {
             *place = turn.rotate(*place) * scale;
         }
         places
+    }
+
+    /// How far the lengths are from what they should be, both too long and too short: 1 if all of
+    /// them are right ("symmetric Dirichlet energy"; J. Smith, S. Schaefer, 2015).
+    fn stretch(&self, places: &[DVec2]) -> f64 {
+        let (mut sum, mut all) = (0.0, 0.0);
+        for (triangle, &[_, b, c]) in self.triangles.iter().zip(&self.shapes) {
+            let area = b.perp_dot(c);
+            // Slivers may do what they want: nobody sees them.
+            if area <= 1e-6 * b.length_squared() {
+                continue;
+            }
+            let [p, q, r] = triangle.map(|point| places[point as usize]);
+            let right = (q - p) / b.x;
+            let up = (r - p - right * c.x) / c.y;
+            let (long, turn) = (
+                right.length_squared() + up.length_squared(),
+                right.perp_dot(up),
+            );
+            let here = if turn > 0.0 {
+                (long + long / (turn * turn)) / 4.0
+            } else {
+                MOST_STRETCH
+            };
+            sum += area * here.min(MOST_STRETCH);
+            all += area;
+        }
+        if all > 0.0 { sum / all } else { 1.0 }
     }
 
     /// Every triangle next to one that lies there already, starting with the largest.

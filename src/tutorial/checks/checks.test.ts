@@ -229,6 +229,7 @@ describe('checks of editing', () => {
   const edit: EditInfo = {
     ...{ object: 7, kind: 'faces', mirror: false, selected: 1, selectedPoints: 4 },
     ...{ selectedFaces: 1, points: 8, edges: 12, faces: 6, openEdges: 0, sharpEdges: 0 },
+    ...{ seamEdges: 0, laid: null },
     ...{ middle: [0, 0, 1.5], boundsMin: [-0.4, -0.4, 1.5], boundsMax: [0.4, 0.4, 1.5] },
     ...{ direction: [0, 0, 1], materials: [null] },
   };

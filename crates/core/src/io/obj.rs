@@ -576,6 +576,7 @@ mod tests {
     use crate::mesh::{Look, MeshData};
     use crate::shapes::Shape;
     use crate::transform::Transform;
+    use crate::unwrap::{Laid, Layout};
 
     fn read_infos(text: &str) -> Vec<ObjectInfo> {
         open(text.as_bytes(), "obj").0.object_infos().unwrap()
@@ -631,17 +632,17 @@ f 1//2 2//2 6//2
         let one = read(&format!("s 1\n{left}{right}s off\n{wall}"));
         let smooth: Vec<_> = (0..3).map(|face| one.is_smooth(face)).collect();
         assert_eq!(smooth, [true, true, false]);
-        assert!(one.edge_looks().is_empty());
+        assert!(one.edge_marks().is_empty());
         // The ridge is hardly bent, but the file says that two surfaces meet there. The angle at
         // the wall is sharp anyway.
         let two = read(&format!("s 1\n{left}s 2\n{right}{wall}"));
         assert!((0..3).all(|face| two.is_smooth(face)));
         let place = |point: u32| two.points()[point as usize][2];
-        let [([a, b], look)] = two.edge_looks() else {
+        let marked: Vec<_> = two.edge_looks().collect();
+        let [([a, b], Look::Sharp)] = marked[..] else {
             panic!("only the ridge is marked");
         };
-        assert_eq!(*look, Look::Sharp);
-        assert!(place(*a) > 1.1 && place(*b) > 1.1);
+        assert!(place(a) > 1.1 && place(b) > 1.1);
         for flat in ["", "s 0\n", "s off\n", "s\n", "s x\n"] {
             let mesh = read(&format!("{flat}{left}{right}{wall}"));
             assert!(!mesh.has_smooth_faces(), "{flat}");
@@ -656,7 +657,7 @@ f 1//2 2//2 6//2
         assert_eq!(surfaces, ["s off", "s 1", "s 2", "s 3"]);
         let back = open(text.as_bytes(), "obj").0;
         let id = back.object_ids().next().unwrap();
-        assert_eq!(back.mesh_of(id).unwrap().edge_looks().len(), 1);
+        assert_eq!(back.mesh_of(id).unwrap().edge_looks().count(), 1);
         assert!((0..3).all(|face| back.mesh_of(id).unwrap().is_smooth(face)));
     }
 
@@ -668,8 +669,7 @@ f 1//2 2//2 6//2
 
     /// How many edges have the look.
     fn count(mesh: &MeshData, look: Look) -> usize {
-        let looks = mesh.edge_looks().iter();
-        looks.filter(|(_, own)| *own == look).count()
+        mesh.edges_that_look(look).count()
     }
 
     #[test]
@@ -681,7 +681,7 @@ f 1//2 2//2 6//2
         let wall = "f 3//2 6//2 8//2 7//2";
         // The same ones on both sides of the ridge, and others at the wall, which is sharp anyway.
         let round = read("f 1//1 4//1 5//1 2//1", "f 2//1 5//1 6//1 3//1", wall);
-        assert!((0..3).all(|face| round.is_smooth(face)) && round.edge_looks().is_empty());
+        assert!((0..3).all(|face| round.is_smooth(face)) && round.edge_marks().is_empty());
         // Different ones at the ridge, or only at one of its ends: a crease that runs out.
         for right in ["f 2//3 5//3 6//1 3//1", "f 2//3 5//1 6//1 3//1"] {
             let creased = read("f 1//1 4//1 5//1 2//1", right, wall);
@@ -703,7 +703,7 @@ f 1//2 2//2 6//2
         let again = "vn 0 1 0\nvn 0.00001 1 0\n";
         let text =
             format!("{ROOF}{again}s 1\nf 1//1 4//1 5//1 2//1\nf 2/9/-1 5/9/-1 6/9/-1 3/9/-1\n");
-        assert!(read_mesh(&text).edge_looks().is_empty());
+        assert!(read_mesh(&text).edge_marks().is_empty());
         // Normals that are missing or make no sense say nothing, and are no reason to refuse.
         for normal in [
             "",
@@ -721,7 +721,7 @@ f 1//2 2//2 6//2
             );
             let mesh = read_mesh(&text);
             assert!(
-                mesh.is_smooth(0) && mesh.edge_looks().is_empty(),
+                mesh.is_smooth(0) && mesh.edge_marks().is_empty(),
                 "{normal}"
             );
         }
@@ -811,6 +811,21 @@ f 1//2 2//2 6//2
         assert_eq!(guessed.len(), 3);
         let [a, b, c] = [0, 1, 2].map(|corner| guessed[corner]);
         assert_eq!([b[0] - a[0], c[1] - b[1]], [1.0, 1.0]);
+    }
+
+    /// A picture may be repeated or mirrored: files count in pictures, not in metres.
+    #[test]
+    fn whatever_the_places_are_somebody_has_laid_them_out_for_one_picture() {
+        for places in ["0 0", "-1 -1"] {
+            let text = format!("{SQUARE}vt {places}\nvt 2 0\nvt 2 2\nf 1/1 2/2 3/3\n");
+            let laid = Laid {
+                layout: Layout::Square,
+                by_hand: true,
+            };
+            assert_eq!(read_mesh(&text).laid(), Some(laid), "{places}");
+        }
+        let without = read_mesh(&format!("{SQUARE}f 1 2 3\n"));
+        assert_eq!(without.laid(), None);
     }
 
     #[test]

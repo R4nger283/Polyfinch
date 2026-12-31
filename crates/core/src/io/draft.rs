@@ -23,6 +23,7 @@ use crate::shapes::SIZE_RANGE;
 use crate::texture::Maps;
 use crate::transform::Transform;
 use crate::triangulate::triangulate;
+use crate::unwrap::{Laid, Layout};
 
 /// Drawing this many triangles takes 400 MB of buffers. More could exhaust WASM memory, and a
 /// failed allocation ends the whole session instead of returning an error.
@@ -318,7 +319,13 @@ fn mesh(
     uvs: Vec<[f32; 2]>,
 ) -> Result<MeshData, ImportError> {
     let mesh = MeshData::new(points, starts, corners);
-    let mesh = mesh.and_then(|mesh| mesh.with_slots(slots)?.with_uvs(uvs));
+    // Somebody has laid it out for the picture that comes with it. Files count in pictures, not in
+    // metres, wherever the pieces are.
+    let laid = Laid {
+        layout: Layout::Square,
+        by_hand: true,
+    };
+    let mesh = mesh.and_then(|mesh| mesh.with_slots(slots)?.with_uvs_laid(uvs, Some(laid)));
     mesh.map_err(|error| match error {
         MeshError::PointNotFinite { .. } => ImportError::size_out_of_range(),
         _ => ImportError::WrongFormat,

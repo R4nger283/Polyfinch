@@ -6,7 +6,7 @@ use glam::{DAffine3, DMat3, DVec3};
 
 use crate::edit::{Sets, Topology};
 use crate::error::CoreError;
-use crate::mesh::{Bounds, MeshData, sides};
+use crate::mesh::{Bounds, EdgeMark, MeshData, sides};
 
 /// Points of neighbouring copies that are nearer than this part of the size of the object become
 /// one.
@@ -266,13 +266,14 @@ impl Joint {
         for &point in edges.iter().flatten() {
             is_used[point as usize] = true;
         }
-        let mut looks = BTreeMap::new();
+        let mut marks: BTreeMap<_, EdgeMark> = BTreeMap::new();
         for copy in copies.clone() {
-            for &(ends, look) in old.edge_looks() {
+            for &(ends, mark) in old.edge_marks() {
                 let edge = sorted(ends.map(|it| self.point(copy, it)));
                 let has_faces = is_seam(copy, ends, &edge).unwrap_or(true);
                 if has_faces {
-                    looks.entry(edge).or_insert(look);
+                    let known = marks.entry(edge).or_default();
+                    *known = known.or(mark);
                 }
             }
         }
@@ -320,13 +321,13 @@ impl Joint {
         let mesh = MeshData::new(points, starts, corners)?
             .with_loose_edges(edges.into_iter().map(new).collect())?
             .with_face_looks(face_looks)?
-            .with_edge_looks(
-                looks
+            .with_edge_marks(
+                marks
                     .into_iter()
-                    .map(|(edge, look)| (new(edge), look))
+                    .map(|(edge, mark)| (new(edge), mark))
                     .collect(),
             )?
-            .with_uvs(uvs)?
+            .with_uvs_laid(uvs, old.laid())?
             .with_coats(coats)?;
         Ok(Some(mesh))
     }

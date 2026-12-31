@@ -1,5 +1,6 @@
 //! One open document with its history.
 
+use std::borrow::Cow;
 use std::mem;
 use std::sync::Arc;
 
@@ -535,16 +536,22 @@ impl Session {
         let Patience(Some(patience)) = self.patience else {
             return Ok(None);
         };
-        let document = self.settled();
-        let wishes: Vec<_> = if let Some((ids, spacing)) = command.refines(document)? {
-            let all = edit::to_refine(document, &ids, spacing)?.into_iter();
+        let mut document = Cow::Borrowed(self.settled());
+        if let Command::SetSeam { is_seam } = command {
+            // What it lays out is the surface with the new marks.
+            let marked = document.to_mut();
+            marked.edit_mesh(|work| edit::mark_seams(work, *is_seam))?;
+        }
+        let wishes: Vec<_> = if let Some((ids, spacing)) = command.refines(&document)? {
+            let all = edit::to_refine(&document, &ids, spacing)?.into_iter();
             let wish = |(mesh, finer)| Ok((Arc::clone(document.mesh(mesh)?), Making::Finer(finer)));
             all.map(wish).collect::<Result<_, CoreError>>()?
         } else {
-            let (ids, layout) = command.lays_out(document)?;
-            let surfaces = unwrap::surfaces_of(document, &ids, layout)?;
+            let (ids, task) = command.lays_out(&document)?;
+            let surfaces = unwrap::surfaces_of(&document, &ids, task)?;
             surfaces.into_values().collect()
         };
+        drop(document);
         self.preparations.ask(&wishes, patience)
     }
 
@@ -2027,10 +2034,10 @@ mod tests {
 
         let journal_error = |error| Err(CoreError::Journal(error));
         let newer = JournalError::TooNew {
-            version: 6,
-            supported: 5,
+            version: 7,
+            supported: 6,
         };
-        let first = r#"{"n":0,"do":"begin","journal":6}"#;
+        let first = r#"{"n":0,"do":"begin","journal":7}"#;
         assert_eq!(
             damaged(&|lines| lines[0] = first.into()),
             journal_error(newer)

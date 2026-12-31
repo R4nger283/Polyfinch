@@ -212,6 +212,32 @@ fn go_on_1(session: &mut Session) {
     session.undo().unwrap().unwrap();
 }
 
+/// What came with version 6: seams, and moving the flat pieces. A cube cut open at three edges, one
+/// face of it larger in the picture, and all pieces put beside each other; the seams stay. A second
+/// cube is in a square that nobody has touched, which its places do not show.
+fn session_6() -> Session {
+    let mut session = Session::new(Document::with_starting_cube().unwrap());
+    for json in [
+        r#"{"name":"edit.start","params":{"object":2,"kind":"edges"}}"#,
+        r#"{"name":"edit.select","params":{"elements":{"edges":[[0,1],[1,2],[2,3]]}}}"#,
+        r#"{"name":"mesh.setSeam","params":{"isSeam":true}}"#,
+        r#"{"name":"edit.selectKind","params":{"kind":"faces"}}"#,
+        r#"{"name":"edit.select","params":{"elements":{"faces":[0]}}}"#,
+        r#"{"name":"mesh.transformPlaces","params":{"offset":[0.25,0],"factor":[2,2]}}"#,
+        r#"{"name":"edit.stop","params":{}}"#,
+        r#"{"name":"object.packPlaces","params":{"objects":[2]}}"#,
+        r#"{"name":"object.add","params":{"shape":{"kind":"cube","size":1},"position":[4,0,0]}}"#,
+    ] {
+        session.execute(command(json)).unwrap();
+    }
+    let second = session.document().object_ids().max().unwrap().0;
+    let unwrap = format!(
+        r#"{{"name":"object.unwrap","params":{{"objects":[{second}],"layout":"square"}}}}"#
+    );
+    session.execute(command(&unwrap)).unwrap();
+    session
+}
+
 #[test]
 fn a_file_of_version_1_opens() {
     let file = read("v1.polyfinch");
@@ -249,9 +275,9 @@ fn a_file_of_version_1_opens_with_its_sharp_edges() {
     session.open(&read("v1-sharp.polyfinch")).unwrap();
     assert_eq!(session.document(), session_1_sharp().document());
     let object = session.document().object_ids().next().unwrap();
-    let looks = session.document().mesh_of(object).unwrap().edge_looks();
-    let sharp = looks.iter().filter(|(_, look)| *look == Look::Sharp);
-    assert_eq!((sharp.count(), looks.len()), (3, 4));
+    let mesh = session.document().mesh_of(object).unwrap();
+    let sharp = mesh.edge_looks().filter(|(_, look)| *look == Look::Sharp);
+    assert_eq!((sharp.count(), mesh.edge_looks().count()), (3, 4));
     // The journal carries them on.
     let undo = session.execute(command(
         r#"{"name":"mesh.markSharp","params":{"sharp":false}}"#,
@@ -346,6 +372,17 @@ fn a_file_of_version_5_opens_with_its_paint() {
     assert_eq!(mesh.coats(), expected);
 }
 
+#[test]
+fn a_file_of_version_6_opens_with_its_seams() {
+    let file = read("v6.polyfinch");
+    let mut session = Session::default();
+    session.open(&file).unwrap();
+    assert_eq!(session.document(), session_6().document());
+    let cube = session.document().mesh_of(ObjectId(2)).unwrap();
+    assert_eq!(cube.seams().count(), 3);
+    assert_eq!(cube.uvs().len(), cube.corner_count());
+}
+
 /// Program version 0.1.0 wrote this one: joining two objects had tied 2 and 4 to each other. It
 /// could not open the file again, and moving 8, which hangs on 4, never came to an end.
 #[test]
@@ -417,6 +454,17 @@ fn a_journal_of_version_5_is_replayed() {
 }
 
 #[test]
+fn a_journal_of_version_6_is_replayed() {
+    let journal = String::from_utf8(read("v6.journal.jsonl")).unwrap();
+    for file in [None, Some(read("v6.polyfinch"))] {
+        let mut session = Session::default();
+        let recovery = session.recover(file.as_deref(), &journal).unwrap();
+        assert_eq!(recovery.lost, 0);
+        assert_eq!(session.document(), session_6().document());
+    }
+}
+
+#[test]
 fn a_journal_of_version_1_is_replayed() {
     let journal = String::from_utf8(read("v1.journal.jsonl")).unwrap();
     for kind in ["new", "saved", "execute", "adjust", "undo", "redo", "patch"] {
@@ -445,7 +493,7 @@ fn write_the_samples_of_a_new_version() {
             Err(error) => println!("{name} stays as it is: {error}"),
         }
     };
-    let mut session = session_5();
+    let mut session = session_6();
     let file = session.save(Some(THUMBNAIL)).unwrap();
     write(format!("v{FORMAT_VERSION}.polyfinch"), &file);
     let journal = session.take_journal();

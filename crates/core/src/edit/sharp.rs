@@ -13,11 +13,9 @@ use crate::render::{face_normals, looks_sharp};
 /// In radians.
 const ALIKE: f64 = 1e-3;
 
-/// Edges are marked as they are selected. Of selected faces it is the outline that becomes sharp,
-/// so that they form a surface of their own; all their edges stop being it.
-pub(crate) fn mark_sharp(work: &Work, sharp: bool) -> Result<Outcome, CoreError> {
+/// The selected edges that have faces. Of selected faces only the outline, if a mark is put on.
+pub(super) fn edges_to_mark(work: &Work, puts_on: bool) -> Result<Vec<u32>, CoreError> {
     let (topology, marks) = (work.topology, &work.marks);
-    let mesh = topology.mesh;
     let is_outline = |edge: u32| {
         let mut faces = topology.sides(edge).iter().map(|&side| topology.face(side));
         !faces.all(|face| marks.has_face(face))
@@ -27,12 +25,20 @@ pub(crate) fn mark_sharp(work: &Work, sharp: bool) -> Result<Outcome, CoreError>
         return Err(CoreError::NeedsEdges);
     }
     edges.retain(|&edge| !topology.sides(edge).is_empty());
-    if sharp && work.kind == ElementKind::Faces {
+    if puts_on && work.kind == ElementKind::Faces {
         edges.retain(|&edge| is_outline(edge));
     }
+    Ok(edges)
+}
 
+/// Edges are marked as they are selected. Of selected faces it is the outline that becomes sharp,
+/// so that they form a surface of their own; all their edges stop being it.
+pub(crate) fn mark_sharp(work: &Work, sharp: bool) -> Result<Outcome, CoreError> {
+    let (topology, marks) = (work.topology, &work.marks);
+    let mesh = topology.mesh;
+    let edges = edges_to_mark(work, sharp)?;
     let normals = face_normals(mesh);
-    let old: BTreeMap<_, _> = mesh.edge_looks().iter().copied().collect();
+    let old: BTreeMap<_, _> = mesh.edge_looks().collect();
     let mut looks = old.clone();
     let mut is_seen = sharp;
     for edge in edges {

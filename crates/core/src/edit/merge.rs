@@ -106,7 +106,7 @@ pub(super) fn collapse_at(
 
     let topology = work.topology;
     let mut draft = Draft::new(topology);
-    draft.merge_looks(target);
+    draft.merge_marks(target);
     let mut meetings: BTreeMap<u32, Meeting> = BTreeMap::new();
     for &point in points {
         let meeting = meetings.entry(target[point as usize]).or_insert(Meeting {

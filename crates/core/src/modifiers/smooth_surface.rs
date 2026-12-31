@@ -7,7 +7,7 @@ use glam::DVec3;
 use crate::coat::{between, mixed};
 use crate::edit::Topology;
 use crate::error::CoreError;
-use crate::mesh::{EdgeLook, FaceLook, Look, MeshData};
+use crate::mesh::{FaceLook, Look, MarkedEdge, MeshData};
 
 /// Two are enough for most shapes, and each one makes four times as many faces.
 pub(super) const MAX_LEVEL: u32 = 4;
@@ -89,21 +89,21 @@ fn once(old: &MeshData) -> Result<MeshData, CoreError> {
     let starts = (0..=count as u32).map(|face| face * 4).collect();
     let uvs = uvs(old);
     // The new points come after the old ones, so the lower ends are sorted already.
-    let mut looks: Vec<EdgeLook> = Vec::with_capacity(old.edge_looks().len() * 2);
-    for &([a, b], look) in old.edge_looks() {
+    let mut marks: Vec<MarkedEdge> = Vec::with_capacity(old.edge_marks().len() * 2);
+    for &([a, b], mark) in old.edge_marks() {
         if let Some(edge) = topology.edge_between(a, b) {
             let middle = on_edge[edge as usize];
-            looks.extend([([a, middle], look), ([b, middle], look)]);
+            marks.extend([([a, middle], mark), ([b, middle], mark)]);
         }
     }
-    looks.sort_unstable();
+    marks.sort_unstable();
     drop((topology, on_edge));
     let mesh = MeshData::new(points, starts, corners)?;
     Ok(mesh
         .with_loose_edges(old.loose_edges().to_vec())?
         .with_face_looks(face_looks)?
-        .with_edge_looks(looks)?
-        .with_uvs(uvs)?
+        .with_edge_marks(marks)?
+        .with_uvs_laid(uvs, old.laid())?
         .with_coats(coats)?)
 }
 

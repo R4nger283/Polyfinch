@@ -59,6 +59,9 @@ pub const SUBJECTS: [Subject; 9] = [
             "object.setMaterial",
             "mesh.setMaterial",
             "object.unwrap",
+            "object.packPlaces",
+            "mesh.setSeam",
+            "mesh.transformPlaces",
         ],
     },
     Subject {

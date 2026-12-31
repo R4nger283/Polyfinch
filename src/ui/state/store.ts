@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Command, CoreError, ElementKind, ObjectId, SceneId } from '../../session';
+import type { Command, CoreError, ElementKind, Layout, ObjectId, SceneId } from '../../session';
 import type { FileErrorCode, MissedUpdate, RecoveryEntry, UpdateSearch } from '../../platform';
 import type { DragInfo, Shading, SketchBody, Viewport, ViewTool } from '../../viewport';
 import type { FatalProblem } from '../errors/classify';
@@ -61,6 +61,8 @@ export type Notice =
   | { kind: 'wrongMode'; needed: 'object' | 'edit'; tool: ToolDefinition }
   /** Its points are too far from each other for the brush. */
   | { kind: 'fewPoints'; object: ObjectId }
+  /** The marks have changed, but somebody has put the pieces of the surface where they are. */
+  | { kind: 'seamsWait'; object: ObjectId; layout: Layout }
   | {
       kind:
         | 'holdAndDrag'
@@ -136,6 +138,8 @@ export interface UiState {
   toolMenu: string | null;
   /** The panel that says whether the model can be printed in 3D is open. */
   isCheckingPrint: boolean;
+  /** The panel that shows the surface of what is edited flat is open. */
+  unwrapIsOpen: boolean;
   /** The model was begun for the printer, so what that prints on lies below it. */
   isForPrinting: boolean;
   /** How much smaller than usual the last new shape was; the next one is like it. */
@@ -177,6 +181,7 @@ export interface UiState {
   record: (isRecording: boolean) => void;
   openToolMenu: (tool: string | null) => void;
   checkPrint: (isCheckingPrint: boolean) => void;
+  openUnwrap: (unwrapIsOpen: boolean) => void;
   notify: (notice: Notice) => void;
   /** For when the notice no longer applies, e.g. because the next attempt worked. */
   clearNotice: () => void;
@@ -216,6 +221,7 @@ export const useUi = create<UiState>()((set) => ({
   isMixing: false,
   toolMenu: null,
   isCheckingPrint: false,
+  unwrapIsOpen: false,
   isForPrinting: false,
   shapeScale: 1,
   fixedShapeScale: null,
@@ -302,12 +308,16 @@ export const useUi = create<UiState>()((set) => ({
   checkPrint: (isCheckingPrint) => {
     set(({ sideIsOpen }) => ({ isCheckingPrint, sideIsOpen: sideIsOpen || isCheckingPrint }));
   },
+  openUnwrap: (unwrapIsOpen) => {
+    set(({ sideIsOpen }) => ({ unwrapIsOpen, sideIsOpen: sideIsOpen || unwrapIsOpen }));
+  },
   notify: (notice) => {
     clearTimeout(noticeTimer);
     set({ notice });
     const isLong =
       notice.kind === 'updateMissed' ||
       notice.kind === 'fewPoints' ||
+      notice.kind === 'seamsWait' ||
       (notice.kind === 'foundNothing' && notice.wider.length > 0);
     noticeTimer = setTimeout(
       () => {

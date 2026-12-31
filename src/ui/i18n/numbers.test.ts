@@ -7,6 +7,7 @@ import {
   formatNumber,
   lengthIn,
   parseNumber,
+  percent,
   pickLengthUnit,
 } from './numbers';
 
@@ -94,6 +95,11 @@ describe('quantities', () => {
       const text = lengthIn('mm', 'tr').format(tenths / 10_000);
       expect(lengthIn('mm', 'tr').parse(text)).toBe(tenths / 10_000);
     }
+  });
+
+  it('never steps to nothing where nothing is no size', () => {
+    expect(percent('tr').nudge(0.05, -1)).toBe(0);
+    expect(percent('tr', false).nudge(0.05, -1)).toBe(0.045);
   });
 
   it('steps to the next round value', () => {

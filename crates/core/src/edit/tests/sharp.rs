@@ -6,7 +6,7 @@ use super::*;
 use crate::examples::{PIXEL, saved_material};
 use crate::image::ImageBytes;
 use crate::material::{MaterialLook, Paint};
-use crate::mesh::{EdgeLook, Look};
+use crate::mesh::{EdgeMark, Look, MarkedEdge};
 
 fn mark(sharp: bool) -> Command {
     Command::MarkSharp { sharp }
@@ -26,10 +26,8 @@ fn column() -> MeshData {
 type Line = [[i32; 3]; 2];
 
 fn looks(mesh: &MeshData) -> BTreeMap<Line, Look> {
-    let looks = mesh.edge_looks().iter();
-    looks
-        .map(|&(edge, look)| (line(mesh, edge), look))
-        .collect()
+    let looks = mesh.edge_looks();
+    looks.map(|(edge, look)| (line(mesh, edge), look)).collect()
 }
 
 fn line(mesh: &MeshData, edge: [u32; 2]) -> Line {
@@ -84,7 +82,8 @@ fn edges_become_sharp_and_round_again() {
     let side = edges_where(mesh(&session), is_upright)[0];
     select(&mut session, Elements::Edges(vec![side]));
     run(&mut session, mark(true));
-    assert_eq!(mesh(&session).edge_looks(), [(side, Look::Sharp)]);
+    let marked: Vec<_> = mesh(&session).edge_looks().collect();
+    assert_eq!(marked, [(side, Look::Sharp)]);
     assert_eq!(
         session.document().edit_info().unwrap().unwrap().sharp_edges,
         1
@@ -98,7 +97,7 @@ fn edges_become_sharp_and_round_again() {
     assert_eq!(*mesh(&session), column());
     assert_eq!(fails(&mut session, mark(false)), CoreError::NothingChanges);
     session.undo().unwrap().unwrap();
-    assert_eq!(mesh(&session).edge_looks().len(), 1);
+    assert_eq!(mesh(&session).edge_looks().count(), 1);
 
     // The rim is sharp by itself.
     let rim = edges_where(mesh(&session), is_top);
@@ -124,7 +123,8 @@ fn flat_faces_and_wires_say_why_nothing_happens() {
     assert_eq!(fails(&mut session, mark(true)), CoreError::NothingChanges);
     select(&mut session, Elements::Edges(vec![[4, 5], [0, 1]]));
     run(&mut session, mark(true));
-    assert_eq!(mesh(&session).edge_looks(), [([0, 1], Look::Sharp)]);
+    let marked: Vec<_> = mesh(&session).edge_looks().collect();
+    assert_eq!(marked, [([0, 1], Look::Sharp)]);
 }
 
 #[test]
@@ -137,7 +137,7 @@ fn selected_faces_become_a_surface_of_their_own() {
     select(&mut session, Elements::Faces(vec![3, 4]));
     run(&mut session, mark(true));
     let expected = 5;
-    assert_eq!(mesh(&session).edge_looks().len(), expected);
+    assert_eq!(mesh(&session).edge_looks().count(), expected);
     let topology = Topology::of(mesh(&session));
     let inner = topology.corners(3).find(|&corner| {
         let sides = topology.sides(topology.edge(corner));
@@ -146,7 +146,7 @@ fn selected_faces_become_a_surface_of_their_own() {
     let [a, b] = topology.ends(topology.edge(inner.unwrap()));
     assert_eq!(mesh(&session).edge_look(a, b), None);
     run(&mut session, mark(false));
-    assert!(mesh(&session).edge_looks().is_empty());
+    assert!(mesh(&session).edge_marks().is_empty());
 }
 
 #[test]
@@ -236,7 +236,7 @@ fn sides_that_only_look_different_are_made_alike() {
     assert_eq!(again, CoreError::NothingChanges);
     session.undo().unwrap().unwrap();
     run(&mut session, symmetrize(AxisSide::Negative));
-    assert!(mesh(&session).edge_looks().is_empty());
+    assert!(mesh(&session).edge_marks().is_empty());
 
     // One flat face on the right.
     let mut session = even.clone();
@@ -315,7 +315,7 @@ fn cut_edges_stay_sharp_in_all_parts() {
 
 #[test]
 fn copies_of_an_edge_look_like_it() {
-    let count = |session: &Session| mesh(session).edge_looks().len();
+    let count = |session: &Session| mesh(session).edge_looks().count();
     let cap = |session: &Session| {
         let mesh = mesh(session);
         let topology = Topology::of(mesh);
@@ -359,14 +359,14 @@ fn copies_of_an_edge_look_like_it() {
     let mut objects: Vec<_> = session.document().object_ids().collect();
     objects.retain(|&id| id != object);
     let part = session.document().mesh_of(objects[0]).unwrap();
-    assert_eq!(part.edge_looks().len(), 12);
+    assert_eq!(part.edge_looks().count(), 12);
     let join = Command::JoinObjects {
         objects: vec![object, objects[0]],
         into: object,
     };
     run(&mut session, join);
     let joined = session.document().mesh_of(object).unwrap();
-    assert_eq!(joined.edge_looks().len(), 24);
+    assert_eq!(joined.edge_looks().count(), 24);
 }
 
 #[test]
@@ -394,8 +394,8 @@ fn edges_that_become_one_or_none() {
     select(&mut session, Elements::Edges(across));
     run(&mut session, Command::DissolveElements {});
     let after = mesh(&session);
-    assert_eq!(after.edge_looks().len(), 1);
-    let ([a, b], look) = after.edge_looks()[0];
+    assert_eq!(after.edge_looks().count(), 1);
+    let ([a, b], look) = after.edge_looks().next().unwrap();
     let length = (after.points()[a as usize][0] - after.points()[b as usize][0]).abs();
     assert_eq!((look, length), (Look::Sharp, 4.0));
 
@@ -425,7 +425,7 @@ fn edges_that_become_one_or_none() {
             at: MergeAt::Center,
         },
     );
-    assert_eq!(mesh(&session).edge_looks().len(), 12);
+    assert_eq!(mesh(&session).edge_looks().count(), 12);
 }
 
 #[test]
@@ -436,7 +436,7 @@ fn both_sides_of_a_mirror_get_the_same_looks() {
     let edge = edges_where(mesh(&session), right)[0];
     select(&mut session, Elements::Edges(vec![edge]));
     run(&mut session, mark(true));
-    assert_eq!(mesh(&session).edge_looks().len(), 2);
+    assert_eq!(mesh(&session).edge_looks().count(), 2);
 
     let mut session = edit(column(), Transform::default());
     let edge = edges_where(mesh(&session), right)[0];
@@ -447,11 +447,11 @@ fn both_sides_of_a_mirror_get_the_same_looks() {
     run(&mut session, Command::MoveElements { offset, soft });
     let (axis, keep) = (Axis::X, AxisSide::Positive);
     run(&mut session, Command::Symmetrize { axis, keep });
-    assert_eq!(mesh(&session).edge_looks().len(), 2);
+    assert_eq!(mesh(&session).edge_looks().count(), 2);
 }
 
-/// A cube with nine faces on every side, all smooth, on which each of the 108 edges is marked, in
-/// turn as sharp and as round; and a wire away from it.
+/// A cube with nine faces on every side, all smooth, on which each of the 108 edges is a seam and
+/// marked, in turn as sharp and as round; and a wire away from it.
 pub(super) fn marked_block() -> Session {
     let mut session = edit_cube();
     run(&mut session, Command::SelectBy { by: SelectBy::All });
@@ -464,9 +464,12 @@ pub(super) fn marked_block() -> Session {
         .edges()
         .iter()
         .zip([Look::Sharp, Look::Soft].into_iter().cycle());
-    let looks = edges.map(|(&ends, look)| (ends, look)).collect();
-    let block = block.clone().with_edge_looks(looks).unwrap();
-    assert_eq!(block.edge_looks().len(), 108);
+    let marks = edges.map(|(&ends, look)| {
+        let (look, is_seam) = (Some(look), true);
+        (ends, EdgeMark { look, is_seam })
+    });
+    let block = block.clone().with_edge_marks(marks.collect()).unwrap();
+    assert_eq!(block.edge_looks().count(), 108);
     edit(block, Transform::default())
 }
 
@@ -509,7 +512,8 @@ pub(super) fn carry_out(session: &mut Session, (kind, is_meant, command): Use) {
 /// Every tool that works on parts, first what it needs beforehand, and how many marks there have
 /// to be when it is done with a [`marked_block`]: edges that stay keep their mark, the parts of a
 /// cut edge and the copy of an edge have that of the old one, and new edges have none. A tool that
-/// goes another way for faces than for edges needs a line for each.
+/// goes another way for faces than for edges needs a line for each. The number is that of the edges
+/// with a look.
 pub(super) fn uses() -> Vec<(Option<Use>, Use, usize)> {
     const CAP: [f32; 3] = [0.0, 0.0, 1.0];
     const BESIDE: [f32; 3] = [1.0 / 3.0, 0.0, 1.0];
@@ -749,6 +753,20 @@ pub(super) fn uses() -> Vec<(Option<Use>, Use, usize)> {
             (EDGES, between, |_| Command::MarkSharp { sharp: false }),
             107,
         ),
+        (
+            None,
+            (EDGES, between, |_| Command::SetSeam { is_seam: false }),
+            108,
+        ),
+        (
+            None,
+            (FACES, cap, |_| Command::TransformPlaces {
+                offset: [0.5, 0.0],
+                angle: 0.25,
+                factor: [1.0, 2.0],
+            }),
+            108,
+        ),
         // The edge at the beginning, and its two copies.
         (
             None,
@@ -834,11 +852,25 @@ fn no_tool_forgets_the_marks() {
         tried.insert(name);
         let document = session.document();
         let meshes = document.meshes().map(|(id, _)| document.mesh(id).unwrap());
-        let count: usize = meshes.map(|mesh| mesh.edge_looks().len()).sum();
-        if count != expected {
-            wrong.push(format!("{name}: {count} marks instead of {expected}"));
+        let counts = meshes.map(|mesh| [mesh.edge_looks().count(), mesh.seams().count()]);
+        let count = counts.fold([0, 0], |sum: [usize; 2], it| {
+            [sum[0] + it[0], sum[1] + it[1]]
+        });
+        let seams = match name {
+            "mesh.markSharp" => 108,
+            "mesh.setSeam" => 107,
+            // All of them were seams, whatever else.
+            "mesh.unsubdivide" => 12,
+            // One on each side of the strip, and its two segments at both ends.
+            "mesh.bevel" => 107 + 2 + 2 * 2,
+            _ => expected,
+        };
+        if count != [expected, seams] {
+            wrong.push(format!(
+                "{name}: {count:?} instead of {expected} and {seams}"
+            ));
         }
-        if matches!(name, "mesh.symmetrize" | "mesh.markSharp") {
+        if matches!(name, "mesh.symmetrize" | "mesh.markSharp" | "mesh.setSeam") {
             continue;
         }
         let mesh = mesh(&session);
@@ -846,9 +878,9 @@ fn no_tool_forgets_the_marks() {
             let line = line(mesh, [a, b]);
             if old
                 .get(&line)
-                .is_some_and(|&look| look != mesh.edge_look(a, b))
+                .is_some_and(|&mark| mark != mesh.edge_mark(a, b))
             {
-                wrong.push(format!("{name}: {line:?} looks different"));
+                wrong.push(format!("{name}: {line:?} has another mark"));
             }
         }
     }
@@ -862,26 +894,27 @@ fn no_tool_forgets_the_marks() {
     assert!(missing.is_empty(), "no line in `uses` for {missing:?}");
 }
 
-/// Those that give existing edges a look, or that put something else in their place.
-fn is_about_looks(tool: &Command) -> bool {
+/// Those that mark existing edges, or that put something else in their place.
+fn is_about_marks(tool: &Command) -> bool {
     matches!(
         tool,
         Command::SetFacesSmooth { .. }
             | Command::MarkSharp { .. }
+            | Command::SetSeam { .. }
             | Command::BevelEdges { .. }
             | Command::Symmetrize { .. }
             | Command::SetMirror { .. }
     )
 }
 
-/// Every edge by where it is, with its look. `None` if two points lie on the same place or an
-/// edge is there twice.
-fn all_edges(mesh: &MeshData) -> Option<BTreeMap<Line, Option<Look>>> {
+/// Every edge by where it is, with what is said about it. `None` if two points lie on the same
+/// place or an edge is there twice.
+fn all_edges(mesh: &MeshData) -> Option<BTreeMap<Line, EdgeMark>> {
     let topology = Topology::of(mesh);
     let mut edges = BTreeMap::new();
     for &[a, b] in topology.edges() {
         let place = line(mesh, [a, b]);
-        if place[0] == place[1] || edges.insert(place, mesh.edge_look(a, b)).is_some() {
+        if place[0] == place[1] || edges.insert(place, mesh.edge_mark(a, b)).is_some() {
             return None;
         }
     }
@@ -891,21 +924,23 @@ fn all_edges(mesh: &MeshData) -> Option<BTreeMap<Line, Option<Look>>> {
 proptest! {
     #![proptest_config(ProptestConfig { cases: ProptestConfig::default().cases.max(400), failure_persistence: None, ..Default::default() })]
 
-    /// Whatever a tool does: an edge that is still there looks as before, and no other edge
-    /// between old points has got a look, unless it is what is left of a line.
+    /// Whatever a tool does: an edge that is still there is marked as before, and no other edge
+    /// between old points has got a mark, unless it is what is left of a line.
     #[test]
-    fn edges_that_stay_keep_their_look(
+    fn edges_that_stay_keep_their_mark(
         shape in 0..6_usize,
-        marks in prop::collection::vec((any::<prop::sample::Index>(), any::<bool>()), 1..12),
+        marks in prop::collection::vec((any::<prop::sample::Index>(), 0..5_u8), 1..12),
         steps in prop::collection::vec((any_elements(), any_tool()), 1..5),
     ) {
         let start = smooth(all_meshes().swap_remove(shape));
         let topology = Topology::of(&start);
-        let looks = marks.iter().map(|(pick, sharp)| -> EdgeLook {
+        let marks = marks.iter().map(|(pick, mark)| -> MarkedEdge {
             let edge = topology.ends(pick.index(topology.edge_count()) as u32);
-            (edge, if *sharp { Look::Sharp } else { Look::Soft })
+            let look = [None, Some(Look::Sharp), Some(Look::Soft)][usize::from(mark % 3)];
+            let is_seam = look.is_none() || *mark > 2;
+            (edge, EdgeMark { look, is_seam })
         });
-        let start = start.clone().with_edge_looks(looks.collect()).unwrap();
+        let start = start.clone().with_edge_marks(marks.collect()).unwrap();
         let mut session = edit(start, Transform::default());
         for ((kind, picks), tool) in steps {
             if let Some(elements) = choose(mesh(&session), kind, &picks) {
@@ -913,7 +948,7 @@ proptest! {
             }
             let before = mesh(&session).clone();
             let name = tool.name();
-            let is_other = is_about_looks(&tool);
+            let is_other = is_about_marks(&tool);
             if session.execute(tool).is_err() {
                 continue;
             }
@@ -931,34 +966,44 @@ proptest! {
             // Only points have moved. One edge may lie now where another one was. But a cut can put
             // a new point in the place of one that it takes away: then the numbers say nothing.
             if name != "mesh.bisect" && before.has_same_parts(after) {
-                prop_assert_eq!(before.edge_looks(), after.edge_looks(), "{}", name);
+                prop_assert_eq!(before.edge_marks(), after.edge_marks(), "{}", name);
                 continue;
             }
-            for (line, look) in &new {
+            for (line, mark) in &new {
                 if let Some(was) = old.get(line) {
                     let is_wire = |mesh: &MeshData| {
                         let mut wires = mesh.loose_edges().iter();
                         wires.any(|&edge| self::line(mesh, edge) == *line)
                     };
-                    // A wire has no look, and what becomes one loses it.
+                    // A wire has no mark, and what becomes one loses it.
                     // One that came to lie on it may have had one; of two the sharp one counts.
                     let joins = name.starts_with("mesh.merge") || name == "mesh.weld";
-                    let is_joined = joins && (was.is_none() || *look == Some(Look::Sharp));
+                    let look = mark.look;
+                    let is_joined = joins && (was.look.is_none() || look == Some(Look::Sharp));
                     // So it is when the point in the middle of a line beside it goes.
                     let beside = |other: &Line| {
                         other != line && other.iter().any(|end| line.contains(end))
                     };
-                    let had = |(other, had): (&Line, &Option<Look>)| had == look && beside(other);
+                    let had = |is_same: &dyn Fn(&EdgeMark) -> bool| {
+                        let mut others = old.iter().filter(|(other, _)| beside(other));
+                        name == "mesh.dissolve" && others.any(|(_, had)| is_same(had))
+                    };
                     let is_joined = is_joined
-                        || (name == "mesh.dissolve" && look.is_some() && old.iter().any(had));
-                    if !is_wire(after) && !is_wire(&before) && !is_joined {
-                        prop_assert_eq!(was, look, "{} {:?}", name, line);
+                        || (look.is_some() && had(&|other| other.look == look));
+                    if is_wire(after) || is_wire(&before) {
+                        continue;
+                    }
+                    if !is_joined {
+                        prop_assert_eq!(was.look, look, "{} {:?}", name, line);
+                    }
+                    if !(mark.is_seam && (joins || had(&|other| other.is_seam))) {
+                        prop_assert_eq!(was.is_seam, mark.is_seam, "{} {:?}", name, line);
                     }
                 }
             }
             if name == "mesh.delete" || name == "mesh.triangulate" || name == "mesh.joinTriangles" {
                 let is_known = |line: &Line| old.contains_key(line);
-                prop_assert!(new.iter().all(|(line, look)| look.is_none() || is_known(line)));
+                prop_assert!(new.iter().all(|(line, it)| it.says_nothing() || is_known(line)));
             }
         }
     }

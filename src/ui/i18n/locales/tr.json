@@ -76,6 +76,8 @@
     "lookWider": "Daha geniş ara",
     "fewPoints": "Bu nesnenin noktaları seyrek, boya onların arasına yayılıyor. Daha ince bölersen fırçanın izi belli olur.",
     "refine": "Daha ince böl",
+    "seamsWait": "Dikişler değişti ama yüzeyin açılımı aynı kaldı: parçaları elle yerleştirilmiş ya da modelle öyle gelmiş.",
+    "layOutAnew": "Yeniden aç",
     "wrongMode": {
       "edit": "{{name}}, bir nesnenin parçaları için. Önce o nesneyi düzenlemeye başla.",
       "object": "{{name}}, bütün nesneler için. Önce düzenlemeyi bitir."
@@ -768,6 +770,36 @@
       "description": "Seçili kenarların keskinliğini kaldırır; pürüzsüz yüzey oradan devam eder.",
       "blender": "Clear Sharp"
     },
+    "markSeam": {
+      "name": "Dikiş Yap",
+      "description": "Seçili kenarlar dikiş olur: resim kaplanırken yüzey oralardan kesilip düz açılır. Dikişler yetmezse gerisini program keser. Yüzler seçiliyse çevreleri dikiş olur. Şekil değişmez.",
+      "blender": "Mark Seam"
+    },
+    "clearSeam": {
+      "name": "Dikişi Kaldır",
+      "description": "Seçili kenarlar dikiş olmaktan çıkar. Hiç dikişi kalmayan nesnenin nereden kesileceğini program seçer.",
+      "blender": "Clear Seam"
+    },
+    "unwrapPanel": {
+      "name": "Doku Açılımı",
+      "description": "Yüzeyin düz açılmış halini resmin üstünde gösterir. Parçaları orada taşır, döndürür ve boyutlandırırsın; model de aynı anda değişir.",
+      "blender": "UV Editor"
+    },
+    "layOutSquare": {
+      "name": "Yan Yana Aç",
+      "description": "Yüzeyi düz açar, bütün parçaları tek resmin üstüne yan yana dizer. Dikişin varsa oralardan keser. Yerini elle değiştirdiğin parçalar da baştan dizilir.",
+      "blender": "Smart UV Project"
+    },
+    "packPlaces": {
+      "name": "Parçaları Diz",
+      "description": "Parçaları üst üste gelmeyecek biçimde yan yana dizer. Birbirlerine göre boyları ve dönüşleri değişmez.",
+      "blender": "Pack Islands"
+    },
+    "layOutPieces": {
+      "name": "Üst Üste Aç",
+      "description": "Yüzeyi düz açar ve her parçayı aynı yere koyar. Tuğla ya da ahşap gibi yinelenen desenler için: desen her parçada aynı boyda durur.",
+      "blender": "Cube Projection"
+    },
     "fixFacing": {
       "name": "Yönü Düzelt",
       "description": "Pembe görünen ters yüzleri dışarı çevirir. Bir şey seçmen gerekmez.",
@@ -1003,7 +1035,8 @@
       "makeUnique": "Şekli ayırma",
       "setMaterial": "Renk verme",
       "setSmooth": "Yüzey görünümü",
-      "smoothByAngle": "Açıya göre pürüzsüz yapma"
+      "smoothByAngle": "Açıya göre pürüzsüz yapma",
+      "packPlaces": "Parçaları dizme"
     },
     "text": {
       "add": "Yazı ekleme",
@@ -1088,7 +1121,9 @@
       "setTexture": "Resim kaplama",
       "setSavedMaterial": "Kendi malzemeni verme",
       "markSharp": "Kenar keskinliği",
-      "separate": "Ayırma"
+      "setSeam": "Dikiş",
+      "separate": "Ayırma",
+      "transformPlaces": "Parçayı resimde taşıma"
     },
     "image": {
       "add": "Resim ekleme",
@@ -1930,6 +1965,19 @@
     "changeMap": "{{map}} resmini değiştir",
     "removeMap": "{{map}} resmini kaldır"
   },
+  "unwrap": {
+    "close": "Doku Açılımı'nı kapat",
+    "showAll": "Tümünü göster",
+    "canvas": "Yüzeyin düz hali. Ok tuşları seçili parçaları kaydırır.",
+    "none": "Bu nesnenin yüzeyi henüz düz açılmadı. Bir düzen seç; resim kaplayınca da kendiliğinden açılır.",
+    "square_one": "{{count}} parça, tek resmin üstünde.",
+    "square_other": "{{count}} parça, tek resmin üstünde yan yana.",
+    "pieces_one": "{{count}} parça. Desen onun üstünde yinelenir.",
+    "pieces_other": "{{count}} parça üst üste duruyor: desen hepsinde aynı yerden başlar. Ayrı ayrı görmek için Yan Yana Aç'a bas.",
+    "placed_one": "{{count}} parça, elle konduğu ya da modelle geldiği yerde.",
+    "placed_other": "{{count}} parça, elle kondukları ya da modelle geldikleri yerde.",
+    "help": "Bir parçaya tıkla ve sürükle. Köşesinden boyutlanır, yuvarlak noktadan döner. Shift ile birkaç parça seçilir, bir daha tıklayınca alttaki gelir."
+  },
   "shapeSections": {
     "title": "Hazır parçalar ve sakladıkların",
     "home": "Ev",
@@ -2484,7 +2532,10 @@
     "openEdgesHelp": "Pembe çizgilerde yüzey bitiyor. Delikse Delikleri Kapat'a bas.",
     "sharpEdges_one": "{{count}} keskin kenar.",
     "sharpEdges_other": "{{count}} keskin kenar.",
-    "sharpEdgesHelp": "Mor çizgilerde pürüzsüz yüzey kesilir."
+    "sharpEdgesHelp": "Mor çizgilerde pürüzsüz yüzey kesilir.",
+    "seamEdges_one": "{{count}} dikiş kenarı.",
+    "seamEdges_other": "{{count}} dikiş kenarı.",
+    "seamEdgesHelp": "Resim kaplanırken yüzey turkuaz çizgilerden kesilir."
   },
   "welcome": {
     "title": "Nereden başlayalım?",

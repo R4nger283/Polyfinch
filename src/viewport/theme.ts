@@ -19,6 +19,8 @@ const THEME_VARIABLES = {
   cage: ['--viewport-cage', '#6b9083'],
   /** Edges that are marked as sharp. */
   sharp: ['--viewport-sharp', '#8a5cf0'],
+  /** Edges at which the surface is cut open for a picture. */
+  seam: ['--viewport-seam', '#12c4c4'],
   selection: ['--viewport-selection', '#ff9d42'],
   handle: ['--viewport-handle', '#a9b4c0'],
   /** Where the front of a face looks. */
@@ -56,6 +58,7 @@ export function readTheme(element: Element): ViewportTheme {
     meshLine: read(THEME_VARIABLES.meshLine),
     cage: read(THEME_VARIABLES.cage),
     sharp: read(THEME_VARIABLES.sharp),
+    seam: read(THEME_VARIABLES.seam),
     selection: read(THEME_VARIABLES.selection),
     handle: read(THEME_VARIABLES.handle),
     direction: read(THEME_VARIABLES.direction),

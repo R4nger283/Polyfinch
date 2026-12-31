@@ -22,7 +22,7 @@ interface EditPropertiesProps {
 export function EditProperties({ session, edited, object, context }: EditPropertiesProps) {
   const { t } = useTranslation();
   const { language, level, lengthUnit } = useUi((state) => state.settings);
-  const { kind, selected, openEdges, sharpEdges, boundsMin, boundsMax } = edited;
+  const { kind, selected, openEdges, sharpEdges, seamEdges, boundsMin, boundsMax } = edited;
   const room = boundsMin && boundsMax?.map((max, axis) => max - (boundsMin[axis] ?? 0));
   const unit = pickLengthUnit(Math.max(...(room ?? [0])), lengthUnit);
   const counts = [
@@ -77,6 +77,12 @@ export function EditProperties({ session, edited, object, context }: EditPropert
             {t('editing.sharpEdges', { count: sharpEdges })}
           </strong>{' '}
           <span className="text-soft">{t('editing.sharpEdgesHelp')}</span>
+        </p>
+      )}
+      {seamEdges > 0 && (
+        <p data-tutorial-id="edit.seamEdges" className="seam-edges">
+          <strong className="font-semibold">{t('editing.seamEdges', { count: seamEdges })}</strong>{' '}
+          <span className="text-soft">{t('editing.seamEdgesHelp')}</span>
         </p>
       )}
       <ToolGroup title={t('editing.selecting')} group="selecting" context={context} />

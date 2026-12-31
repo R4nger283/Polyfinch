@@ -7,12 +7,14 @@ use super::topology::Topology;
 use super::uvs::{self, Faces, Origin, Written};
 use crate::coat::Coat;
 use crate::error::CoreError;
-use crate::mesh::{EdgeLook, FaceLook, Look, MeshData, MeshError, look_in, sides};
+use crate::mesh::{
+    EdgeMark, FaceLook, MarkedEdge, MeshData, MeshError, mark_in, sides, sort_marks,
+};
 
 /// Starts with all points of the old mesh and none of its faces and edges. Points that nothing
 /// uses any more disappear at the end, except those that stood alone before.
 ///
-/// Edges that are marked as sharp or soft stay so by themselves if both of their points stay. A
+/// Edges that are marked as sharp, soft or a seam stay so by themselves if both of their points stay. A
 /// tool has to say where its new points come from ([`Draft::add_copy`], [`Draft::add_point_on`]);
 /// with [`Draft::add_point`] the marks end there, and the edges go by their angle. From the same
 /// answers the new faces learn which part of a picture they show (`uvs.rs`), and the new points
@@ -26,9 +28,11 @@ pub(crate) struct Draft<'a> {
     edges: Vec<[u32; 2]>,
     /// Alone in the old mesh and wanted in the new one.
     alone: HashSet<u32>,
-    /// Edges that look sharp or soft whatever their angle is, between points of the old mesh.
-    looks: Vec<EdgeLook>,
-    /// Where the added points come from; empty if no edge has a look, no face a picture and no
+    /// What is said about edges between points of the old mesh.
+    marks: Vec<MarkedEdge>,
+    /// The same for edges that are new, between points of this one.
+    new_marks: Vec<MarkedEdge>,
+    /// Where the added points come from; empty if no edge has a mark, no face a picture and no
     /// point paint.
     origins: Vec<Origin>,
     has_origins: bool,
@@ -54,8 +58,9 @@ impl<'a> Draft<'a> {
             face_looks: Vec::with_capacity(mesh.face_count()),
             edges: vec![],
             alone: (0..mesh.point_count() as u32).filter(is_alone).collect(),
-            looks: mesh.edge_looks().to_vec(),
-            has_origins: !mesh.edge_looks().is_empty()
+            marks: mesh.edge_marks().to_vec(),
+            new_marks: vec![],
+            has_origins: !mesh.edge_marks().is_empty()
                 || !mesh.uvs().is_empty()
                 || !mesh.coats().is_empty(),
             origins: vec![],
@@ -128,51 +133,54 @@ impl<'a> Draft<'a> {
         self.points.len() as u32 - 1
     }
 
-    /// Several edges have become one, as if this had been the look of an old edge.
-    pub fn set_look(&mut self, a: u32, b: u32, look: Look) {
-        self.looks.push(([a.min(b), a.max(b)], look));
+    /// Several edges have become one, as if this had been said about an old edge.
+    pub fn set_mark(&mut self, a: u32, b: u32, mark: EdgeMark) {
+        self.marks.push(([a.min(b), a.max(b)], mark));
+    }
+
+    /// For an edge that no old one stands for.
+    pub fn mark_new(&mut self, a: u32, b: u32, mark: EdgeMark) {
+        self.new_marks.push(([a.min(b), a.max(b)], mark));
     }
 
     /// For edges in whose place something else comes.
-    pub fn forget_look(&mut self, [a, b]: [u32; 2]) {
-        self.looks.retain(|(edge, _)| *edge != [a.min(b), a.max(b)]);
+    pub fn forget_mark(&mut self, [a, b]: [u32; 2]) {
+        self.marks.retain(|(edge, _)| *edge != [a.min(b), a.max(b)]);
     }
 
     /// Call it if old points move into others: `target` names for each the one that stays.
-    pub fn merge_looks(&mut self, target: &[u32]) {
-        for (edge, _) in &mut self.looks {
+    pub fn merge_marks(&mut self, target: &[u32]) {
+        for (edge, _) in &mut self.marks {
             let [a, b] = edge.map(|point| target[point as usize]);
             *edge = [a.min(b), a.max(b)];
         }
-        self.looks.retain(|([a, b], _)| a != b);
+        self.marks.retain(|([a, b], _)| a != b);
     }
 
-    /// Edges that are still there, that have been cut or copied look as before; all others have
-    /// no look of their own.
-    fn edge_looks(&mut self) -> Vec<EdgeLook> {
-        if self.looks.is_empty() {
+    /// Edges that are still there, that have been cut or copied are marked as before, all others
+    /// not at all.
+    fn edge_marks(&mut self) -> Vec<MarkedEdge> {
+        if self.marks.is_empty() {
             return vec![];
         }
-        // Of two edges that have become one, the sharp one counts.
-        self.looks.sort_unstable();
-        self.looks.dedup_by_key(|(edge, _)| *edge);
+        sort_marks(&mut self.marks);
         let old_count = self.old.mesh.point_count();
         let mut is_end = vec![false; old_count];
-        for &point in self.looks.iter().flat_map(|(edge, _)| edge) {
+        for &point in self.marks.iter().flat_map(|(edge, _)| edge) {
             is_end[point as usize] = true;
         }
         let origin = |point| self.origin(point);
-        let look = |[a, b]: [u32; 2]| match (origin(a), origin(b)) {
+        let mark = |[a, b]: [u32; 2]| match (origin(a), origin(b)) {
             (Origin::Copy(a), Origin::Copy(b)) => {
                 let is_known = is_end[a as usize] && is_end[b as usize];
-                is_known.then(|| look_in(&self.looks, a, b)).flatten()
+                is_known.then(|| mark_in(&self.marks, a, b)).flatten()
             }
             (Origin::On(edge), Origin::Copy(end)) | (Origin::Copy(end), Origin::On(edge)) => {
                 let is_part = edge.contains(&end);
-                is_part.then(|| look_in(&self.looks, edge[0], edge[1]))?
+                is_part.then(|| mark_in(&self.marks, edge[0], edge[1]))?
             }
             (Origin::On(edge), Origin::On(other)) if edge == other => {
-                look_in(&self.looks, edge[0], edge[1])
+                mark_in(&self.marks, edge[0], edge[1])
             }
             _ => None,
         };
@@ -181,7 +189,7 @@ impl<'a> Draft<'a> {
             _ => &[],
         });
         let edges = faces.flat_map(sides);
-        edges.filter_map(|edge| Some((edge, look(edge)?))).collect()
+        edges.filter_map(|edge| Some((edge, mark(edge)?))).collect()
     }
 
     fn origin(&self, point: u32) -> Origin {
@@ -273,7 +281,7 @@ impl<'a> Draft<'a> {
     }
 
     pub fn finish(mut self) -> Result<Finished, CoreError> {
-        let mut looks = self.edge_looks();
+        let mut marks = self.edge_marks();
         let uvs = self.uvs();
         let coats = self.coats();
         let mut used = vec![false; self.points.len()];
@@ -281,6 +289,8 @@ impl<'a> Draft<'a> {
         for &point in self.corners.iter().chain(edges).chain(&self.alone) {
             used[point as usize] = true;
         }
+        let new_marks = self.new_marks.into_iter();
+        marks.extend(new_marks.filter(|(edge, _)| edge.iter().all(|&it| used[it as usize])));
         let mut count = 0;
         let points: Vec<_> = used
             .iter()
@@ -307,10 +317,12 @@ impl<'a> Draft<'a> {
         )?;
         let mesh = mesh.with_loose_edges(edges.collect())?;
         let mesh = mesh.with_face_looks(self.face_looks)?;
-        for (edge, _) in &mut looks {
+        for (edge, _) in &mut marks {
             *edge = edge.map(|point| number(&point));
         }
-        let mesh = mesh.with_edge_looks(looks)?.with_uvs(uvs)?;
+        let mesh = mesh
+            .with_edge_marks(marks)?
+            .with_uvs_laid(uvs, self.old.mesh.laid())?;
         let mesh = mesh.with_coats(coats.collect())?;
         Ok(Finished { mesh, points })
     }
@@ -392,7 +404,7 @@ mod tests {
 
     #[test]
     fn edges_keep_their_look_when_they_are_cut_or_copied() {
-        use Look::{Sharp, Soft};
+        use crate::mesh::Look::{Sharp, Soft};
         let places = (0..4).map(|i| [i as f32, 0.0, 0.0]).collect();
         let mesh = MeshData::new(places, vec![0, 4], vec![0, 1, 2, 3]).unwrap();
         let looks = vec![([0, 1], Sharp), ([2, 3], Soft), ([0, 3], Sharp)];
@@ -408,11 +420,11 @@ mod tests {
         draft.push(&[2, 3, copies[1], copies[0]], FaceLook::CURVED);
         // Nothing here was an edge before.
         draft.push(&[cut[0], new, copies[0]], FaceLook::CURVED);
-        draft.forget_look([3, 0]);
+        draft.forget_mark([3, 0]);
         let finished = draft.finish().unwrap();
         assert_eq!(finished.point(new), Some(8));
         assert_eq!(
-            finished.mesh.edge_looks(),
+            finished.mesh.edge_looks().collect::<Vec<_>>(),
             [
                 ([0, 4], Sharp),
                 ([1, 5], Sharp),
@@ -425,15 +437,16 @@ mod tests {
 
     #[test]
     fn edges_that_become_one_are_sharp_if_one_of_them_was() {
-        use Look::{Sharp, Soft};
+        use crate::mesh::Look::{Sharp, Soft};
         let mesh = MeshData::new(vec![[0.0; 3]; 5], vec![0, 3, 6], vec![0, 1, 2, 3, 4, 2]);
         let looks = vec![([0, 1], Soft), ([3, 4], Sharp), ([1, 2], Soft)];
         let mesh = mesh.unwrap().with_edge_looks(looks).unwrap();
         let topology = Topology::of(&mesh);
         let mut draft = Draft::new(&topology);
-        draft.merge_looks(&[0, 1, 2, 0, 1]);
+        draft.merge_marks(&[0, 1, 2, 0, 1]);
         draft.push(&[0, 1, 2], FaceLook::CURVED);
         let mesh = draft.finish().unwrap().mesh;
-        assert_eq!(mesh.edge_looks(), [([0, 1], Sharp), ([1, 2], Soft)]);
+        let looks: Vec<_> = mesh.edge_looks().collect();
+        assert_eq!(looks, [([0, 1], Sharp), ([1, 2], Soft)]);
     }
 }

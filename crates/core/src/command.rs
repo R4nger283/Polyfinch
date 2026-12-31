@@ -16,8 +16,8 @@ use crate::clip::{Clip, Geometry};
 use crate::document::{Document, GroupId, ImageId, MAX_NAME_LENGTH, Object, ObjectId, ObjectName};
 use crate::edit::{
     self, AxisSide, BisectKeep, Combining, ElementKind, ElementTrait, Elements, ExtrudeWay,
-    KnifePlace, MergeAt, OriginAt, Repair, SelectBy, SelectHow, SimilarBy, Soft, Stroke,
-    TriangleWay,
+    KnifePlace, MergeAt, OriginAt, Rearrangement, Repair, SelectBy, SelectHow, SimilarBy, Soft,
+    Stroke, TriangleWay,
 };
 use crate::error::CoreError;
 use crate::frames::{self, Around, Axes};
@@ -34,7 +34,7 @@ use crate::surfaces::{self, Footing, Side};
 use crate::text::{self, Text, TextAlign, TextChange};
 use crate::texture::MapKind;
 use crate::transform::Transform;
-use crate::unwrap::{self, Layout};
+use crate::unwrap::{self, Layout, Task};
 
 /// i18n key of the default name for objects that are no ready-made shape.
 const UNNAMED: &str = "object.unnamed";
@@ -680,14 +680,25 @@ pub enum Command {
     },
     /// Lays the surface of whole objects out flat again, like a paper model that is unfolded, for
     /// the pictures on it. That happens by itself the first time; this is for a shape that has
-    /// changed much since. It is cut where it bends sharply or could not be laid flat, all at one
-    /// scale. The shape does not change. Works on their own geometry, below effects; linked copies
-    /// change along.
+    /// changed much since. It is cut at its seams (`mesh.setSeam`); one without any where it bends
+    /// sharply or could not be laid flat. All of it has one scale. A pattern on it stays as large
+    /// as it is, and any other picture covers all of it once if the layout is another one than
+    /// before. The shape does not change. Works on their own geometry, below effects; linked
+    /// copies change along.
     #[serde(rename = "object.unwrap")]
     UnwrapObjects {
         /// At least one.
         objects: Vec<ObjectId>,
         layout: Layout,
+    },
+    /// Puts the flat pieces of whole objects beside each other into one square, none on another, as
+    /// large and as they are turned now (`mesh.transformPlaces`). One without any is laid out first,
+    /// like with `object.unwrap`. Works on their own geometry, below effects; linked copies change
+    /// along.
+    #[serde(rename = "object.packPlaces")]
+    PackPlaces {
+        /// At least one.
+        objects: Vec<ObjectId>,
     },
     /// Divides the surface of whole objects evenly, so that there are points everywhere that can
     /// be painted (`object.paint`) or pulled. What looks curved also becomes rounder. Works on
@@ -1307,6 +1318,39 @@ pub enum Command {
         /// `false` makes the edges look round.
         sharp: bool,
     },
+    /// The surface is cut open at the selected edges when it is laid out flat for a picture
+    /// (`object.unwrap`), like a garment at its seams. With faces selected, their outline becomes a
+    /// seam, so that they become a piece of their own. A shape with seams is cut there and nowhere
+    /// else; only where they do not open it yet, like one edge in the middle of a closed body, it
+    /// is cut by its shape as well. If it has been laid out before, it is laid out again. Only if
+    /// somebody has put the pieces where they are (`mesh.transformPlaces`, or another program),
+    /// they stay there until the next `object.unwrap`.
+    #[serde(rename = "mesh.setSeam")]
+    SetSeam {
+        /// `false` takes the marks away.
+        is_seam: bool,
+    },
+    /// Changes where the selected faces lie in the picture on them: first the size, then the turn,
+    /// then the place, all of them together around the middle of their box there. Faces beside them
+    /// stay where they are in it, so whole pieces between seams are usually meant. The shape does
+    /// not change.
+    #[serde(rename = "mesh.transformPlaces")]
+    TransformPlaces {
+        /// To the right and upwards in the picture. In metres on the surface, or in sides of the
+        /// square if the layout is one (`object.unwrap`).
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional, as = "Option<[f32; 2]>"))]
+        offset: [f32; 2],
+        /// To the left, in radians.
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional, as = "Option<f32>"))]
+        angle: f32,
+        /// How many times as wide and as high, from 0.001 to 1000. The picture on the surface gets
+        /// smaller where this is larger than 1.
+        #[serde(default = "edit::as_large")]
+        #[cfg_attr(test, ts(optional, as = "Option<[f32; 2]>"))]
+        factor: [f32; 2],
+    },
     /// Moves the selected faces into a new object at the same place.
     #[serde(rename = "mesh.separate")]
     SeparateFaces {},
@@ -1382,6 +1426,7 @@ impl Command {
             Self::PaintPoints { .. } => "object.paint",
             Self::PaintObjectsSaved { .. } => "object.setSavedMaterial",
             Self::UnwrapObjects { .. } => "object.unwrap",
+            Self::PackPlaces { .. } => "object.packPlaces",
             Self::RefineObjects { .. } => "object.refine",
             Self::RepairObjects { .. } => "object.repair",
             Self::AddModifier { .. } => "modifier.add",
@@ -1441,6 +1486,8 @@ impl Command {
             Self::TextureFaces { .. } => "mesh.setTexture",
             Self::PaintFacesSaved { .. } => "mesh.setSavedMaterial",
             Self::MarkSharp { .. } => "mesh.markSharp",
+            Self::SetSeam { .. } => "mesh.setSeam",
+            Self::TransformPlaces { .. } => "mesh.transformPlaces",
             Self::SeparateFaces {} => "mesh.separate",
             Self::SetSelection { .. } => "selection.set",
         }
@@ -1649,18 +1696,24 @@ impl Command {
     pub(crate) fn lays_out(
         &self,
         document: &Document,
-    ) -> Result<(BTreeSet<ObjectId>, Layout), CoreError> {
+    ) -> Result<(BTreeSet<ObjectId>, Task), CoreError> {
         let edited = || Ok::<_, CoreError>([document.editing()?.object]);
         let ids = match self {
             Self::UnwrapObjects { objects, layout } => {
                 let ids = document.without_cards(targets(document, objects)?)?;
-                return Ok((ids, *layout));
+                return Ok((ids, Task::LayOut(*layout)));
+            }
+            Self::PackPlaces { objects } => {
+                let ids = document.without_cards(targets(document, objects)?)?;
+                return Ok((ids, Task::Arrange));
             }
             Self::TextureObjects { objects, .. } => {
                 let ids = document.without_cards(targets(document, objects)?)?;
                 document.without_places(ids)?
             }
-            Self::TextureFaces { .. } => document.without_places(edited()?)?,
+            Self::TextureFaces { .. } | Self::TransformPlaces { .. } => {
+                document.without_places(edited()?)?
+            }
             Self::PaintObjectsSaved { objects, clip, .. } if clip.has_texture() => {
                 let ids = document.without_cards(targets(document, objects)?)?;
                 document.without_places(ids)?
@@ -1673,9 +1726,17 @@ impl Command {
                 document.without_places_for(*paint, ids)?
             }
             Self::PaintFaces { paint, .. } => document.without_places_for(*paint, edited()?)?,
+            Self::SetSeam { .. } => {
+                let [id] = edited()?;
+                let laid = document.mesh(document.object(id)?.mesh)?.laid();
+                let laid = laid.filter(|laid| !laid.by_hand);
+                let layout = laid.map_or(Layout::Pieces, |laid| laid.layout);
+                let ids = laid.map(|_| id).into_iter().collect();
+                return Ok((ids, Task::LayOut(layout)));
+            }
             _ => BTreeSet::new(),
         };
-        Ok((ids, Layout::Pieces))
+        Ok((ids, Task::LayOut(Layout::Pieces)))
     }
 
     fn change(&self, document: &mut Document) -> Result<(), CoreError> {
@@ -2030,9 +2091,9 @@ impl Command {
                 let ids = document.without_cards(targets(document, objects)?)?;
                 document.paint_objects_saved(&ids, clip, custom_name(name)?)?;
             }
-            Self::UnwrapObjects { .. } => {
-                let (ids, layout) = self.lays_out(document)?;
-                unwrap::lay_out(document, &ids, layout)?;
+            Self::UnwrapObjects { .. } | Self::PackPlaces { .. } => {
+                let (ids, task) = self.lays_out(document)?;
+                unwrap::lay_out(document, &ids, task)?;
             }
             Self::RefineObjects { .. } => {
                 if let Some((ids, spacing)) = self.refines(document)? {
@@ -2232,6 +2293,24 @@ impl Command {
             }
             Self::MarkSharp { sharp } => {
                 document.edit_mesh(|work| edit::mark_sharp(work, *sharp))?;
+            }
+            Self::SetSeam { is_seam } => {
+                document.edit_mesh(|work| edit::mark_seams(work, *is_seam))?;
+                let (ids, task) = self.lays_out(document)?;
+                unwrap::lay_out(document, &ids, task)?;
+            }
+            Self::TransformPlaces {
+                offset,
+                angle,
+                factor,
+            } => {
+                let rearrangement = Rearrangement {
+                    offset: *offset,
+                    angle: *angle,
+                    factor: *factor,
+                };
+                document.lay_out_first(document.editing()?.object)?;
+                document.edit_mesh(|work| edit::rearrange_places(work, rearrangement))?;
             }
             Self::SeparateFaces {} => edit::separate(document)?,
             Self::SetSelection { objects } => {

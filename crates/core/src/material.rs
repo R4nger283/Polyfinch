@@ -533,6 +533,32 @@ impl Document {
         Ok(Some(self.find_or_add_material(&material)))
     }
 
+    /// What each slot of an object looks like from now on. Other objects with the same materials
+    /// keep them.
+    pub(crate) fn change_looks(
+        &mut self,
+        id: ObjectId,
+        new: impl Fn(&Self, u16, MaterialLook) -> Result<MaterialLook, CoreError>,
+    ) -> Result<(), CoreError> {
+        let object = self.object(id)?;
+        let mut slots = object.palette.slots(self.mesh(object.mesh)?);
+        for (number, slot) in (0_u16..).zip(&mut slots) {
+            let Some(before) = *slot else {
+                continue;
+            };
+            let look = self.material(before)?.look;
+            let new = new(self, number, look)?;
+            if new != look {
+                *slot = self.painted(None, Paint::Look(new))?;
+            }
+        }
+        let palette = Palette::from(slots);
+        if self.object(id)?.palette != palette {
+            self.object_mut(id)?.palette = palette;
+        }
+        Ok(())
+    }
+
     /// Whole objects. Their geometry stays as it is, so linked copies keep their own colours.
     pub(crate) fn paint_objects(
         &mut self,

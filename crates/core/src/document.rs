@@ -20,6 +20,7 @@ use crate::sharing::{Meshes, share_equal};
 use crate::table::Table;
 use crate::text::{self, Text};
 use crate::transform::Transform;
+use crate::unwrap::Layout;
 
 /// In characters, for names given by the user or found in an imported file.
 pub(crate) const MAX_NAME_LENGTH: usize = 100;
@@ -163,6 +164,11 @@ pub struct ObjectInfo {
     /// Bounds of the source, before the transform.
     pub source_min: [f32; 3],
     pub source_max: [f32; 3],
+    /// How its surface has been laid out for a picture; not there if it has not. In a square the
+    /// measures of a picture are shares of that square, otherwise they are metres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub layout: Option<Layout>,
     /// What its faces are painted with, by their slots, also the edited ones: those of the source
     /// come first. Empty when everything is plain.
     pub materials: Palette,
@@ -792,7 +798,8 @@ impl Document {
         let info = |(&id, object): (&ObjectId, &Arc<Object>)| {
             let Evaluated { id: mesh_id, mesh } = self.evaluated(id)?;
             let local = mesh.bounds().unwrap_or_default();
-            let source = self.mesh(object.mesh)?.bounds().unwrap_or_default();
+            let edited = self.mesh(object.mesh)?;
+            let source = edited.bounds().unwrap_or_default();
             let bounds = object.transform.apply_to_bounds(local);
             let size = local.size();
             let count = |count: usize| match object.image {
@@ -818,6 +825,7 @@ impl Document {
                 source_id: object.mesh,
                 source_min: source.min,
                 source_max: source.max,
+                layout: edited.laid().map(|laid| laid.layout),
                 materials: self.palette_of(id)?.clone(),
                 modifiers: modifiers.collect(),
                 image: object.image,

@@ -76,6 +76,8 @@
     "lookWider": "Look wider",
     "fewPoints": "The points of this object are far apart, and the paint spreads between them. Divide it more finely to see where the brush has been.",
     "refine": "Divide more finely",
+    "seamsWait": "The seams have changed, but the surface is laid out as before: its pieces were placed by hand or came with the model.",
+    "layOutAnew": "Lay out again",
     "wrongMode": {
       "edit": "{{name}} is for the parts of an object. Start editing that object first.",
       "object": "{{name}} is for whole objects. Finish editing first."
@@ -768,6 +770,36 @@
       "description": "The selected edges are no longer sharp; the smooth surface goes on across them.",
       "blender": "Clear Sharp"
     },
+    "markSeam": {
+      "name": "Make Seam",
+      "description": "The selected edges become seams: when a picture is put on, the surface is cut there and laid out flat. Where the seams are not enough, the program cuts the rest. With faces selected, their outline becomes one. The shape does not change.",
+      "blender": "Mark Seam"
+    },
+    "clearSeam": {
+      "name": "Clear Seam",
+      "description": "The selected edges are no longer seams. If an object has none left, the program chooses where to cut it.",
+      "blender": "Clear Seam"
+    },
+    "unwrapPanel": {
+      "name": "Texture Layout",
+      "description": "Shows the surface laid out flat on top of its picture. There you move, turn and resize its pieces, and the model changes at the same time.",
+      "blender": "UV Editor"
+    },
+    "layOutSquare": {
+      "name": "Lay Out Side by Side",
+      "description": "Lays the surface out flat and puts all pieces beside each other on one picture. If it has seams, it is cut there. Pieces that you have moved by hand are laid out again as well.",
+      "blender": "Smart UV Project"
+    },
+    "packPlaces": {
+      "name": "Arrange Pieces",
+      "description": "Puts the pieces beside each other so that none lies on another. Their sizes and turns stay as they are to each other.",
+      "blender": "Pack Islands"
+    },
+    "layOutPieces": {
+      "name": "Lay Out Stacked",
+      "description": "Lays the surface out flat and puts every piece at the same place. For patterns that repeat, like bricks or wood: the pattern is as large on every piece.",
+      "blender": "Cube Projection"
+    },
     "fixFacing": {
       "name": "Fix Direction",
       "description": "Turns faces outwards that are inside out and look pink. Nothing has to be selected.",
@@ -944,7 +976,7 @@
       "blender": "Eyedropper"
     },
     "paintBrush": {
-      "name": "Paint with a Brush",
+      "name": "Paint Brush",
       "description": "Drag over the object: it gets painted where the brush goes. Hold Ctrl to take paint off.",
       "blender": "Vertex Paint"
     },
@@ -1003,7 +1035,8 @@
       "makeUnique": "Making the shape independent",
       "setMaterial": "Color",
       "setSmooth": "Surface look",
-      "smoothByAngle": "Smooth by angle"
+      "smoothByAngle": "Smooth by angle",
+      "packPlaces": "Arranging the pieces"
     },
     "text": {
       "add": "Adding a text",
@@ -1088,7 +1121,9 @@
       "setTexture": "Putting a picture on",
       "setSavedMaterial": "Using your own material",
       "markSharp": "Edge sharpness",
-      "separate": "Separating"
+      "setSeam": "Seams",
+      "separate": "Separating",
+      "transformPlaces": "Moving a piece on the picture"
     },
     "image": {
       "add": "Adding a picture",
@@ -1930,6 +1965,19 @@
     "changeMap": "Change the picture: {{map}}",
     "removeMap": "Remove the picture: {{map}}"
   },
+  "unwrap": {
+    "close": "Close Texture Layout",
+    "showAll": "Show all",
+    "canvas": "The surface laid out flat. The arrow keys move the selected pieces.",
+    "none": "The surface of this object has not been laid out yet. Choose a layout; putting a picture on it does that by itself, too.",
+    "square_one": "{{count}} piece on one picture.",
+    "square_other": "{{count}} pieces beside each other on one picture.",
+    "pieces_one": "{{count}} piece. The pattern repeats on it.",
+    "pieces_other": "{{count}} pieces on top of each other: the pattern begins at the same place on all of them. To see each of them, press Lay Out Side by Side.",
+    "placed_one": "{{count}} piece, where it was placed by hand or came with the model.",
+    "placed_other": "{{count}} pieces, where they were placed by hand or came with the model.",
+    "help": "Click a piece and drag it. Its corners resize it, the round handle turns it. Shift selects several, and clicking again takes the one below."
+  },
   "shapeSections": {
     "title": "Ready parts and your own",
     "home": "Home",
@@ -2484,7 +2532,10 @@
     "openEdgesHelp": "The surface ends at the pink lines. If it is a hole, press Close Holes.",
     "sharpEdges_one": "{{count}} sharp edge.",
     "sharpEdges_other": "{{count}} sharp edges.",
-    "sharpEdgesHelp": "A smooth surface ends at the violet lines."
+    "sharpEdgesHelp": "A smooth surface ends at the violet lines.",
+    "seamEdges_one": "{{count}} seam edge.",
+    "seamEdges_other": "{{count}} seam edges.",
+    "seamEdgesHelp": "When a picture is put on, the surface is cut at the turquoise lines."
   },
   "welcome": {
     "title": "Where shall we start?",

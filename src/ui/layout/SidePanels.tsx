@@ -19,6 +19,7 @@ import {
 } from '../scene/useSessionValue';
 import { useUi } from '../state/store';
 import type { ToolContext } from '../tools/registry';
+import { UnwrapPanel } from '../unwrap/UnwrapPanel';
 
 interface SidePanelsProps {
   session: CoreSession;
@@ -46,16 +47,20 @@ export function SidePanels({ session, context }: SidePanelsProps) {
   }, [editedId]);
   const historyIsOpen = useUi((state) => !state.closedPanels.includes('history'));
   const isCheckingPrint = useUi((state) => state.isCheckingPrint);
+  const unwrapIsOpen = useUi((state) => state.unwrapIsOpen);
+  const showsUnwrap = unwrapIsOpen && level === 'advanced' && edited !== null;
   const isOpen = useUi((state) => state.sideIsOpen);
   return (
     // Hidden, not gone: what is open in it, and how far it was scrolled, is still there later.
     <aside
       aria-label={t('panel.label')}
       hidden={!isOpen}
-      className="flex w-68 shrink-0 flex-col gap-1"
+      // A picture needs more room than numbers do, where there is some.
+      className={`flex w-68 shrink-0 flex-col gap-1 ${showsUnwrap ? 'min-[1500px]:w-96' : ''}`}
     >
       <div className="flex min-h-0 grow scrollbar-thin flex-col gap-1 overflow-y-auto">
         {isCheckingPrint && context && <PrintPanel context={context} />}
+        {showsUnwrap && context && <UnwrapPanel context={context} />}
         <Panel
           id="scene"
           nameKey="panel.scene.name"

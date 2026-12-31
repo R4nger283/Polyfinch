@@ -93,8 +93,7 @@ fn rims_and_sharp_lines_keep_their_shape() {
     let new = made(fewer(0.05), &marked);
     let length: f32 = new
         .edge_looks()
-        .iter()
-        .map(|&([a, b], _)| {
+        .map(|([a, b], _)| {
             let [a, b] = [a, b].map(|it| new.points()[it as usize]);
             assert!(a[0].abs() < 1e-5 && b[0].abs() < 1e-5);
             (a[1] - b[1]).abs()

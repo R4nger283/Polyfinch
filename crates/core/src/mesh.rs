@@ -8,6 +8,7 @@ use crate::coat::{BARE, Coat, cleaned, mixed, over};
 use crate::edit::Links;
 use crate::material::Color;
 use crate::text::Text;
+use crate::unwrap::Laid;
 
 /// Compact mesh storage: what the document keeps and what display code reads.
 ///
@@ -36,10 +37,12 @@ pub struct MeshData {
     /// One more than the highest of them.
     slot_count: usize,
     /// Edges of faces with a look of their own: the lower point first, sorted, each once.
-    edge_looks: Arc<Vec<EdgeLook>>,
+    edge_marks: Arc<Vec<MarkedEdge>>,
     /// For every corner its place in the picture that a face may show: 0 to 1 is once across it,
     /// from the left and from below. Empty when nobody has laid it out.
     uvs: Arc<Vec<[f32; 2]>>,
+    /// How these places have come about. `None` if there are none.
+    laid: Option<Laid>,
     /// For every point what has been painted there by hand. Empty when nothing has.
     coats: Arc<Vec<Coat>>,
     /// What it was written from. Every other change makes it a shape like any other, so all that
@@ -61,6 +64,7 @@ impl PartialEq for MeshData {
         same(&self.points, &other.points)
             && self.has_same_parts(other)
             && self.looks_like(other)
+            && self.laid == other.laid
             && self.text == other.text
     }
 }
@@ -86,6 +90,74 @@ pub enum Look {
 
 /// An edge, as the two points that it joins, and its look.
 pub type EdgeLook = ([u32; 2], Look);
+
+/// Everything that can be said about an edge. Tools carry it along as a whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct EdgeMark {
+    /// `None` if the angle decides.
+    pub look: Option<Look>,
+    /// The surface is cut open here when it is laid out flat for a picture (`unwrap.rs`).
+    pub is_seam: bool,
+}
+
+/// An edge, as the two points that it joins, and what is said about it.
+pub type MarkedEdge = ([u32; 2], EdgeMark);
+
+impl From<Look> for EdgeMark {
+    fn from(look: Look) -> Self {
+        Self {
+            look: Some(look),
+            is_seam: false,
+        }
+    }
+}
+
+impl EdgeMark {
+    pub(crate) const SEAM: Self = Self {
+        look: None,
+        is_seam: true,
+    };
+
+    /// For two edges that have become one: sharp if one of them was.
+    pub(crate) fn joined(self, other: Self) -> Self {
+        Self {
+            look: self.look.into_iter().chain(other.look).min(),
+            is_seam: self.is_seam || other.is_seam,
+        }
+    }
+
+    /// The same, but where the looks differ this one counts.
+    pub(crate) fn or(self, other: Self) -> Self {
+        Self {
+            look: self.look.or(other.look),
+            is_seam: self.is_seam || other.is_seam,
+        }
+    }
+
+    /// For edges in a row that have become one: only what is said about all of them.
+    pub(crate) fn in_common(self, other: Self) -> Self {
+        Self {
+            look: self.look.filter(|_| self.look == other.look),
+            is_seam: self.is_seam && other.is_seam,
+        }
+    }
+
+    pub(crate) fn says_nothing(self) -> bool {
+        self == Self::default()
+    }
+}
+
+/// Sorts them, and joins those of the same edge.
+pub(crate) fn sort_marks(marks: &mut Vec<MarkedEdge>) {
+    marks.sort_unstable();
+    marks.dedup_by(|(edge, mark), (kept, all)| {
+        let is_same = edge == kept;
+        if is_same {
+            *all = all.joined(*mark);
+        }
+        is_same
+    });
+}
 
 /// How a face is shown. Whoever makes a face says where it has this from: a tool that asks its
 /// neighbours for one half of it and forgets the other does not compile.
@@ -245,8 +317,9 @@ impl MeshData {
             smooth: Arc::default(),
             slots: Arc::default(),
             slot_count: 1,
-            edge_looks: Arc::default(),
+            edge_marks: Arc::default(),
             uvs: Arc::default(),
+            laid: None,
             coats: Arc::default(),
             text: None,
             links: KnownLinks::default(),
@@ -328,31 +401,69 @@ impl MeshData {
             .with_slots(slots)
     }
 
-    /// Edges that look sharp or soft whatever the angle there is, in any order. Those that no
-    /// face has are left out; one that comes twice is sharp if it is said once.
-    pub fn with_edge_looks(mut self, looks: Vec<EdgeLook>) -> Result<Self, MeshError> {
-        let mut looks: Vec<_> = looks
-            .into_iter()
-            .map(|([a, b], look)| ([a.min(b), a.max(b)], look))
-            .collect();
-        looks.sort_unstable();
-        looks.dedup_by_key(|(edge, _)| *edge);
-        let is_wrong = |([a, b], _): &EdgeLook| a == b || *b as usize >= self.points.len();
-        if let Some(number) = looks.iter().position(is_wrong) {
+    /// Everything that is said about its edges, in any order. Those that no face has are left out;
+    /// one that comes twice is sharp if it is said once, and a seam likewise.
+    pub fn with_edge_marks(mut self, marks: Vec<MarkedEdge>) -> Result<Self, MeshError> {
+        let sorted = |([a, b], mark): MarkedEdge| ([a.min(b), a.max(b)], mark);
+        let mut marks: Vec<_> = marks.into_iter().map(sorted).collect();
+        sort_marks(&mut marks);
+        marks.retain(|(_, mark)| !mark.says_nothing());
+        let is_wrong = |([a, b], _): &MarkedEdge| a == b || *b as usize >= self.points.len();
+        if let Some(number) = marks.iter().position(is_wrong) {
             return Err(MeshError::WrongLook { number });
         }
-        let mut exists = self.are_edges_of_faces(&looks).into_iter();
-        looks.retain(|_| exists.next() == Some(true));
-        self.edge_looks = Arc::new(looks);
+        let mut exists = self.are_edges_of_faces(&marks).into_iter();
+        marks.retain(|_| exists.next() == Some(true));
+        self.edge_marks = Arc::new(marks);
         self.text = None;
         Ok(self)
     }
 
-    /// Where the corners are in a picture: one place for each of them, or none at all.
+    /// Edges that look sharp or soft whatever the angle there is; all others go by their angle.
+    /// Seams stay.
+    pub fn with_edge_looks(self, looks: Vec<EdgeLook>) -> Result<Self, MeshError> {
+        let looks = looks.into_iter().map(|(edge, look)| (edge, look.into()));
+        let seams = self.seams().map(|edge| (edge, EdgeMark::SEAM));
+        let marks = looks.chain(seams).collect();
+        self.with_edge_marks(marks)
+    }
+
+    /// Edges at which the surface is cut open when it is laid out, and no others. Looks stay.
+    pub fn with_seams(self, seams: Vec<[u32; 2]>) -> Result<Self, MeshError> {
+        let seams = seams.into_iter().map(|edge| (edge, EdgeMark::SEAM));
+        let looks = self.edge_looks().map(|(edge, look)| (edge, look.into()));
+        let marks = looks.chain(seams).collect();
+        self.with_edge_marks(marks)
+    }
+
+    /// Where the corners are in a picture: one place for each of them, or none at all. For places
+    /// of which nobody knows how they have come about; what is made of a mesh that has some goes
+    /// on with [`with_uvs_laid`](Self::with_uvs_laid).
     pub fn with_uvs(mut self, uvs: Vec<[f32; 2]>) -> Result<Self, MeshError> {
+        self.laid = Laid::seen(&uvs);
         self.uvs = Arc::new(uvs);
         self.validate_uvs()?;
         Ok(self)
+    }
+
+    /// The same if that is known. Without any places there is nothing to know.
+    pub(crate) fn with_uvs_laid(
+        self,
+        uvs: Vec<[f32; 2]>,
+        laid: Option<Laid>,
+    ) -> Result<Self, MeshError> {
+        let mut mesh = self.with_uvs(uvs)?;
+        mesh.laid = mesh.laid.map(|seen| laid.unwrap_or(seen));
+        Ok(mesh)
+    }
+
+    /// Somebody has put the pieces where they are.
+    pub(crate) fn laid_by_hand(mut self) -> Self {
+        self.laid = self.laid.map(|laid| Laid {
+            by_hand: true,
+            ..laid
+        });
+        self
     }
 
     /// What has been painted on each point, or nothing at all.
@@ -386,19 +497,19 @@ impl MeshData {
     }
 
     /// For sorted ones whose points exist: whether a face has that edge.
-    fn are_edges_of_faces(&self, looks: &[EdgeLook]) -> Vec<bool> {
-        let mut found = vec![false; looks.len()];
-        if looks.is_empty() {
+    fn are_edges_of_faces(&self, marks: &[MarkedEdge]) -> Vec<bool> {
+        let mut found = vec![false; marks.len()];
+        if marks.is_empty() {
             return found;
         }
-        // Most edges have no look, and few points are enough to tell.
+        // Most edges have no mark, and few points are enough to tell.
         let mut is_end = vec![false; self.points.len()];
-        for &point in looks.iter().flat_map(|(edge, _)| edge) {
+        for &point in marks.iter().flat_map(|(edge, _)| edge) {
             is_end[point as usize] = true;
         }
         for side in self.faces().flat_map(sides) {
             if side.iter().all(|&point| is_end[point as usize])
-                && let Ok(number) = looks.binary_search_by_key(&side, |(edge, _)| *edge)
+                && let Ok(number) = marks.binary_search_by_key(&side, |(edge, _)| *edge)
             {
                 found[number] = true;
             }
@@ -492,13 +603,14 @@ impl MeshData {
             return Err(MeshError::SmoothMismatch);
         }
         let mut last = None;
-        for (number, &([a, b], _)) in self.edge_looks.iter().enumerate() {
-            if a >= b || b as usize >= self.points.len() || last >= Some([a, b]) {
+        for (number, &([a, b], mark)) in self.edge_marks.iter().enumerate() {
+            let is_edge = a < b && (b as usize) < self.points.len();
+            if !is_edge || last >= Some([a, b]) || mark.says_nothing() {
                 return Err(MeshError::WrongLook { number });
             }
             last = Some([a, b]);
         }
-        let exists = self.are_edges_of_faces(&self.edge_looks);
+        let exists = self.are_edges_of_faces(&self.edge_marks);
         match exists.iter().position(|exists| !exists) {
             None => Ok(()),
             Some(number) => Err(MeshError::WrongLook { number }),
@@ -574,26 +686,52 @@ impl MeshData {
         (0..self.face_count()).map(|face| self.face_look(face))
     }
 
-    /// Edges that look sharp or soft whatever the angle there is: the lower point first, in rising
-    /// order.
-    pub fn edge_looks(&self) -> &[EdgeLook] {
-        &self.edge_looks
+    /// Everything that is said about edges: the lower point first, in rising order. Whoever makes
+    /// a mesh out of this one carries it along.
+    pub fn edge_marks(&self) -> &[MarkedEdge] {
+        &self.edge_marks
+    }
+
+    pub(crate) fn edge_mark(&self, a: u32, b: u32) -> EdgeMark {
+        mark_in(&self.edge_marks, a, b).unwrap_or_default()
+    }
+
+    /// Edges that look sharp or soft whatever the angle there is, in the same order.
+    pub fn edge_looks(&self) -> impl Iterator<Item = EdgeLook> {
+        let marks = self.edge_marks.iter();
+        marks.filter_map(|&(edge, mark)| Some((edge, mark.look?)))
     }
 
     /// Those with one of the two looks.
     pub(crate) fn edges_that_look(&self, look: Look) -> impl Iterator<Item = [u32; 2]> {
-        let looks = self.edge_looks.iter();
-        looks.filter_map(move |&(edge, own)| (own == look).then_some(edge))
+        let looks = self.edge_looks();
+        looks.filter_map(move |(edge, own)| (own == look).then_some(edge))
     }
 
     /// `None` if the angle decides.
     pub fn edge_look(&self, a: u32, b: u32) -> Option<Look> {
-        look_in(&self.edge_looks, a, b)
+        self.edge_mark(a, b).look
+    }
+
+    /// Edges at which the surface is cut open when it is laid out, in the same order.
+    pub fn seams(&self) -> impl Iterator<Item = [u32; 2]> {
+        let marks = self.edge_marks.iter();
+        marks.filter_map(|&(edge, mark)| mark.is_seam.then_some(edge))
     }
 
     /// The places of all corners in a picture; empty if nobody has laid the mesh out.
     pub fn uvs(&self) -> &[[f32; 2]] {
         &self.uvs
+    }
+
+    /// How they have come about.
+    pub fn laid(&self) -> Option<Laid> {
+        self.laid
+    }
+
+    /// The same if nobody could see it: this has to be written down with the places.
+    pub(crate) fn laid_unseen(&self) -> Option<Laid> {
+        self.laid.filter(|_| self.laid != Laid::seen(&self.uvs))
     }
 
     /// Those of one face; none if the mesh has none.
@@ -676,7 +814,7 @@ impl MeshData {
     pub(crate) fn looks_like_below_paint(&self, other: &Self) -> bool {
         same(&self.smooth, &other.smooth)
             && same(&self.slots, &other.slots)
-            && same(&self.edge_looks, &other.edge_looks)
+            && same(&self.edge_marks, &other.edge_marks)
             && same(&self.uvs, &other.uvs)
     }
 
@@ -705,17 +843,17 @@ impl MeshData {
             + size(&self.loose_edges, other.map(|mesh| &mesh.loose_edges))
             + size(&self.smooth, other.map(|mesh| &mesh.smooth))
             + size(&self.slots, other.map(|mesh| &mesh.slots))
-            + size(&self.edge_looks, other.map(|mesh| &mesh.edge_looks))
+            + size(&self.edge_marks, other.map(|mesh| &mesh.edge_marks))
             + size(&self.uvs, other.map(|mesh| &mesh.uvs))
             + size(&self.coats, other.map(|mesh| &mesh.coats))
     }
 }
 
 /// In a sorted list.
-pub(crate) fn look_in(looks: &[EdgeLook], a: u32, b: u32) -> Option<Look> {
+pub(crate) fn mark_in(marks: &[MarkedEdge], a: u32, b: u32) -> Option<EdgeMark> {
     let edge = [a.min(b), a.max(b)];
-    let found = looks.binary_search_by_key(&edge, |(edge, _)| *edge);
-    found.ok().map(|number| looks[number].1)
+    let found = marks.binary_search_by_key(&edge, |(edge, _)| *edge);
+    found.ok().map(|number| marks[number].1)
 }
 
 /// The edges around a face, each with its lower point first.
@@ -840,7 +978,8 @@ mod tests {
         ];
         let marked = mesh().with_edge_looks(looks).unwrap();
         // 1 to 3 is no edge, and one that is both is sharp.
-        assert_eq!(marked.edge_looks(), [([0, 2], Sharp), ([2, 3], Soft)]);
+        let looks: Vec<_> = marked.edge_looks().collect();
+        assert_eq!(looks, [([0, 2], Sharp), ([2, 3], Soft)]);
         assert_eq!(marked.edge_look(2, 0), Some(Sharp));
         assert_eq!(marked.edge_look(0, 1), None);
         assert_eq!(marked.validate(), Ok(()));
@@ -860,12 +999,56 @@ mod tests {
             vec![([0, 2], Sharp), ([0, 2], Soft)],
             vec![([2, 9], Sharp)],
         ] {
+            let marks = looks.into_iter().map(|(edge, look)| (edge, look.into()));
             let mesh = MeshData {
-                edge_looks: Arc::new(looks),
+                edge_marks: Arc::new(marks.collect()),
                 ..mesh()
             };
             assert!(matches!(mesh.validate(), Err(MeshError::WrongLook { .. })));
         }
+    }
+
+    #[test]
+    fn seams_and_looks_do_not_disturb_each_other() {
+        use Look::{Sharp, Soft};
+        let mesh = || square(&[0, 3, 6], &[0, 1, 2, 0, 2, 3]).unwrap();
+        // 1 to 3 is no edge.
+        let cut = mesh().with_seams(vec![[2, 0], [3, 1], [0, 1]]).unwrap();
+        assert_eq!(cut.seams().collect::<Vec<_>>(), [[0, 1], [0, 2]]);
+        assert_eq!(cut.edge_looks().count(), 0);
+        assert_eq!(cut.validate(), Ok(()));
+        let looks = vec![([0, 2], Sharp), ([2, 3], Soft)];
+        let both = cut.clone().with_edge_looks(looks.clone()).unwrap();
+        assert_eq!(both.seams().count(), 2);
+        let look = Some(Sharp);
+        assert_eq!(
+            both.edge_mark(2, 0),
+            EdgeMark {
+                look,
+                is_seam: true
+            }
+        );
+        assert_eq!(both.clone().with_edge_looks(vec![]).unwrap(), cut);
+        let marked = mesh().with_edge_looks(looks).unwrap();
+        assert_eq!(both.with_seams(vec![]).unwrap(), marked);
+        // One that says nothing is none.
+        let nothing = vec![([0, 2], EdgeMark::default())];
+        assert_eq!(mesh().with_edge_marks(nothing).unwrap(), mesh());
+    }
+
+    #[test]
+    fn marks_of_edges_that_become_one() {
+        const SEAM: EdgeMark = EdgeMark::SEAM;
+        let [sharp, soft] = [Look::Sharp, Look::Soft].map(EdgeMark::from);
+        let sharp_seam = EdgeMark {
+            is_seam: true,
+            ..sharp
+        };
+        assert_eq!(soft.joined(SEAM).joined(sharp), sharp_seam);
+        assert_eq!((soft.or(sharp), SEAM.or(sharp)), (soft, sharp_seam));
+        assert_eq!(sharp_seam.in_common(sharp), sharp);
+        assert_eq!(sharp_seam.in_common(SEAM), SEAM);
+        assert!(sharp.in_common(soft).says_nothing());
     }
 
     #[test]

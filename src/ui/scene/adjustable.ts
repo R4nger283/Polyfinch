@@ -8,6 +8,7 @@ import {
   lengthIn,
   percent,
   pickLengthUnit,
+  plain,
   type LengthUnit,
   type Quantity,
 } from '../i18n/numbers';
@@ -280,6 +281,33 @@ export function adjustableValues(
         params: { ...params, factor: next },
       }));
       return [...values, ...softReach(command)];
+    }
+    case 'mesh.transformPlaces': {
+      const { params } = command;
+      const { offset = [0, 0], angle = 0, factor: size = [1, 1] } = params;
+      const across = (id: 'offset' | 'factor', pair: [number, number], quantity: Quantity) =>
+        ([0, 1] as const).map((index) => ({
+          ...{ id: `${id}.${index === 0 ? 'x' : 'y'}`, label: `field.${id}` as const, quantity },
+          axis: axes[index],
+          value: pair[index],
+          with: (value: number): Command => {
+            const next: [number, number] = [...pair];
+            next[index] = value;
+            return { ...command, params: { ...params, [id]: next } };
+          },
+        }));
+      return [
+        ...across('offset', offset, plain(language)),
+        {
+          ...{ id: 'angle', label: 'field.angle', quantity: degrees(language) },
+          value: (angle * 180) / Math.PI,
+          with: (value) => ({
+            ...command,
+            params: { ...params, angle: (value * Math.PI) / 180 },
+          }),
+        },
+        ...across('factor', size, factor(language)),
+      ];
     }
     case 'mesh.extrude': {
       const { params } = command;

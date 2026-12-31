@@ -14,6 +14,7 @@ export {
 } from './camera';
 export { fitPicture, type PictureUse } from './fitPicture';
 export { graphicsCard } from './graphicsCard';
+export { decodePicture } from './decode';
 export { asEdited } from './mirror';
 export { attachPull, type Pull } from './pull';
 export { roundLength } from './roundLength';

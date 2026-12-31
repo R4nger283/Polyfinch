@@ -442,6 +442,7 @@ pub(super) fn any_even_tool() -> impl Strategy<Value = Command> {
         1 => Just(Command::FlipFaces {}),
         1 => Just(Command::FixFacing {}),
         2 => any::<bool>().prop_map(|sharp| Command::MarkSharp { sharp }),
+        2 => any::<bool>().prop_map(|is_seam| Command::SetSeam { is_seam }),
     ]
 }
 

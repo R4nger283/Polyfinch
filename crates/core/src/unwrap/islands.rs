@@ -4,6 +4,9 @@
 //! Whether it can is known without trying: what cannot be flattened is the curvature inside of a
 //! piece (the part of the full turn that is missing around its points; Gauss). The wall of a
 //! cylinder has none and becomes one strip, a ball has a lot of it and becomes several pieces.
+//!
+//! None of this counts where somebody has marked seams that open the surface: then it is cut there
+//! and nowhere else. Only a sleeve is opened from one end to the other later on (`rings`).
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BinaryHeap};
@@ -11,6 +14,7 @@ use std::f64::consts::TAU;
 
 use glam::DVec3;
 
+use super::rings;
 use crate::edit::{Sets, Topology};
 
 /// A sharper bend is always a border: the cosine of 50 degrees. A wheel with eight sides is still
@@ -38,6 +42,8 @@ pub(super) struct Cut {
     /// For each edge whether the surface goes on across it in the picture. There may be a border
     /// within one piece, as along the wall of a cylinder.
     pub is_joined: Vec<bool>,
+    /// For each face whether its piece stays as it is, even if it does not lie flat well.
+    pub is_final: Vec<bool>,
 }
 
 struct Piece {
@@ -102,7 +108,125 @@ struct Cutter<'a> {
     neighbours: Vec<Vec<u32>>,
 }
 
-pub(super) fn cut(topology: &Topology, is_seam: impl Fn(u32) -> bool) -> Cut {
+pub(super) fn cut(topology: &Topology) -> Cut {
+    match topology.mesh.seams().next() {
+        Some(_) => at_seams(topology),
+        None => by_shape(topology, |_| false),
+    }
+}
+
+/// Whoever has marked seams sees exactly those. Only a body that they do not open, like a ball
+/// beside the marked one, has no way to lie flat; it is cut by its shape as well.
+fn at_seams(topology: &Topology) -> Cut {
+    let edges = 0..topology.edge_count() as u32;
+    let mut is_seam = vec![false; topology.edge_count()];
+    for [a, b] in topology.mesh.seams() {
+        if let Some(edge) = topology.edge_between(a, b) {
+            is_seam[edge as usize] = true;
+        }
+    }
+    let goes_on = |edge: u32| !is_seam[edge as usize] && topology.joined_sides(edge).is_some();
+    let mut is_joined: Vec<bool> = edges.clone().map(goes_on).collect();
+    let count = topology.mesh.face_count() as u32;
+    let mut pieces = Sets::new(count as usize);
+    for edge in edges.clone().filter(|&edge| is_joined[edge as usize]) {
+        if let Some(sides) = topology.joined_sides(edge) {
+            let [a, b] = sides.map(|side| topology.face(side));
+            pieces.join(a, b);
+        }
+    }
+    let is_open = open_pieces(topology, &is_joined, &mut pieces);
+    let mut island_of: Vec<u32> = (0..count).map(|face| pieces.find(face)).collect();
+    let is_final = island_of.iter().map(|&piece| is_open[piece as usize]);
+    let is_final: Vec<bool> = is_final.collect();
+    if is_final.contains(&false) {
+        let other = by_shape(topology, |edge| is_seam[edge as usize]);
+        for (face, piece) in island_of.iter_mut().enumerate() {
+            if !is_final[face] {
+                // None of these numbers is taken.
+                *piece = count + other.island_of[face];
+            }
+        }
+        for edge in edges {
+            let mut faces = topology.sides(edge).iter().map(|&it| topology.face(it));
+            if faces.any(|face| !is_final[face as usize]) {
+                is_joined[edge as usize] = other.is_joined[edge as usize];
+            }
+        }
+    }
+    Cut {
+        island_of,
+        is_joined,
+        is_final,
+    }
+}
+
+/// For each piece whether it can lie flat at all. A single edge in the middle of a surface does not
+/// open it: its two sides have the same ends, so they lie on each other wherever these are. And
+/// something with a handle, like a mug, needs a cut through that as well.
+fn open_pieces(topology: &Topology, is_joined: &[bool], pieces: &mut Sets) -> Vec<bool> {
+    let edges = 0..topology.edge_count() as u32;
+    // Corners that are at one place in the picture.
+    let mut places = Sets::new(topology.mesh.corner_count());
+    let mut border = vec![];
+    for edge in edges.clone().filter(|&edge| is_joined[edge as usize]) {
+        if let Some([a, b]) = topology.joined_sides(edge) {
+            places.join(a, topology.next(b));
+            places.join(topology.next(a), b);
+        }
+    }
+    for edge in edges.filter(|&edge| !is_joined[edge as usize]) {
+        for &side in topology.sides(edge) {
+            let [from, to] = [side, topology.next(side)].map(|it| places.find(it));
+            let way = if from < to { 1 } else { -1 };
+            border.push(([from.min(to), from.max(to)], way, topology.face(side)));
+        }
+    }
+    border.sort_unstable();
+    let mut is_open = vec![false; topology.mesh.face_count()];
+    for sides in border.chunk_by(|a, b| a.0 == b.0) {
+        let ([from, to], _, face) = sides[0];
+        // As often there as back is nowhere.
+        if from != to && sides.iter().map(|side| side.1).sum::<i32>() != 0 {
+            is_open[pieces.find(face) as usize] = true;
+        }
+    }
+    let faces: Vec<u32> = (0..topology.mesh.face_count() as u32).collect();
+    let corners = 0..topology.mesh.corner_count() as u32;
+    let place_of: Vec<u32> = corners.clone().map(|corner| places.find(corner)).collect();
+    let borders = rings::Piece {
+        topology,
+        faces: &faces,
+        is_joined,
+        place_of: |corner| place_of[corner as usize],
+        place_count: place_of.len(),
+    }
+    .borders();
+    // Euler: places - edges + faces + borders are two, and two less for every handle.
+    let mut sums = vec![0_i32; faces.len()];
+    for corner in corners {
+        let face = topology.face(corner);
+        let sum = &mut sums[pieces.find(face) as usize];
+        *sum += i32::from(place_of[corner as usize] == corner);
+        let edge = topology.edge(corner);
+        let is_second = is_joined[edge as usize]
+            && topology.sides(edge).first().is_some_and(|&it| it != corner);
+        *sum -= i32::from(!is_second);
+        *sum += i32::from(topology.corners(face).start == corner);
+    }
+    for border in &borders {
+        if let Some(&side) = border.first() {
+            sums[pieces.find(topology.face(side)) as usize] += 1;
+        }
+    }
+    for (is_open, &sum) in is_open.iter_mut().zip(&sums) {
+        *is_open &= sum >= 2;
+    }
+    is_open
+}
+
+/// `is_seam` says of an edge whether the surface must be cut there in any case.
+fn by_shape(topology: &Topology, is_seam: impl Fn(u32) -> bool) -> Cut {
     let shape = Shape::of(topology);
     let edges = 0..topology.edge_count() as u32;
     let bend = |edge: u32| {
@@ -168,6 +292,7 @@ pub(super) fn cut(topology: &Topology, is_seam: impl Fn(u32) -> bool) -> Cut {
     let mut cut = Cut {
         island_of: patch_of.iter().map(|&patch| joined.find(patch)).collect(),
         is_joined,
+        is_final: vec![false; topology.mesh.face_count()],
     };
     cut.straighten(topology, &bends, &lengths, &missing);
     cut

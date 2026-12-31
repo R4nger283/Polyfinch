@@ -47,7 +47,7 @@ fn what_is_marked_as_sharp_stays_so() {
     assert_eq!(new.bounds(), cube.bounds());
     assert!((volume(&new) - 1.0).abs() < 1e-6);
     // Every edge of the cube in eight pieces.
-    assert_eq!(new.edge_looks().len(), 12 * 8);
+    assert_eq!(new.edge_looks().count(), 12 * 8);
 
     // Only below: a round top on a flat bottom, whose rim is a circle.
     let bottom: BTreeSet<_> = sides(cube.face(0).unwrap()).collect();
@@ -58,11 +58,7 @@ fn what_is_marked_as_sharp_stays_so() {
             .with_edge_looks(marks(bottom, Look::Sharp))
             .unwrap(),
     );
-    let rim: BTreeSet<_> = new
-        .edge_looks()
-        .iter()
-        .flat_map(|(edge, _)| *edge)
-        .collect();
+    let rim: BTreeSet<_> = new.edge_looks().flat_map(|(edge, _)| edge).collect();
     assert_eq!(rim.len(), 32);
     for point in rim {
         let place = exact(new.points()[point as usize]);

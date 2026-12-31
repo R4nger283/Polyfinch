@@ -7,9 +7,10 @@
 use polyfinch_core::io::{self, ExportOptions, ImportWarning, Imported};
 use polyfinch_core::{
     Change, Clip, Command, CoreError, Counter, Document, Drawing, Drawn, EditBuffers, EditUpdate,
-    FaceDirections, HistoryInfo, Image, ImageBytes, ImageId, KnifePlace, Listed, MaterialId,
-    MeshId, More, NewImage, ObjectId, Packing, Parcel, PrintCheck, PrintOptions, RenderBuffers,
-    RenderPart, Room, SoftArea, Source, Wanted, fits_plate, make_ahead, repack, thumbnail,
+    FaceDirections, FlatInfo, FlatView, HistoryInfo, Image, ImageBytes, ImageId, KnifePlace,
+    Listed, MaterialId, MeshId, More, NewImage, ObjectId, Packing, Parcel, PrintCheck,
+    PrintOptions, RenderBuffers, RenderPart, Room, SoftArea, Source, Wanted, fits_plate,
+    make_ahead, repack, thumbnail,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -282,6 +283,7 @@ pub struct Session {
     edit_update: EditUpdate,
     soft_area: SoftArea,
     directions: FaceDirections,
+    flat_view: FlatView,
     counter: Counter,
     /// What `objectUpdate` has said.
     listed: Listed,
@@ -299,6 +301,7 @@ struct EditPlaces {
     marked_edges: (usize, usize),
     open_edges: (usize, usize),
     sharp_edges: (usize, usize),
+    seam_edges: (usize, usize),
     marked_triangles: (usize, usize),
 }
 
@@ -311,6 +314,7 @@ impl EditPlaces {
             marked_edges: place(&buffers.marked_edges),
             open_edges: place(&buffers.open_edges),
             sharp_edges: place(&buffers.sharp_edges),
+            seam_edges: place(&buffers.seam_edges),
             marked_triangles: place(&buffers.marked_triangles),
         }
     }
@@ -383,6 +387,23 @@ struct DirectionPlaces {
     areas: (usize, usize),
 }
 
+/// The same of `FlatView`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FlatPlaces {
+    outlines: (usize, usize),
+    lines: (usize, usize),
+    marked_corners: (usize, usize),
+    marked_counts: (usize, usize),
+}
+
+/// What `Session.prepareFlatView` answers.
+#[derive(Serialize)]
+struct FlatDrawing<'a> {
+    info: &'a FlatInfo,
+    places: FlatPlaces,
+}
+
 /// An id is an f64 here because a u64 would be a BigInt in JavaScript. A value that is no whole
 /// number becomes 0, an id that is never given out.
 fn mesh_id(id: f64) -> MeshId {
@@ -408,6 +429,7 @@ impl Session {
             edit_update: EditUpdate::default(),
             soft_area: SoftArea::default(),
             directions: FaceDirections::default(),
+            flat_view: FlatView::default(),
             counter: Counter::default(),
             listed: Listed::default(),
             clip: None,
@@ -1166,6 +1188,32 @@ impl Session {
         self.edit_buffers = EditBuffers::default();
         self.edit_buffers = self.session.document().edit_buffers().map_err(throw)?;
         to_json(&EditPlaces::of(&self.edit_buffers))
+    }
+
+    /// How the surface of the object that is being edited lies in its picture: JSON of the
+    /// `FlatInfo` as `info` and of pointer and length of each array of the `FlatView` as `places`.
+    #[wasm_bindgen(js_name = prepareFlatView)]
+    pub fn prepare_flat_view(&mut self) -> Result<String, JsValue> {
+        self.flat_view = FlatView::default();
+        self.flat_view = self.session.document().flat_view().map_err(throw)?;
+        let view = &self.flat_view;
+        to_json(&FlatDrawing {
+            info: &view.info,
+            places: FlatPlaces {
+                outlines: place(&view.outlines),
+                lines: place(&view.lines),
+                marked_corners: place(&view.marked_corners),
+                marked_counts: place(&view.marked_counts),
+            },
+        })
+    }
+
+    /// The faces of the flat piece at a place in the picture, none if there is nothing. Where
+    /// pieces lie on each other it is the selected one, or the one after it with `next`.
+    #[wasm_bindgen(js_name = pieceAt)]
+    pub fn piece_at(&self, x: f64, y: f64, next: bool) -> Result<Vec<u32>, JsValue> {
+        let document = self.session.document();
+        document.piece_at([x, y], next).map_err(throw)
     }
 
     /// For the one window that draws the scene. `is_known`: it still has what it got for this

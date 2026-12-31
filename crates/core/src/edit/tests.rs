@@ -8,16 +8,19 @@ mod bisect;
 mod both_sides;
 mod coats;
 mod extremes;
+mod flat_view;
 mod form;
 mod gaps;
 mod inside;
 mod knife;
 mod loops;
 mod mirror;
+mod places;
 mod refine;
 mod repair;
 mod review;
 mod rip;
+mod seams;
 mod select;
 mod sharp;
 mod shear;
@@ -1461,6 +1464,7 @@ fn any_tool() -> impl Strategy<Value = Command> {
         1 => Just(Command::FixFacing {}),
         1 => any::<bool>().prop_map(|smooth| Command::SetFacesSmooth { smooth }),
         2 => any::<bool>().prop_map(|sharp| Command::MarkSharp { sharp }),
+        2 => any::<bool>().prop_map(|is_seam| Command::SetSeam { is_seam }),
         1 => Just(Command::SeparateFaces {}),
         1 => by.prop_map(|by| Command::SelectBy { by }),
         2 => (any::<bool>(), -0.2_f32..0.2).prop_map(|(center, height)| {

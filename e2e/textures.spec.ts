@@ -93,6 +93,39 @@ test('a picture can be smaller, turned and taken off again', async ({ app }) => 
   await expect.poll(() => shows(app, front[0], WHITE)).toBe(true);
 });
 
+test('one picture for the whole surface is measured in shares of it', async ({ app }) => {
+  const cube = await takeCube(app);
+  await choose(app, await pictureFile(app, { width: 64, height: 64 }));
+  const width = byId(app, 'texture.width');
+  await execute(app, { name: 'object.unwrap', params: { objects: [cube], layout: 'square' } });
+  const slider = byId(app, 'texture.width.slider');
+  await expect(slider).toHaveAttribute('aria-valuetext', '100 %');
+  await width.fill('50');
+  await width.press('Enter');
+  await expect(slider).toHaveAttribute('aria-valuetext', '50 %');
+  await execute(app, { name: 'object.unwrap', params: { objects: [cube], layout: 'pieces' } });
+  await expect(slider).toHaveAttribute('aria-valuetext', / c?m$/);
+});
+
+test.describe('with all tools', () => {
+  test.use({ settings: { level: 'advanced' } });
+
+  test('nothing is moved in the square before somebody does it', async ({ app }) => {
+    const cube = await takeCube(app);
+    const objects = [cube];
+    const slider = byId(app, 'texture.shiftX.slider');
+    await execute(app, { name: 'object.unwrap', params: { objects, layout: 'square' } });
+    for (const paint of [{ pattern: 'brick' as const }, null]) {
+      if (paint) await execute(app, { name: 'object.setMaterial', params: { objects, paint } });
+      else await choose(app, await pictureFile(app, { width: 64, height: 64 }));
+      await expect(slider).toHaveAttribute('aria-valuetext', '0 %');
+      await byId(app, 'texture.shiftX').fill('10');
+      await byId(app, 'texture.shiftX').press('Enter');
+      await expect(slider).toHaveAttribute('aria-valuetext', '10 %');
+    }
+  });
+});
+
 test('puts a label on one side of a box', async ({ app }) => {
   const cube = await takeCube(app);
   await viewFrom(app, 'front');

@@ -14,6 +14,7 @@ use crate::material::{MaterialId, Palette};
 use crate::mesh::{Look, MeshData};
 use crate::render::face_normal;
 use crate::triangulate::triangulate;
+use crate::unwrap::Laid;
 
 /// The object that is being edited, in numbers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -36,6 +37,10 @@ pub struct EditInfo {
     pub open_edges: u32,
     /// Edges that are marked as sharp. Smooth surfaces end there.
     pub sharp_edges: u32,
+    /// Edges at which the surface is cut open when it is laid out flat for a picture.
+    pub seam_edges: u32,
+    /// How the surface has been laid out for a picture. `null` if it has not.
+    pub laid: Option<Laid>,
     /// The middle of what is selected, in the world.
     pub middle: Option<[f32; 3]>,
     /// The box around what is selected, in the world.
@@ -102,6 +107,8 @@ pub struct EditBuffers {
     pub open_edges: Vec<u32>,
     /// Edges that are marked as sharp.
     pub sharp_edges: Vec<u32>,
+    /// Edges that are marked as seams.
+    pub seam_edges: Vec<u32>,
     /// Three for each triangle of the selected faces.
     pub marked_triangles: Vec<u32>,
 }
@@ -137,6 +144,8 @@ impl Document {
             faces: topology.mesh.face_count() as u32,
             open_edges: topology.open_edge_count() as u32,
             sharp_edges: topology.mesh.edges_that_look(Look::Sharp).count() as u32,
+            seam_edges: topology.mesh.seams().count() as u32,
+            laid: topology.mesh.laid(),
             middle,
             bounds_min: min,
             bounds_max: max,
@@ -232,6 +241,7 @@ impl Document {
                 .collect(),
             edges: topology.edges().as_flattened().to_vec(),
             sharp_edges: mesh.edges_that_look(Look::Sharp).flatten().collect(),
+            seam_edges: mesh.seams().flatten().collect(),
             ..EditBuffers::default()
         };
         for edge in 0..topology.edge_count() as u32 {

@@ -75,8 +75,9 @@ pub use document::{
 pub use drawing::{Drawing, Drawn, EditUpdate, More, RenderPart, Room, Wanted};
 pub use edit::{
     AxisSide, BisectKeep, Combining, CutHit, Edit, EditBuffers, EditInfo, EditPart, ElementHit,
-    ElementKind, Elements, ExtrudeWay, Falloff, Fineness, KnifeHit, KnifePlace, MergeAt, OriginAt,
-    PartName, PointRails, Repair, SelectBy, SelectHow, Sight, SlideRail, Soft, SoftArea,
+    ElementKind, Elements, ExtrudeWay, Falloff, Fineness, FlatBox, FlatInfo, FlatView, KnifeHit,
+    KnifePlace, MergeAt, OriginAt, PartName, PointRails, Repair, SelectBy, SelectHow, Sight,
+    SlideRail, Soft, SoftArea,
 };
 pub use errands::Calculator;
 pub use error::{CoreError, ErrorParam, ErrorReport};
@@ -93,7 +94,7 @@ pub use magnet::{SnapRest, SnapTo};
 pub use material::{
     Color, LookChange, Material, MaterialId, MaterialInfo, MaterialLook, Paint, PaintHit, Palette,
 };
-pub use mesh::{Bounds, EdgeLook, FaceLook, Look, MeshData, MeshError};
+pub use mesh::{Bounds, EdgeLook, EdgeMark, FaceLook, Look, MarkedEdge, MeshData, MeshError};
 pub use modifiers::{Beside, End, Modifier, ModifierProblem, StackedModifier, WallSide};
 pub use outline::{Outline, OutlineBody};
 pub use patterns::Pattern;
@@ -111,4 +112,4 @@ pub use surfaces::{Footing, Rest, Side, Surface};
 pub use text::{Text, TextAlign};
 pub use texture::{Texture, TextureAdjustment, TextureChange};
 pub use transform::Transform;
-pub use unwrap::{Layout, Unwrapped, unwrap};
+pub use unwrap::{Laid, Layout, Unwrapped, unwrap};

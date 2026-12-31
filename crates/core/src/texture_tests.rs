@@ -3,6 +3,7 @@ use crate::command::Command;
 use crate::edit::{ElementKind, Elements, SelectHow};
 use crate::examples::PIXEL;
 use crate::image::{Facing, ImageBytes, ImageLook, NewImage};
+use crate::patterns::Pattern;
 use crate::session::Session;
 use crate::shapes::Shape;
 use crate::transform::Transform;
@@ -223,6 +224,287 @@ fn a_label_goes_on_one_face() {
         fails(&mut session, label(Some(vec![6]))),
         CoreError::NoSuchElement
     );
+}
+
+fn lay(objects: &[ObjectId], layout: Layout) -> Command {
+    Command::UnwrapObjects {
+        objects: objects.to_vec(),
+        layout,
+    }
+}
+
+#[test]
+fn a_picture_goes_with_the_surface_into_another_layout() {
+    let (mut session, ids) = boxes(&[[2.0, 1.0, 1.0], [1.0; 3]]);
+    run(&mut session, put_on(&ids, &png(200, 100)));
+    let before = [0, 1].map(|index| texture(session.document(), ids[index]));
+    run(&mut session, lay(&ids[..1], Layout::Square));
+    let infos = session.document().object_infos().unwrap();
+    let layouts: Vec<_> = infos.iter().map(|info| info.layout).collect();
+    assert_eq!(layouts, [Some(Layout::Square), Some(Layout::Pieces)]);
+    let square = texture(session.document(), ids[0]);
+    assert_eq!((square.size, square.shift), ([1.0; 2], [0.5; 2]));
+    assert_eq!(square.image, before[0].image);
+    // The other one has nothing to do with it.
+    assert_eq!(texture(session.document(), ids[1]), before[1]);
+
+    // Once more, or only packed: whoever has moved the picture there keeps that.
+    let adjustment = TextureAdjustment {
+        turn: Some(1.0),
+        ..TextureAdjustment::default()
+    };
+    run(
+        &mut session,
+        change(&ids[..1], TextureChange::Adjust(adjustment)),
+    );
+    let turned = texture(session.document(), ids[0]);
+    run(&mut session, lay(&ids[..1], Layout::Square));
+    let objects = ids[..1].to_vec();
+    run(&mut session, Command::PackPlaces { objects });
+    assert_eq!(texture(session.document(), ids[0]), turned);
+
+    run(&mut session, lay(&ids[..1], Layout::Pieces));
+    assert_eq!(texture(session.document(), ids[0]), before[0]);
+}
+
+/// A piece that somebody has moved lies otherwise than the program would have put it, but the
+/// picture still has to go along when all of them go into a square.
+#[test]
+fn a_picture_goes_along_after_pieces_were_moved() {
+    let size_after = |offset: Option<[f32; 2]>| {
+        let (mut session, ids) = boxes(&[[2.0, 1.0, 1.0]]);
+        run(&mut session, put_on(&ids, &png(200, 100)));
+        if let Some(offset) = offset {
+            let (object, kind) = (ids[0], ElementKind::Faces);
+            let (elements, how) = (Elements::Faces(vec![0, 1, 2, 3]), SelectHow::Replace);
+            run(&mut session, Command::StartEditing { object, kind });
+            run(&mut session, Command::SelectElements { elements, how });
+            let (angle, factor) = (0.0, [1.0; 2]);
+            run(
+                &mut session,
+                Command::TransformPlaces {
+                    offset,
+                    angle,
+                    factor,
+                },
+            );
+            run(&mut session, Command::StopEditing {});
+        }
+        let objects = ids.clone();
+        run(&mut session, Command::PackPlaces { objects });
+        let Texture { size, shift, .. } = texture(session.document(), ids[0]);
+        (size, shift)
+    };
+    let usual = size_after(None);
+    assert_eq!(usual, ([1.0; 2], [0.5; 2]));
+    for offset in [[5.0, 0.0], [5.0, 5.0], [-5.0, 1.0]] {
+        assert_eq!(size_after(Some(offset)), usual, "{offset:?}");
+    }
+}
+
+/// Whoever paints a picture for a surface that lies in a square paints the whole square.
+#[test]
+fn a_picture_fills_the_square() {
+    let in_a_square = || {
+        let (mut session, ids) = boxes(&[[2.0, 1.0, 1.0]]);
+        let paint = Paint::Change(LookChange {
+            color: Some(Color([0, 0, 255])),
+            ..LookChange::default()
+        });
+        let objects = ids.clone();
+        run(&mut session, Command::PaintObjects { objects, paint });
+        run(&mut session, lay(&ids, Layout::Square));
+        (session, ids)
+    };
+    let (mut session, ids) = in_a_square();
+    let brick = Command::PaintObjects {
+        objects: ids.clone(),
+        paint: Paint::Pattern(Pattern::Brick),
+    };
+    let rough = put_map(&ids, &png(300, 200), MapKind::Roughness);
+    for first in [None, Some(brick), Some(rough)] {
+        let (mut session, ids) = in_a_square();
+        let is_map = matches!(first, Some(Command::TextureObjects { .. }));
+        if let Some(first) = first {
+            run(&mut session, first);
+        }
+        // The second one takes its place.
+        for picture in [png(200, 100), png(100, 100)] {
+            run(&mut session, put_on(&ids, &picture));
+            let now = texture(session.document(), ids[0]);
+            assert_eq!((now.size, now.turn, now.shift), ([1.0; 2], 0.0, [0.5; 2]));
+            assert_eq!(now.maps.roughness.is_some(), is_map);
+            // In its own colours, not in that of the surface.
+            let look = looks(session.document(), ids[0])[0].unwrap();
+            assert_eq!(look.color, WHITE);
+        }
+    }
+
+    // On one of its faces it is a label, and only as large as that.
+    let (object, kind) = (ids[0], ElementKind::Faces);
+    let (elements, how) = (Elements::Faces(vec![1]), SelectHow::Replace);
+    run(&mut session, Command::StartEditing { object, kind });
+    run(&mut session, Command::SelectElements { elements, how });
+    let data = png(100, 100);
+    let label = Command::TextureFaces {
+        data,
+        map: None,
+        faces: None,
+    };
+    run(&mut session, label);
+    let label = looks(session.document(), object)[1].unwrap();
+    assert!(label.texture.unwrap().size[0] < 0.9);
+}
+
+/// Its size, its bumps and its glow say nothing about the picture that somebody chooses instead.
+#[test]
+fn a_picture_instead_of_a_pattern_lies_like_the_first_one() {
+    let picture = png(200, 100);
+    let (mut plain, only) = boxes(&[[2.0, 1.0, 1.0]]);
+    run(&mut plain, put_on(&only, &picture));
+    let expected = texture(plain.document(), only[0]);
+    for pattern in Pattern::ALL {
+        let (mut session, ids) = boxes(&[[2.0, 1.0, 1.0]]);
+        let (objects, paint) = (ids.clone(), Paint::Pattern(pattern));
+        run(&mut session, Command::PaintObjects { objects, paint });
+        run(&mut session, put_on(&ids, &picture));
+        let look = looks(session.document(), ids[0])[0].unwrap();
+        let now = look.texture.unwrap();
+        assert_eq!(
+            (now.size, now.turn, now.shift, now.maps),
+            (expected.size, 0.0, expected.shift, Maps::default()),
+            "{pattern:?}"
+        );
+        assert_eq!((look.color, look.glow, look.metallic), (WHITE, 0.0, 0.0));
+    }
+}
+
+#[test]
+fn a_pattern_stays_as_large_in_another_layout() {
+    let (mut session, ids) = boxes(&[[2.0; 3]]);
+    run(
+        &mut session,
+        Command::PaintObjects {
+            objects: ids.clone(),
+            paint: Paint::Pattern(Pattern::Brick),
+        },
+    );
+    let width = |session: &Session| {
+        let document = session.document();
+        let mesh = document.mesh_of(ids[0]).unwrap();
+        let [a, b] =
+            [mesh.uvs_of(0)[0], mesh.uvs_of(0)[1]].map(|uv| DVec2::from(uv.map(f64::from)));
+        f64::from(texture(session.document(), ids[0]).size[0]) / a.distance(b)
+    };
+    let before = width(&session);
+    for layout in [Layout::Square, Layout::Pieces] {
+        run(&mut session, lay(&ids, layout));
+        let now = width(&session);
+        assert!(
+            (now / before - 1.0).abs() < 1e-3,
+            "{layout:?}: {now} {before}"
+        );
+        assert_eq!(texture(session.document(), ids[0]).shift, [0.0; 2]);
+    }
+}
+
+/// In a square everything becomes smaller when there is more in it.
+#[test]
+fn a_pattern_stays_as_large_when_the_square_is_filled_anew() {
+    let square = |paint: Command| {
+        let (mut session, ids) = boxes(&[[2.0; 3]]);
+        run(&mut session, paint);
+        run(&mut session, lay(&ids, Layout::Square));
+        session
+    };
+    let (_, ids) = boxes(&[[2.0; 3]]);
+    let object = ids[0];
+    let brick = Command::PaintObjects {
+        objects: ids.clone(),
+        paint: Paint::Pattern(Pattern::Brick),
+    };
+    let mut session = square(brick);
+    let edge = |session: &Session| {
+        let mesh = session.document().mesh_of(object).unwrap();
+        let [a, b] =
+            [mesh.uvs_of(0)[0], mesh.uvs_of(0)[1]].map(|uv| DVec2::from(uv.map(f64::from)));
+        a.distance(b)
+    };
+    let size = |session: &Session| f64::from(texture(session.document(), object).size[0]);
+    let edit = |session: &mut Session, elements: Elements| {
+        let (kind, how) = (elements.kind(), SelectHow::Replace);
+        run(session, Command::StartEditing { object, kind });
+        run(session, Command::SelectElements { elements, how });
+    };
+    let ratio = size(&session) / edge(&session);
+    let same = |session: &Session| (size(session) / edge(session) / ratio - 1.0).abs() < 1e-3;
+
+    // One piece instead of six: the four walls in a row, with the floor and the ceiling on it.
+    let first = edge(&session);
+    let mesh = Arc::clone(session.document().mesh_of(object).unwrap());
+    let topology = crate::edit::Topology::of(&mesh);
+    let height = |point: u32| mesh.points()[point as usize][2];
+    let (upright, flat): (Vec<_>, Vec<_>) = topology
+        .edges()
+        .iter()
+        .copied()
+        .partition(|&[a, b]| height(a) != height(b));
+    let (low, high): (Vec<_>, Vec<_>) = flat.into_iter().partition(|&[a, _]| height(a) < 0.5);
+    assert_eq!((upright.len(), low.len(), high.len()), (4, 4, 4));
+    let net = [&upright[..1], &low[..3], &high[..3]].concat();
+    edit(&mut session, Elements::Edges(net));
+    run(&mut session, Command::SetSeam { is_seam: true });
+    run(&mut session, Command::StopEditing {});
+    assert!((edge(&session) / first - 1.0).abs() > 0.05);
+    assert!(
+        same(&session),
+        "{} {ratio}",
+        size(&session) / edge(&session)
+    );
+
+    // Somebody makes most of it smaller, and what is left gets more room.
+    run(&mut session, lay(&ids, Layout::Square));
+    edit(&mut session, Elements::Faces(vec![1, 2, 3, 4, 5]));
+    run(
+        &mut session,
+        Command::TransformPlaces {
+            offset: [0.0; 2],
+            angle: 0.0,
+            factor: [0.2; 2],
+        },
+    );
+    run(&mut session, Command::StopEditing {});
+    let first = edge(&session);
+    let objects = ids.clone();
+    run(&mut session, Command::PackPlaces { objects });
+    assert!((edge(&session) / first - 1.0).abs() > 0.05);
+    assert!(
+        same(&session),
+        "{} {ratio}",
+        size(&session) / edge(&session)
+    );
+
+    // Any other picture stays where somebody has put it.
+    let mut session = square(put_on(&ids, &png(10, 10)));
+    let bigger = TextureAdjustment {
+        width: Some(3.0),
+        ..TextureAdjustment::default()
+    };
+    run(&mut session, change(&ids, TextureChange::Adjust(bigger)));
+    let before = texture(session.document(), object);
+    edit(&mut session, Elements::Faces(vec![1]));
+    run(
+        &mut session,
+        Command::TransformPlaces {
+            offset: [4.0; 2],
+            angle: 0.0,
+            factor: [1.0; 2],
+        },
+    );
+    run(&mut session, Command::StopEditing {});
+    let objects = ids.clone();
+    run(&mut session, Command::PackPlaces { objects });
+    assert_eq!(texture(session.document(), object), before);
 }
 
 #[test]

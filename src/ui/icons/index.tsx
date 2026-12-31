@@ -793,6 +793,43 @@ export const ClearSharpIcon = icon(
     <path d="M12 4v16" strokeDasharray="2 2.5" />
   </>,
 );
+export const MarkSeamIcon = icon(
+  'MarkSeamIcon',
+  <>
+    <path d="M9 4H4v16h5M15 4h5v16h-5" strokeOpacity={0.5} />
+    <path d="M12 3v18M9 7l6 2M9 12l6 2M9 17l6 2" />
+  </>,
+);
+export const ClearSeamIcon = icon(
+  'ClearSeamIcon',
+  <>
+    <path d="M4 4h16v16H4z" strokeOpacity={0.5} />
+    <path d="M12 6v12" strokeDasharray="2 2.5" />
+  </>,
+);
+/** A box that has been unfolded. */
+export const UnwrapIcon = icon('UnwrapIcon', <path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6zM9 9h6v6H9z" />);
+/** Pieces beside each other in a square. */
+export const LayOutSquareIcon = icon(
+  'LayOutSquareIcon',
+  <>
+    <path d="M3 3h18v18H3z" strokeOpacity={0.5} />
+    <path d="M6 6h5v5H6zM14 6h4v7h-4zM6 14h5v4H6zM14 16h4v2h-4z" />
+  </>,
+);
+/** They move closer together. */
+export const PackPlacesIcon = icon(
+  'PackPlacesIcon',
+  <>
+    <path d="M8 8h8v8H8z" strokeOpacity={0.5} />
+    <path d="M3 3l5 5M4 8h4V4M21 3l-5 5M20 8h-4V4M3 21l5-5M4 16h4v4M21 21l-5-5M20 16h-4v4" />
+  </>,
+);
+/** One on another. */
+export const LayOutPiecesIcon = icon(
+  'LayOutPiecesIcon',
+  <path d="M4 4h11v11H4zM8 17.5V20h12V9h-2.5" />,
+);
 export const FixFacingIcon = icon(
   'FixFacingIcon',
   <path d="M4 20h16M7 20v-7M7 13l-2.5 2.5M7 13l2.5 2.5M17 20v-7M17 13l-2.5 2.5M17 13l2.5 2.5M8 6l3 3 5.5-6" />,

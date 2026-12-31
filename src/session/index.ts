@@ -19,6 +19,8 @@ import {
   type EditInfo,
   type EditUpdate,
   type FaceDirections,
+  type FlatInfo,
+  type FlatView,
   type FormatInfo,
   type HistoryInfo,
   type ImageInfo,
@@ -324,6 +326,11 @@ export async function createSession(log?: (message: string) => void): Promise<Co
       const places = ask<DirectionPlaces>(() => core.prepareDirections(meshId));
       return read(viewFaceDirections(places, memory));
     },
+    withFlatView(read) {
+      const { info, places } = ask<FlatDrawing>(() => core.prepareFlatView());
+      return read(viewFlatView(places, memory), info);
+    },
+    pieceAt: ([x, y], next) => [...callCore(() => core.pieceAt(x, y, next))],
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -350,6 +357,11 @@ type MoreOfMesh = 'later' | { room: RenderRoom } | { part: RenderPartPlaces };
 type EditDrawing = { whole: EditPlaces } | { part: Record<keyof EditUpdate, [number, number]> };
 type SoftPlaces = Record<keyof SoftArea, [number, number]>;
 type DirectionPlaces = Record<keyof FaceDirections, [number, number]>;
+type FlatPlaces = Record<keyof FlatView, [number, number]>;
+interface FlatDrawing {
+  info: FlatInfo;
+  places: FlatPlaces;
+}
 
 /**
  * The only places that create views into WASM memory. They must run after the last
@@ -374,6 +386,7 @@ function viewEditBuffers(places: EditPlaces, { buffer }: WebAssembly.Memory): Ed
     markedEdges: new Uint32Array(buffer, ...places.markedEdges),
     openEdges: new Uint32Array(buffer, ...places.openEdges),
     sharpEdges: new Uint32Array(buffer, ...places.sharpEdges),
+    seamEdges: new Uint32Array(buffer, ...places.seamEdges),
     markedTriangles: new Uint32Array(buffer, ...places.markedTriangles),
   };
 }
@@ -406,6 +419,15 @@ function viewSoftArea(places: SoftPlaces, { buffer }: WebAssembly.Memory): SoftA
   return {
     weights: new Float32Array(buffer, ...places.weights),
     triangles: new Uint32Array(buffer, ...places.triangles),
+  };
+}
+
+function viewFlatView(places: FlatPlaces, { buffer }: WebAssembly.Memory): FlatView {
+  return {
+    outlines: new Float32Array(buffer, ...places.outlines),
+    lines: new Float32Array(buffer, ...places.lines),
+    markedCorners: new Float32Array(buffer, ...places.markedCorners),
+    markedCounts: new Uint32Array(buffer, ...places.markedCounts),
   };
 }
 

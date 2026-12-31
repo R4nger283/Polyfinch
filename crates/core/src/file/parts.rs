@@ -18,6 +18,7 @@ use crate::modifiers::StackedModifier;
 use crate::relations::Group;
 use crate::text::Text;
 use crate::transform::Transform;
+use crate::unwrap::Laid;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -205,9 +206,15 @@ struct MeshContent {
     /// Whether the places of the corners in a picture follow. Since version 4.
     #[serde(default)]
     uvs: bool,
+    /// How these places have come about, if they do not show it. Since version 6.
+    #[serde(default)]
+    laid: Option<Laid>,
     /// Whether what has been painted on the points follows. Since version 5.
     #[serde(default)]
     paint: bool,
+    /// Edges at which the surface is cut open when it is laid out. Since version 6.
+    #[serde(default)]
+    seams: usize,
     /// What it was written from.
     #[serde(default)]
     text: Option<Text>,
@@ -239,8 +246,8 @@ pub(crate) fn pack(mesh: &MeshData) -> (&'static str, Value, Vec<u8>) {
 /// of every loose edge, one bit for each face that is smooth, lowest bit first, the two points of
 /// every edge that is marked as sharp and of every one marked as soft (`u32`), the slot of every
 /// face (`u16`, filled up with a 0 if their number is odd), the place of every corner in a
-/// picture, u and v (`f32`), and the paint on every point: red, green, blue and how much it covers,
-/// one byte each.
+/// picture, u and v (`f32`), the paint on every point: red, green, blue and how much it covers,
+/// one byte each, and the two points of every edge that is a seam (`u32`).
 pub(crate) struct Numbers<'a> {
     mesh: &'a MeshData,
     smooth: Vec<u32>,
@@ -248,6 +255,7 @@ pub(crate) struct Numbers<'a> {
     soft: Vec<u32>,
     /// Two in one, the first one below.
     slots: Vec<u32>,
+    seams: Vec<u32>,
 }
 
 impl<'a> Numbers<'a> {
@@ -278,6 +286,7 @@ impl<'a> Numbers<'a> {
             slots: pairs
                 .map(|face| slot(face) | slot(face + 1) << 16)
                 .collect(),
+            seams: mesh.seams().flatten().collect(),
         }
     }
 
@@ -306,8 +315,14 @@ impl<'a> Numbers<'a> {
         if !mesh.uvs().is_empty() {
             content["uvs"] = true.into();
         }
+        if let Some(laid) = mesh.laid_unseen() {
+            content["laid"] = json!(laid);
+        }
         if !mesh.coats().is_empty() {
             content["paint"] = true.into();
+        }
+        if !self.seams.is_empty() {
+            content["seams"] = (self.seams.len() / 2).into();
         }
         if let Some(text) = mesh.text() {
             content["text"] = json!(**text);
@@ -331,7 +346,8 @@ impl<'a> Numbers<'a> {
     pub fn length(&self) -> usize {
         let whole: usize = self.whole().iter().map(|it| it.len()).sum();
         let corners = 2 * self.mesh.uvs().len();
-        4 * (3 * self.mesh.point_count() + whole + corners + self.mesh.coats().len())
+        let painted = self.mesh.coats().len();
+        4 * (3 * self.mesh.point_count() + whole + corners + painted + self.seams.len())
     }
 
     /// Gives them to `take` piece by piece.
@@ -347,6 +363,7 @@ impl<'a> Numbers<'a> {
             it.to_le_bytes()
         });
         write_numbers(self.mesh.coats(), &mut piece, take, |coat| coat);
+        write_numbers(&self.seams, &mut piece, take, |it| it.to_le_bytes());
     }
 }
 
@@ -438,8 +455,8 @@ pub(crate) fn read_mesh(
     let painted = if content.paint { content.points } else { 0 };
 
     // Compared with what is really there before anything is reserved for it.
-    let pairs = [content.edges, content.sharp, content.soft].map(|it| it.checked_mul(2));
-    let [edges, sharp, soft] = pairs;
+    let pairs = [content.edges, content.sharp, content.soft, content.seams];
+    let [edges, sharp, soft, seams] = pairs.map(|it| it.checked_mul(2));
     let starts = content.faces.checked_add(1);
     let counts = [
         content.points.checked_mul(3),
@@ -452,6 +469,7 @@ pub(crate) fn read_mesh(
         Some(slot_words),
         places.checked_mul(2),
         Some(painted),
+        seams,
     ];
     let count = counts
         .into_iter()
@@ -475,6 +493,8 @@ pub(crate) fn read_mesh(
     let slots = slots.as_flattened().get(..content.faces);
     let uvs = read_numbers(source, places, |it| it.map(f32::from_le_bytes))?;
     let coats = read_numbers(source, painted, |[coat]: &[_; 1]| *coat)?;
+    let mut pairs = |count| read_numbers(source, count, |it: &[_; 2]| it.map(u32::from_le_bytes));
+    let seams = pairs(content.seams)?;
 
     let text = content.text.map(Text::checked).transpose();
     let text = text.map_err(|error| damaged(&error.to_string()))?;
@@ -492,9 +512,10 @@ pub(crate) fn read_mesh(
             Some(slots) => mesh.with_slots(slots.to_vec()),
             None => Ok(mesh),
         })
-        .and_then(|mesh| mesh.with_uvs(uvs))
+        .and_then(|mesh| mesh.with_uvs_laid(uvs, content.laid))
         .and_then(|mesh| mesh.with_coats(coats))
         .and_then(|mesh| mesh.with_looks(sharp, soft))
+        .and_then(|mesh| mesh.with_seams(seams))
         .map(|mesh| mesh.with_text(text.map(Into::into)))
         .map_err(|error| FileError::Mesh { id, error })
 }

@@ -188,6 +188,9 @@ fn keeps_places(command: &Command) -> bool {
             | Command::PaintPoints { .. }
             | Command::PaintObjectsSaved { .. }
             | Command::UnwrapObjects { .. }
+            | Command::PackPlaces { .. }
+            | Command::SetSeam { .. }
+            | Command::TransformPlaces { .. }
             | Command::StartEditing { .. }
             | Command::SetVisible { .. }
             | Command::SetSelection { .. }
@@ -375,6 +378,8 @@ fn keeps_closed(command: &Command, before: &Document) -> bool {
         | Command::DeleteLoose {}
         | Command::SetFacesSmooth { .. }
         | Command::PaintFaces { .. }
+        | Command::SetSeam { .. }
+        | Command::TransformPlaces { .. }
         | Command::TextureFaces { .. }
         | Command::PaintFacesSaved { .. } => true,
         // If only some faces are meant the others stay as they are.

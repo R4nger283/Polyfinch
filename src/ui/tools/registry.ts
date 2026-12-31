@@ -59,6 +59,7 @@ import { formTools } from './formTools';
 import { finderTools } from './finderTools';
 import { groupSelected, holeTool } from './holeTool';
 import { colorTools } from '../color/colorTools';
+import { unwrapTools } from '../unwrap/unwrapTools';
 import { goToProperty } from './goToProperty';
 import { watchLinks } from './links';
 import { addNew, resized, scaleForNew } from './newShapes';
@@ -144,6 +145,8 @@ export interface ToolDefinition {
     /** With a reference picture. */
     | 'card'
     | 'surface'
+    /** Below the flat surface. */
+    | 'unwrap'
     | 'cleanup'
     | 'form'
     | 'origin'
@@ -891,6 +894,7 @@ export const tools: readonly ToolDefinition[] = [
   ...finderTools,
   ...effectTools,
   ...colorTools,
+  ...unwrapTools,
 
   dialogTool('commandSearch', 'commands', 'Space', Search),
   {

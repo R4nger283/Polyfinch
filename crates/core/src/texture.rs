@@ -10,18 +10,18 @@
 //! Further pictures can lie in the same place, which say how rough the surface is there, where it is
 //! metal, how it is bumpy and where it shines ([`Maps`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use glam::DVec2;
 use serde::{Deserialize, Serialize};
 
-use crate::document::{Document, ImageId, Object, ObjectId};
+use crate::document::{Document, ImageId, MeshId, Object, ObjectId};
 use crate::error::CoreError;
 use crate::image::{Image, ImageBytes, ImageError};
 use crate::material::{Color, LookChange, MaterialId, MaterialLook, Paint};
 use crate::mesh::MeshData;
-use crate::unwrap::{self, Layout};
+use crate::unwrap::{self, Layout, Moved, Task};
 
 /// In metres. A picture of a file can be one unit large, whatever that is on the surface.
 pub(crate) const SIZES: [f32; 2] = [1e-5, 1e6];
@@ -220,6 +220,25 @@ impl Texture {
         }
     }
 
+    /// One picture for the whole surface, which has its places in the square from 0 to 1 for it:
+    /// exactly this square, whatever its proportions are and wherever the pieces lie in it.
+    fn filling(image: ImageId) -> Self {
+        Self {
+            image,
+            size: [1.0; 2],
+            turn: 0.0,
+            shift: [0.5; 2],
+            maps: Maps::default(),
+        }
+    }
+
+    fn is_filling(&self) -> bool {
+        let Self {
+            size, turn, shift, ..
+        } = *self;
+        (size, turn, shift) == ([1.0; 2], 0.0, [0.5; 2])
+    }
+
     /// Another picture at the same place. It keeps its own proportions, unless the old one did not
     /// either, or others lie there as well: then it is meant for exactly this place.
     fn with_image(self, image: ImageId, old: [u32; 2], new: [u32; 2]) -> Self {
@@ -334,7 +353,74 @@ impl Document {
         };
         let ids: Vec<_> = self.objects().filter(shows_one).map(|(id, _)| id).collect();
         let ids = self.without_places(ids)?;
-        unwrap::lay_out(self, &ids, Layout::Pieces)
+        unwrap::lay_out(self, &ids, Task::LayOut(Layout::Pieces))
+    }
+
+    /// Gives the surface places if it has none.
+    pub(crate) fn lay_out_first(&mut self, id: ObjectId) -> Result<(), CoreError> {
+        let ids = self.without_places([id])?;
+        unwrap::lay_out(self, &ids, Task::LayOut(Layout::Pieces))
+    }
+
+    /// Whether an object made of this mesh shows a picture.
+    pub(crate) fn has_picture(&self, mesh: MeshId) -> bool {
+        let mut objects = self.objects().filter(|(_, object)| object.mesh == mesh);
+        objects.any(|(_, object)| object.palette.materials().any(|id| self.has_texture(id)))
+    }
+
+    /// For meshes that have been laid out anew (`layout`). A pattern stays as large on the surface
+    /// as it was. Any other picture is there once and shows all of the surface: in a square it
+    /// fills the square. If that was so before, it stays where somebody may have put it since.
+    pub(crate) fn fit_pictures(
+        &mut self,
+        meshes: &BTreeMap<MeshId, Moved>,
+        layout: Layout,
+    ) -> Result<(), CoreError> {
+        let has_changed =
+            |(_, object): &(ObjectId, &Arc<Object>)| meshes.contains_key(&object.mesh);
+        let objects = self.objects().filter(has_changed);
+        let objects: Vec<_> = objects.map(|(id, object)| (id, object.mesh)).collect();
+        for (id, mesh) in objects {
+            let Some(&Moved {
+                longer,
+                lies_otherwise,
+            }) = meshes.get(&mesh)
+            else {
+                continue;
+            };
+            let mesh = Arc::clone(self.mesh(mesh)?);
+            self.change_looks(id, |document, slot, look| {
+                let Some(old) = look.texture else {
+                    return Ok(look);
+                };
+                let new = if document.pattern_of(&look).is_some() {
+                    let size = old.size.map(|side| (f64::from(side) * longer) as f32);
+                    Texture {
+                        size: size.map(|side| side.clamp(SIZES[0], SIZES[1])),
+                        shift: if lies_otherwise { [0.0; 2] } else { old.shift },
+                        ..old
+                    }
+                } else if !lies_otherwise {
+                    old
+                } else if layout == Layout::Square {
+                    Texture {
+                        maps: old.maps,
+                        ..Texture::filling(old.image)
+                    }
+                } else {
+                    let pixels = document.image(old.image)?.pixels();
+                    let faces = (0..mesh.face_count()).filter(|&face| mesh.slot(face) == slot);
+                    let places = faces.flat_map(|face| mesh.uvs_of(face).iter().copied());
+                    Texture {
+                        maps: old.maps,
+                        ..Texture::covering(old.image, pixels, places)
+                    }
+                };
+                let texture = Some(new);
+                Ok(MaterialLook { texture, ..look })
+            })?;
+        }
+        Ok(())
     }
 
     /// Puts a picture on whole objects. It covers each of them once; an object that shows one
@@ -349,7 +435,7 @@ impl Document {
         unwrap::lay_out(
             self,
             &self.without_places(ids.iter().copied())?,
-            Layout::Pieces,
+            Task::LayOut(Layout::Pieces),
         )?;
         let pixels = image.pixels();
         let image = self.add_image(Arc::new(image));
@@ -358,7 +444,10 @@ impl Document {
             let known = object.palette.materials().next();
             let mesh = Arc::clone(self.mesh(object.mesh)?);
             let places = mesh.uvs().iter().copied();
-            let change = self.texture_for(known, (image, pixels, map), places)?;
+            let fills = mesh
+                .laid()
+                .is_some_and(|laid| laid.layout == Layout::Square);
+            let change = self.texture_for(known, (image, pixels, map), places, fills)?;
             self.paint_objects(&[id].into(), Paint::Change(change))?;
         }
         Ok(())
@@ -374,7 +463,7 @@ impl Document {
     ) -> Result<(), CoreError> {
         let id = self.editing()?.object;
         let is_meant = self.painted_faces(only)?;
-        unwrap::lay_out(self, &self.without_places([id])?, Layout::Pieces)?;
+        self.lay_out_first(id)?;
         let pixels = image.pixels();
         let image = self.add_image(Arc::new(image));
         let object = self.object(id)?;
@@ -382,18 +471,29 @@ impl Document {
         let meant = (0..mesh.face_count()).filter(|&face| is_meant.get(face) == Some(&true));
         let first = meant.clone().next().map(|face| mesh.slot(face));
         let known = first.and_then(|slot| object.palette.material(slot));
+        // On some of the faces it is a label.
+        let fills = mesh
+            .laid()
+            .is_some_and(|laid| laid.layout == Layout::Square)
+            && meant.clone().count() == mesh.face_count();
         let places = meant.flat_map(|face| mesh.uvs_of(face).iter().copied());
-        let change = self.texture_for(known, (image, pixels, map), places)?;
+        let change = self.texture_for(known, (image, pixels, map), places, fills)?;
         self.paint_faces(Paint::Change(change), only)
     }
 
-    /// What changes about a surface that gets this picture, if `known` is on it now.
+    /// What changes about a surface that gets this picture, if `known` is on it now. The first one
+    /// covers the places, or the whole square if it `fills` that.
     fn texture_for(
         &mut self,
         known: Option<MaterialId>,
         (image, pixels, map): (ImageId, [u32; 2], Option<MapKind>),
         places: impl Iterator<Item = [f32; 2]>,
+        fills: bool,
     ) -> Result<LookChange, CoreError> {
+        let first = |image| match fills {
+            true => Texture::filling(image),
+            false => Texture::covering(image, pixels, places),
+        };
         let known = known.map(|id| Ok::<_, CoreError>(self.material(id)?.look));
         let known = known.transpose()?;
         let old = known.and_then(|look| look.texture);
@@ -402,7 +502,7 @@ impl Document {
                 Some(old) => old,
                 None => {
                     let white = Image::new(ImageBytes::from(WHITE_PICTURE))?;
-                    Texture::covering(self.add_image(Arc::new(white)), pixels, places)
+                    first(self.add_image(Arc::new(white)))
                 }
             };
             let is_first = texture.maps.of_kind(kind).replace(image).is_none();
@@ -419,15 +519,25 @@ impl Document {
                 ..LookChange::default()
             });
         }
-        if let Some(old) = old {
-            let texture = old.with_image(image, self.image(old.image)?.pixels(), pixels);
+        // A pattern is there again and again, at a size that says nothing about a picture, and its
+        // bumps and its glow belong to it.
+        let is_pattern = known.is_some_and(|look| self.pattern_of(&look).is_some());
+        if let Some(old) = old.filter(|_| !is_pattern) {
+            let before = self.image(old.image)?;
+            let texture = match fills && old.is_filling() {
+                true => Texture { image, ..old },
+                false => old.with_image(image, before.pixels(), pixels),
+            };
+            // So far there were only further pictures, on the colour of the surface.
+            let is_first = before.bytes() == WHITE_PICTURE;
             return Ok(LookChange {
                 texture: Some(TextureChange::Put(texture)),
+                color: is_first.then_some(WHITE),
                 ..LookChange::default()
             });
         }
         Ok(LookChange {
-            texture: Some(TextureChange::Put(Texture::covering(image, pixels, places))),
+            texture: Some(TextureChange::Put(first(image))),
             // The colour of the surface tints the picture. At first it should look as it is.
             color: Some(WHITE),
             ..LookChange::default()

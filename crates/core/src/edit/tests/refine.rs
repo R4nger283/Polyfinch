@@ -249,7 +249,7 @@ fn pictures_and_sharp_edges_stay_in_their_places() {
     let block = block.with_uvs(uvs).unwrap();
     let block = block.with_edge_looks(vec![([0, 1], Look::Sharp)]).unwrap();
     let new = refined(block, [1.0; 3], 0.2);
-    assert_eq!(new.edge_looks().len(), 5);
+    assert_eq!(new.edge_looks().count(), 5);
     for (number, face) in new.faces().enumerate() {
         let uvs = new.uvs_of(number);
         for (one, next) in (0..face.len()).map(|at| (at, (at + 1) % face.len())) {

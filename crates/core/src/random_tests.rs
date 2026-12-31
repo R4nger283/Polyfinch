@@ -680,6 +680,9 @@ impl Chance {
                 objects: self.objects(document),
                 layout: self.pick(&[Layout::Pieces, Layout::Square]),
             },
+            Command::PackPlaces { .. } => Command::PackPlaces {
+                objects: self.objects(document),
+            },
             Command::RefineObjects { .. } => Command::RefineObjects {
                 objects: self.objects(document),
                 // Much finer would only be slow.
@@ -1016,6 +1019,14 @@ impl Chance {
             },
             Command::MarkSharp { .. } => Command::MarkSharp {
                 sharp: self.one_in(2),
+            },
+            Command::SetSeam { .. } => Command::SetSeam {
+                is_seam: !self.one_in(3),
+            },
+            Command::TransformPlaces { .. } => Command::TransformPlaces {
+                offset: [self.number(), self.number()],
+                angle: self.number() * 4.0,
+                factor: [self.positive().max(0.01), self.positive().max(0.01)],
             },
             Command::AddMaterial { text, .. } => Command::AddMaterial {
                 text: self.text(text),
@@ -2532,7 +2543,29 @@ fn prepared_objects(chance: &mut Chance, document: &Document) -> Vec<Command> {
         let new = ObjectId(document.last_id() + 2);
         (new, Command::add(shape, position))
     };
-    match chance.below(10) {
+    match chance.below(11) {
+        // Broken before it is repaired: hardly anything has a hole or a turned face by chance.
+        10 => {
+            // Sometimes there is no such object.
+            let mesh = document
+                .object(object)
+                .and_then(|it| document.mesh(it.mesh));
+            let count = mesh.map_or(0, |mesh| mesh.face_count());
+            let some = (0..3).map(|_| chance.below(count) as u32).collect();
+            let (elements, how) = (Elements::Faces(some), SelectHow::Replace);
+            let kind = ElementKind::Faces;
+            let (break_it, repair) = match chance.one_in(2) {
+                true => (Command::DeleteElements {}, Repair::CloseHoles),
+                false => (Command::FlipFaces {}, Repair::FixFacing),
+            };
+            vec![
+                Command::StartEditing { object, kind },
+                Command::SelectElements { elements, how },
+                break_it,
+                Command::StopEditing {},
+                Command::RepairObjects { objects, repair },
+            ]
+        }
         8 => {
             let (new, add_new) = inside(chance);
             let set_hole = Command::SetHole {

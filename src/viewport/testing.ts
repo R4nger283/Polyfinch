@@ -109,7 +109,8 @@ export const objectInfo = (id: number, change: Partial<ObjectInfo> = {}): Object
 /** One face of object 1 is selected, the top of a cube of one metre. */
 export const editInfo = (change: Partial<EditInfo> = {}): EditInfo => ({
   ...{ object: 1, kind: 'faces', selected: 1, selectedPoints: 4, selectedFaces: 1 },
-  ...{ points: 8, edges: 12, faces: 6, openEdges: 0, sharpEdges: 0 },
+  ...{ points: 8, edges: 12, faces: 6, openEdges: 0, sharpEdges: 0, seamEdges: 0 },
+  laid: null,
   middle: [0, 0, 1],
   boundsMin: [-0.5, -0.5, 1],
   boundsMax: [0.5, 0.5, 1],

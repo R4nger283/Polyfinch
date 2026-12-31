@@ -2100,7 +2100,7 @@ mod tests {
         // One slope of the cone gets a crease, and its base goes on around the rim.
         let looks = [([0, 32], Look::Sharp), ([0, 1], Look::Soft)];
         let marked = smooth.clone().with_edge_looks(looks.to_vec()).unwrap();
-        assert_eq!(marked.edge_looks().len(), 2);
+        assert_eq!(marked.edge_looks().count(), 2);
         for mesh in [flag(), cone, smooth, marked] {
             let shown = crate::render::RenderBuffers::from_mesh(&mesh);
             let space = Space::new(Unit::Metre, UpAxis::Z);

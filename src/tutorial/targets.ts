@@ -38,6 +38,7 @@ export const otherTargets: Readonly<Record<string, string>> = {
   'effect.1.*': 'const id = `effect.${index + 1}`;',
   'effect.2.*': 'const id = `effect.${index + 1}`;',
   'print.export': 'data-tutorial-id="print.export"',
+  'unwrap.canvas': 'data-tutorial-id="unwrap.canvas"',
   'lastOperation.*': 'tutorialId={`lastOperation.${id}`}',
   'scene.object.*': 'tutorialId={`scene.object.${String(id)}`}',
   'level.switch': 'tutorialId="level.switch"',
@@ -70,6 +71,7 @@ export function revealersOf(
     if (tool.group === 'app') return ['menu.help'];
     if (tool.group === 'moreShapes') return ['tool.moreShapes'];
     if (tool.group === 'effect') return ['tool.addEffect', 'panel.properties'];
+    if (tool.group === 'unwrap') return ['tool.unwrapPanel', 'panel.properties'];
     if (inProperties.has(tool.group)) return ['panel.properties'];
     return ['menu.edit'];
   }
@@ -86,6 +88,7 @@ export function revealersOf(
     return [`${id.split('.').slice(0, 2).join('.')}.settings`, 'panel.properties'];
   }
   if (id.startsWith('print.')) return ['menuItem.printCheck', 'menu.file'];
+  if (id.startsWith('unwrap.')) return ['tool.unwrapPanel', 'panel.properties'];
   if (id.startsWith('lastOperation.')) return ['panel.lastOperation'];
   if (id.startsWith('scene.')) return ['panel.scene'];
   return [];

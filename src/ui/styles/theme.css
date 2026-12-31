@@ -40,6 +40,7 @@
   --viewport-mesh-line: #2f4039;
   --viewport-cage: #6b9083;
   --viewport-sharp: #8a5cf0;
+  --viewport-seam: #12c4c4;
   --viewport-selection: #ff9d42;
   --viewport-handle: #adbdb6;
   --viewport-direction: #9a6bff;
@@ -76,6 +77,7 @@
   --viewport-mesh-line: #5d6f66;
   --viewport-cage: #5d6f66;
   --viewport-sharp: #6a35c9;
+  --viewport-seam: #00808a;
   --viewport-selection: #b85200;
   --viewport-handle: #485a52;
   --viewport-direction: #5b32c4;
@@ -416,6 +418,14 @@
     background-repeat: no-repeat;
     background-size: 0.75rem;
   }
+  /* What is dragged there must not scroll the panel. */
+  .unwrap-canvas {
+    @apply block aspect-square w-full touch-none rounded-lg outline-none;
+    background: var(--viewport-bg);
+  }
+  .unwrap-canvas:focus-visible {
+    @apply outline-2 outline-accent;
+  }
   /* The letter of the axis stands inside the field, which saves a line in a low window. */
   .field-with-letter {
     @apply relative min-w-0;
@@ -425,7 +435,7 @@
   }
   /* Just wide enough for "-209,62". */
   .field-with-letter > .field {
-    @apply pr-0.5 pl-4;
+    @apply pr-px pl-4;
   }
   /* Inside a frame of its own, together with the step buttons. */
   span > span > .field {
@@ -669,13 +679,17 @@
 
   /* In the colour of the lines in the 3D view that it explains. */
   .open-edges,
-  .sharp-edges {
+  .sharp-edges,
+  .seam-edges {
     @apply text-small;
     border-left: 3px solid var(--viewport-backface);
     padding-left: 0.625rem;
   }
   .sharp-edges {
     border-color: var(--viewport-sharp);
+  }
+  .seam-edges {
+    border-color: var(--viewport-seam);
   }
 
   .overlay {

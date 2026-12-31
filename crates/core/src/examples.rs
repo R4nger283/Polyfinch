@@ -551,6 +551,9 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
             objects: vec![table, seat],
             layout: Layout::Square,
         },
+        Command::PackPlaces {
+            objects: vec![table, seat],
+        },
         Command::RefineObjects {
             objects: vec![table, seat],
             spacing: 0.1,
@@ -827,6 +830,12 @@ pub(crate) fn commands(ids: [ObjectId; 5], group: GroupId) -> Result<Vec<Command
             faces: None,
         },
         Command::MarkSharp { sharp: true },
+        Command::SetSeam { is_seam: true },
+        Command::TransformPlaces {
+            offset: [0.25, 0.1],
+            angle: 0.5,
+            factor: [2.0, 2.0],
+        },
         Command::SeparateFaces {},
         Command::SetHole {
             objects: objects.clone(),

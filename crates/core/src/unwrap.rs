@@ -1,7 +1,9 @@
 //! Lays the surface of a mesh out flat, so that a picture can be put on it ("UV unwrapping").
 //!
-//! 1. `islands` cuts the surface into pieces that can be laid flat without much stretching.
-//! 2. `flatten` lays each of them on a plane; angles stay what they are as far as possible.
+//! 1. `islands` cuts the surface into pieces that can be laid flat without much stretching, or at
+//!    the seams if somebody has marked any ([`MeshData::seams`]).
+//! 2. `flatten` lays each of them on a plane; angles stay what they are as far as possible. A sleeve
+//!    is opened for that from one end to the other (`rings`).
 //! 3. They stay where they are, each around the middle of the picture, or `packing` puts all of them
 //!    into one square ([`Layout`]).
 //!
@@ -13,6 +15,8 @@
 mod flatten;
 mod islands;
 mod packing;
+mod rings;
+mod shown;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -26,6 +30,9 @@ use crate::edit::Topology;
 use crate::error::CoreError;
 use crate::mesh::MeshData;
 use crate::transform::Transform;
+
+pub use shown::Laid;
+pub(crate) use shown::{meets_in_picture, pieces};
 
 /// Where the pieces of a surface go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,11 +60,10 @@ pub struct Unwrapped {
     pub side: f64,
 }
 
-/// Cuts and flattens a mesh by itself. `is_seam` says of an edge whether the surface must be cut
-/// there in any case.
-pub fn unwrap(mesh: &MeshData, is_seam: impl Fn(u32) -> bool) -> Unwrapped {
+/// Cuts and flattens a mesh.
+pub fn unwrap(mesh: &MeshData) -> Unwrapped {
     let topology = Topology::of(mesh);
-    let mut cut = islands::cut(&topology, is_seam);
+    let mut cut = islands::cut(&topology);
     let flat = flatten::flatten(&topology, &mut cut);
     let outlines: Vec<_> = flat
         .iter()
@@ -85,9 +91,9 @@ pub fn unwrap(mesh: &MeshData, is_seam: impl Fn(u32) -> bool) -> Unwrapped {
 }
 
 /// The same with [`Layout::Pieces`]: one place for each corner, in the unit of the mesh.
-fn pieces(mesh: &MeshData) -> Vec<[f32; 2]> {
+fn in_pieces(mesh: &MeshData) -> Vec<[f32; 2]> {
     let topology = Topology::of(mesh);
-    let mut cut = islands::cut(&topology, |_| false);
+    let mut cut = islands::cut(&topology);
     let mut places = vec![[0.0; 2]; mesh.corner_count()];
     for island in flatten::flatten(&topology, &mut cut) {
         for &(corner, place) in &island.places {
@@ -97,11 +103,29 @@ fn pieces(mesh: &MeshData) -> Vec<[f32; 2]> {
     places
 }
 
+/// What is to be done with a surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum Task {
+    LayOut(Layout),
+    /// The pieces stay as they are now, and only go beside each other into one square.
+    Arrange,
+}
+
+impl Task {
+    /// How it lies afterwards.
+    fn layout(self) -> Layout {
+        match self {
+            Self::LayOut(layout) => layout,
+            Self::Arrange => Layout::Square,
+        }
+    }
+}
+
 /// Everything about how a mesh is laid out that is not in the mesh.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Way {
-    layout: Layout,
+    task: Task,
     /// How long the object is stretched along each of its axes. In a square only the proportions
     /// matter: there a larger object only shows the same picture larger.
     stretch: [f32; 3],
@@ -110,21 +134,17 @@ pub(crate) struct Way {
 }
 
 impl Way {
-    fn new(layout: Layout, transform: &Transform) -> Self {
+    fn new(task: Task, transform: &Transform) -> Self {
         let scale = transform.scale;
         let [x, y, z] = scale;
         let most = x.max(y).max(z);
-        let stretch = match layout {
+        let stretch = match task.layout() {
             Layout::Pieces => scale,
             Layout::Square if x == y && y == z => [1.0; 3],
             Layout::Square => scale.map(|along| along / most),
         };
         let up = upmost_axis(Quat::from_array(transform.rotation)).to_array();
-        Self {
-            layout,
-            stretch,
-            up,
-        }
+        Self { task, stretch, up }
     }
 
     /// Stretches a mesh as the object is, and puts it upright.
@@ -160,42 +180,75 @@ fn upmost_axis(rotation: Quat) -> Vec3 {
 pub(crate) fn surfaces_of(
     document: &Document,
     ids: &BTreeSet<ObjectId>,
-    layout: Layout,
+    task: Task,
 ) -> Result<BTreeMap<MeshId, Wish>, CoreError> {
     let mut surfaces = BTreeMap::new();
     for &id in ids {
         let object = document.object(id)?;
         let mesh = document.mesh(object.mesh)?;
-        let way = Way::new(layout, &object.transform);
+        let way = Way::new(task, &object.transform);
         let surface = (Arc::clone(mesh), Making::LaidOut(way));
         surfaces.entry(object.mesh).or_insert(surface);
     }
     Ok(surfaces)
 }
 
-/// Does it for what the objects are made of.
+/// How a surface lies now, for the pictures on it.
+pub(crate) struct Moved {
+    /// How many times as long everything has become in the picture.
+    pub longer: f64,
+    /// Whether it has another layout than before.
+    pub lies_otherwise: bool,
+}
+
+/// Does it for what the objects are made of. If a surface lies otherwise than before, the pictures
+/// on it are put where they fit again.
 pub(crate) fn lay_out(
     document: &mut Document,
     ids: &BTreeSet<ObjectId>,
-    layout: Layout,
+    task: Task,
 ) -> Result<(), CoreError> {
-    for (id, (mesh, making)) in surfaces_of(document, ids, layout)? {
+    const PIECES: Layout = Layout::Pieces;
+    let layout = task.layout();
+    let mut others = BTreeMap::new();
+    for (id, (mesh, making)) in surfaces_of(document, ids, task)? {
         let new = match document.ahead.find(&mesh, making) {
             Some(known) => known,
             None => Arc::new(making.made_of(&mesh)?),
         };
-        if new != mesh {
-            document.replace_mesh(id, new);
+        if new == mesh {
+            continue;
         }
+        let before = mesh.laid().filter(|_| document.has_picture(id));
+        // Pieces are as large as they really are. In a square they become smaller when there are
+        // more of them.
+        if let Some(before) = before.filter(|it| (it.layout, layout) != (PIECES, PIECES)) {
+            let longer = (shown::area(&new) / shown::area(&mesh)).sqrt();
+            let moved = Moved {
+                // Without any size every place is as good as another.
+                longer: if longer.is_normal() { longer } else { 1.0 },
+                lies_otherwise: before.layout != layout,
+            };
+            others.insert(id, moved);
+        }
+        document.replace_mesh(id, new);
     }
-    Ok(())
+    document.fit_pictures(&others, layout)
 }
 
 /// The mesh with places. A stretched object shows no stretched picture.
 pub(crate) fn laid_out(mesh: &MeshData, way: Way) -> Result<MeshData, CoreError> {
-    let places = |mesh: &MeshData| match way.layout {
-        Layout::Pieces => pieces(mesh),
-        Layout::Square => unwrap(mesh, |_| false).places,
+    let layout = match way.task {
+        Task::Arrange if !mesh.uvs().is_empty() => {
+            let layout = Layout::Square;
+            let laid = mesh.laid().map(|before| Laid { layout, ..before });
+            return Ok(mesh.clone().with_uvs_laid(shown::arranged(mesh), laid)?);
+        }
+        task => task.layout(),
+    };
+    let places = |mesh: &MeshData| match layout {
+        Layout::Pieces => in_pieces(mesh),
+        Layout::Square => unwrap(mesh).places,
     };
     let standing = way.standing();
     let places = if standing == Mat3::IDENTITY {
@@ -205,7 +258,10 @@ pub(crate) fn laid_out(mesh: &MeshData, way: Way) -> Result<MeshData, CoreError>
         let points = mesh.points().iter().map(stood).collect();
         places(&mesh.with_points(points)?)
     };
-    Ok(mesh.clone().with_uvs(places)?)
+    let by_hand = false;
+    Ok(mesh
+        .clone()
+        .with_uvs_laid(places, Some(Laid { layout, by_hand }))?)
 }
 
 #[cfg(test)]

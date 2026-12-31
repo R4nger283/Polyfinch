@@ -136,9 +136,12 @@ export const degrees = (language: Language, step = 15): Quantity =>
   quantity('°', language, { step }, withoutSign(/\s*°$/));
 export const factor = (language: Language): Quantity =>
   quantity('×', language, { step: 0.1, digits: 3 }, withoutSign(/^×\s*|\s*×$/));
+/** Of something that is not measured, such as a place in a picture. */
+export const plain = (language: Language): Quantity =>
+  quantity('', language, { step: 0.05, digits: 3 });
 /** Shares of 1 in the core; "25" and "%25" mean a quarter. */
-export const percent = (language: Language): Quantity =>
-  quantity('%', language, { perUnit: 100, step: 5, digits: 1 }, (text) => [
+export const percent = (language: Language, canBeZero = true): Quantity =>
+  quantity('%', language, { perUnit: 100, step: 5, digits: 1, canBeZero }, (text) => [
     text.replace(/^%\s*|\s*%$/, ''),
     0.01,
   ]);

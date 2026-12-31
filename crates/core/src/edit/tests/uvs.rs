@@ -9,6 +9,7 @@ use crate::edit::combine::{Combining, Other, combine as combine_bodies};
 use crate::edit::uvs::{Faces, lay_rest};
 use crate::mesh::Look;
 use crate::modifiers::{Beside, Made, Modifier, Stack, WallSide};
+use crate::unwrap::{Laid, Layout};
 use std::sync::Arc;
 
 /// Where a place on one side of the cube is in the picture: every side has a part of its own, some
@@ -27,7 +28,14 @@ fn with_picture(mesh: &MeshData) -> MeshData {
         let places = face.iter().map(|&point| mesh.points()[point as usize]);
         places.map(move |place| shown(side, place))
     });
-    mesh.clone().with_uvs(uvs.collect()).unwrap()
+    // Not what one would think who sees them, so that a tool that forgets it is found out.
+    let laid = Laid {
+        layout: Layout::Pieces,
+        by_hand: false,
+    };
+    let uvs: Vec<_> = uvs.collect();
+    assert_ne!(Laid::seen(&uvs), Some(laid));
+    mesh.clone().with_uvs_laid(uvs, Some(laid)).unwrap()
 }
 
 fn block() -> Session {
@@ -90,6 +98,13 @@ fn tools_leave_the_picture_where_it_is() {
         for (_, mesh) in session.document().meshes() {
             if mesh.uvs().len() != mesh.corner_count() {
                 wrong.push(format!("{name}: no picture"));
+            }
+            if mesh.laid() != old.laid() && name != "mesh.transformPlaces" {
+                wrong.push(format!("{name}: {:?}", mesh.laid()));
+            }
+            // They are there to lay the surface out in another way.
+            if name == "mesh.setSeam" || name == "mesh.transformPlaces" {
+                continue;
             }
             // Points that only go elsewhere stretch the surface, and the picture with it.
             if mesh.faces().eq(old.faces()) {
@@ -171,6 +186,7 @@ fn effects_keep_the_picture() {
         let mesh = &shape.mesh;
         assert_ne!(mesh.face_count(), block.face_count(), "{effect:?}");
         assert_eq!(mesh.uvs().len(), mesh.corner_count(), "{effect:?}");
+        assert_eq!(mesh.laid(), block.laid(), "{effect:?}");
         assert_eq!(misplaced(mesh), 0, "{effect:?}");
     }
 }

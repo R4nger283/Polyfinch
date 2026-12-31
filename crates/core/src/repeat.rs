@@ -136,6 +136,8 @@ impl Command {
             | Self::SetFacesSmooth { .. }
             | Self::TextureFaces { .. }
             | Self::MarkSharp { .. }
+            | Self::SetSeam { .. }
+            | Self::TransformPlaces { .. }
             | Self::SeparateFaces {} => {}
             Self::JoinObjects { objects, into } | Self::CombineObjects { objects, into, .. } => {
                 *into = *selected.first().ok_or(CoreError::NothingSelected)?;
@@ -161,6 +163,7 @@ impl Command {
             | Self::TextureObjects { objects, .. }
             | Self::PaintObjectsSaved { objects, .. }
             | Self::UnwrapObjects { objects, .. }
+            | Self::PackPlaces { objects }
             | Self::RefineObjects { objects, .. }
             | Self::RepairObjects { objects, .. }
             | Self::AddModifier { objects, .. }

@@ -13,6 +13,8 @@ import type { Elements } from './generated/Elements';
 import type { ExportMeasures } from './generated/ExportMeasures';
 import type { ExportOptions } from './generated/ExportOptions';
 import type { Fineness } from './generated/Fineness';
+import type { FlatInfo } from './generated/FlatInfo';
+import type { Layout } from './generated/Layout';
 import type { FormatInfo } from './generated/FormatInfo';
 import type { GroupId } from './generated/GroupId';
 import type { GroupInfo } from './generated/GroupInfo';
@@ -56,7 +58,8 @@ export type { GroupId, GroupInfo, HistorySteps, Recovery, Shape, Text };
 export type { Companion, ExportMeasures, ExportOptions, FormatInfo, ImportOptions, ImportWarning };
 export type { CutHit, EditInfo, ElementHit, ElementKind, Elements, Sight, SlideRail };
 export type { Outline, PointRails };
-export type { MaterialId, MaterialInfo, PaintHit };
+export type { FlatInfo, Layout, MaterialId, MaterialInfo, PaintHit };
+export type { FlatBox } from './generated/FlatBox';
 export type { Color } from './generated/Color';
 export type { LookChange } from './generated/LookChange';
 export type { MaterialLook } from './generated/MaterialLook';
@@ -220,6 +223,8 @@ export interface EditBuffers {
   openEdges: Uint32Array;
   /** Edges that are marked as sharp. */
   sharpEdges: Uint32Array;
+  /** Edges that are marked as seams. */
+  seamEdges: Uint32Array;
   /** Three for each triangle of the selected faces. */
   markedTriangles: Uint32Array;
 }
@@ -237,6 +242,21 @@ export interface FaceDirections {
   middles: Float32Array;
   /** Where the front looks, as long as the face has square metres. */
   areas: Float32Array;
+}
+
+/**
+ * Views like `RenderBuffers`: the surface of the edited object as lines in its picture, to the
+ * right and upwards. Every place is two numbers.
+ */
+export interface FlatView {
+  /** Around the pieces, two ends each. */
+  outlines: Float32Array;
+  /** Between the faces of a piece, in the same way. Empty if there are too many. */
+  lines: Float32Array;
+  /** Of the selected faces. */
+  markedCorners: Float32Array;
+  /** How many corners each of these faces has. */
+  markedCounts: Uint32Array;
 }
 
 export interface SessionEvent extends Change {
@@ -520,6 +540,14 @@ export interface CoreSession {
   withEditDrawing(isKnown: boolean, read: DrawingReaders<EditBuffers, EditUpdate>): void;
   withSoftArea<T>(soft: Soft, read: (area: SoftArea) => T): T;
   withFaceDirections<T>(meshId: MeshId, read: (directions: FaceDirections) => T): T;
+  /** Throws while no object is being edited. */
+  withFlatView<T>(read: (view: FlatView, info: FlatInfo) => T): T;
+  /**
+   * The faces of the piece of the edited object at a place in the picture; none if there is
+   * nothing. Where pieces lie on each other it is the selected one, or with `next` the one that
+   * comes after it.
+   */
+  pieceAt(place: readonly [number, number], next: boolean): number[];
   subscribe(listener: (event: SessionEvent) => void): () => void;
   /** Only in WASM built with the `devtools` feature: a flat grid for measuring large meshes. */
   loadTestGrid?(segments: number): void;

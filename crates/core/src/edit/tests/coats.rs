@@ -201,12 +201,20 @@ fn walls_take_on_what_is_beside_them() {
 }
 
 #[test]
-fn only_files_with_paint_need_version_5() {
-    let bare = edit(mesh(&marked_block()).clone(), Transform::default());
-    assert!(version_for(bare.document()) < 5);
-    let session = block();
-    let document = session.document();
-    assert_eq!(version_for(document), 5);
-    let file = document.to_file(None).unwrap();
-    assert_eq!(crate::Document::from_file(&file).unwrap(), *document);
+fn only_files_with_paint_or_seams_need_their_versions() {
+    let bare = |mesh: &MeshData| {
+        let mesh = mesh.clone().with_seams(vec![]).unwrap();
+        mesh.with_coats(vec![]).unwrap()
+    };
+    let with_seams = mesh(&marked_block()).clone();
+    let with_paint = with_paint(&bare(&with_seams));
+    let version = |mesh: &MeshData| {
+        let session = edit(mesh.clone(), Transform::default());
+        let document = session.document();
+        let file = document.to_file(None).unwrap();
+        assert_eq!(crate::Document::from_file(&file).unwrap(), *document);
+        version_for(document)
+    };
+    assert!(version(&bare(&with_seams)) < 5);
+    assert_eq!([with_seams, with_paint].map(|it| version(&it)), [6, 5]);
 }

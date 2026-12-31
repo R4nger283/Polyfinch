@@ -12,7 +12,7 @@ use super::exact;
 use crate::coat::{Coat, between};
 use crate::edit::clear_normal;
 use crate::error::CoreError;
-use crate::mesh::{EdgeLook, FaceLook, Look, MeshData};
+use crate::mesh::{EdgeMark, FaceLook, Look, MarkedEdge, MeshData};
 use crate::triangulate::triangulate;
 
 /// How much more a line counts that can be seen as such, compared with the surface beside it: the
@@ -150,7 +150,7 @@ struct Surface {
     is_gone: Vec<bool>,
     /// The triangles at each point; those that are gone are still among them.
     around: Vec<Vec<u32>>,
-    looks: HashMap<[u32; 2], Look>,
+    marks: HashMap<[u32; 2], EdgeMark>,
     heap: BinaryHeap<Candidate>,
     left: usize,
 }
@@ -205,11 +205,7 @@ impl Surface {
             is_fixed: vec![false; count],
             is_gone: vec![false; triangles.len()],
             around,
-            looks: old
-                .edge_looks()
-                .iter()
-                .map(|&([a, b], look)| (key(a, b), look))
-                .collect(),
+            marks: old.edge_marks().iter().copied().collect(),
             heap: BinaryHeap::new(),
             left: triangles.len(),
             places,
@@ -253,7 +249,8 @@ impl Surface {
             }
             let look = |it: &(_, u32)| self.face_looks[it.1 as usize];
             let changes = here.iter().any(|it| look(it) != look(&here[0]));
-            if is_rim || changes || self.looks.get(&ends) == Some(&Look::Sharp) {
+            let mark = self.marks.get(&ends).copied().unwrap_or_default();
+            if is_rim || changes || mark.is_seam || mark.look == Some(Look::Sharp) {
                 for &(_, triangle) in here {
                     self.hold_line(ends, triangle);
                 }
@@ -396,15 +393,12 @@ impl Surface {
             }
         }
         for &other in near_b.iter().filter(|&&it| it != a) {
-            if let Some(look) = self.looks.remove(&key(b, other)) {
-                // Of two that become one the sharp one counts.
-                let there = self.looks.entry(key(a, other)).or_insert(look);
-                if look == Look::Sharp {
-                    *there = look;
-                }
+            if let Some(mark) = self.marks.remove(&key(b, other)) {
+                let there = self.marks.entry(key(a, other)).or_default();
+                *there = there.joined(mark);
             }
         }
-        self.looks.remove(&key(a, b));
+        self.marks.remove(&key(a, b));
         let [one, two] = [a, b].map(|end| self.distances[end as usize]);
         self.distances[a as usize] = one.and(&two);
         self.has_moved[a as usize] |= place != self.places[a as usize];
@@ -493,7 +487,7 @@ impl Surface {
             });
         }
         let new = |point: u32| number[point as usize];
-        let mut looks: Vec<EdgeLook> = vec![];
+        let mut marks: Vec<MarkedEdge> = vec![];
         let mut starts = Vec::with_capacity(left.len() + 1);
         let mut corners = Vec::with_capacity(left.len() * 3);
         starts.push(0);
@@ -503,13 +497,11 @@ impl Surface {
             starts.push(corners.len() as u32);
             for side in 0..3 {
                 let edge = key(here[side], here[(side + 1) % 3]);
-                if let Some(&look) = self.looks.get(&edge) {
-                    looks.push((edge.map(new), look));
+                if let Some(&mark) = self.marks.get(&edge) {
+                    marks.push((edge.map(new), mark));
                 }
             }
         }
-        looks.sort_unstable_by_key(|look| look.0);
-        looks.dedup_by_key(|look| look.0);
         let edges = old.loose_edges().iter().map(|&edge| edge.map(new));
         let face_looks = left.iter().map(|&it| self.face_looks[it]).collect();
         let mesh = MeshData::new(points, starts, corners)?
@@ -517,7 +509,8 @@ impl Surface {
             .with_face_looks(face_looks)?;
         let uvs = left.iter().filter_map(|&it| self.uvs.get(it));
         let uvs = uvs.flatten().map(|uv| uv.as_vec2().to_array());
-        let mesh = mesh.with_edge_looks(looks)?.with_uvs(uvs.collect())?;
+        let mesh = mesh.with_edge_marks(marks)?;
+        let mesh = mesh.with_uvs_laid(uvs.collect(), old.laid())?;
         Ok(mesh.with_coats(coats)?)
     }
 }

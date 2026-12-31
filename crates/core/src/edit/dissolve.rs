@@ -6,7 +6,7 @@ use super::draft::Draft;
 use super::topology::{Sets, Topology};
 use super::{ElementKind, Outcome, Work};
 use crate::error::CoreError;
-use crate::mesh::{FaceLook, MeshData};
+use crate::mesh::{EdgeMark, FaceLook, MeshData};
 
 /// One face of the result, before points are taken out.
 struct Outline {
@@ -173,8 +173,8 @@ pub(super) fn join_faces(
         let stays = |point: &u32| !is_out[*point as usize];
         let corners: Vec<_> = outline.corners.iter().copied().filter(stays).collect();
         draft.push(&corners, outline.look);
-        if !topology.mesh.edge_looks().is_empty() && corners.len() < outline.corners.len() {
-            straighten_looks(&mut draft, topology, &outline.corners, &stays);
+        if !topology.mesh.edge_marks().is_empty() && corners.len() < outline.corners.len() {
+            straighten_marks(&mut draft, topology, &outline.corners, &stays);
         }
     }
     for [a, b] in wires.edges() {
@@ -188,8 +188,8 @@ pub(super) fn join_faces(
     })
 }
 
-/// Where points are taken out of a line, the edge that is left looks as all of its parts did.
-fn straighten_looks(
+/// Where points are taken out of a line, the edge that is left is marked as all of its parts were.
+fn straighten_marks(
     draft: &mut Draft,
     topology: &Topology,
     outline: &[u32],
@@ -200,19 +200,18 @@ fn straighten_looks(
     };
     let around = outline.iter().copied().cycle().skip(first);
     let around: Vec<_> = around.take(outline.len() + 1).collect();
-    let (mut start, mut looks) = (around[0], vec![]);
+    let (mut start, mut parts) = (around[0], vec![]);
     for pair in around.windows(2) {
-        looks.push(topology.mesh.edge_look(pair[0], pair[1]));
+        parts.push(topology.mesh.edge_mark(pair[0], pair[1]));
         if !stays(&pair[1]) {
             continue;
         }
-        if let [Some(look), .., last] = looks[..]
-            && last == Some(look)
-            && looks.iter().all(|it| *it == Some(look))
-        {
-            draft.set_look(start, pair[1], look);
+        let is_shorter = parts.len() > 1;
+        let mark = parts.into_iter().reduce(EdgeMark::in_common);
+        if let Some(mark) = mark.filter(|mark| is_shorter && !mark.says_nothing()) {
+            draft.set_mark(start, pair[1], mark);
         }
-        (start, looks) = (pair[1], vec![]);
+        (start, parts) = (pair[1], vec![]);
     }
 }
 

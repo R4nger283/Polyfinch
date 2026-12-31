@@ -16,8 +16,9 @@ use crate::coat::{BARE, Coat};
 use crate::document::{Document, ObjectId};
 use crate::error::CoreError;
 use crate::material::{Mixing, Palette};
-use crate::mesh::{EdgeLook, FaceLook, MeshData, MeshError};
+use crate::mesh::{FaceLook, MarkedEdge, MeshData, MeshError};
 use crate::modifiers::{self, Moved};
+use crate::unwrap::Laid;
 
 /// Where the origin of an object goes. It is the point around which the object is placed and
 /// turned.
@@ -223,9 +224,11 @@ struct Parts {
     corners: Vec<u32>,
     edges: Vec<[u32; 2]>,
     face_looks: Vec<FaceLook>,
-    looks: Vec<EdgeLook>,
+    marks: Vec<MarkedEdge>,
     /// Empty until one of them has a picture.
     uvs: Vec<[f32; 2]>,
+    /// How the first of them that has one was laid out.
+    laid: Option<Laid>,
     /// Empty until one of them has paint.
     coats: Vec<Coat>,
 }
@@ -250,6 +253,7 @@ impl Parts {
                 self.uvs = plain(so_far);
             }
             self.uvs.extend_from_slice(&uvs_or_plain(mesh));
+            self.laid = self.laid.into_iter().chain(mesh.laid()).reduce(Laid::and);
         }
         if !self.coats.is_empty() || !mesh.coats().is_empty() {
             self.coats.resize(self.points.len(), BARE);
@@ -276,9 +280,9 @@ impl Parts {
             ..look
         });
         self.face_looks.extend(looks);
-        let looks = mesh.edge_looks().iter();
-        self.looks
-            .extend(looks.map(|(edge, look)| (edge.map(|end| end + first_point), *look)));
+        let marks = mesh.edge_marks().iter();
+        self.marks
+            .extend(marks.map(|(edge, mark)| (edge.map(|end| end + first_point), *mark)));
         Ok(())
     }
 
@@ -286,8 +290,8 @@ impl Parts {
         MeshData::new(self.points, self.starts, self.corners)?
             .with_loose_edges(self.edges)?
             .with_face_looks(self.face_looks)?
-            .with_edge_looks(self.looks)?
-            .with_uvs(self.uvs)?
+            .with_edge_marks(self.marks)?
+            .with_uvs_laid(self.uvs, self.laid)?
             .with_coats(self.coats)
     }
 }

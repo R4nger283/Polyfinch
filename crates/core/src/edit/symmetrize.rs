@@ -12,7 +12,7 @@ use super::topology::{Sets, Topology};
 use super::{Outcome, Work};
 use crate::arrange::Axis;
 use crate::error::CoreError;
-use crate::mesh::{FaceLook, Look, MeshData};
+use crate::mesh::{EdgeMark, FaceLook, MeshData};
 
 /// What is nearer to the middle than this part of the object's size lies in it.
 const PRECISION: f64 = 1e-5;
@@ -168,7 +168,7 @@ fn with_image(
         }
     }
     let own: Vec<_> = (0..count).map(|point| together.find(point)).collect();
-    draft.merge_looks(&own);
+    draft.merge_marks(&own);
     let mut image = own.clone();
     for point in (0..count).filter(|&point| !is_middle[point as usize]) {
         let place = middle.image(draft.point(point));
@@ -343,7 +343,7 @@ fn inner_faces(topology: &Topology, is_middle: &[bool]) -> Vec<bool> {
 enum Part {
     Face(FaceLook),
     Wire,
-    Look(Look),
+    Mark(EdgeMark),
     Point,
 }
 
@@ -352,7 +352,7 @@ fn is_same_shape(a: &MeshData, b: &MeshData) -> bool {
     let is_as_large = a.point_count() == b.point_count()
         && a.face_count() == b.face_count()
         && a.loose_edges().len() == b.loose_edges().len()
-        && a.edge_looks().len() == b.edge_looks().len();
+        && a.edge_marks().len() == b.edge_marks().len();
     if !is_as_large {
         return false;
     }
@@ -372,8 +372,8 @@ fn is_same_shape(a: &MeshData, b: &MeshData) -> bool {
         for edge in mesh.loose_edges() {
             add(Part::Wire, edge.map(place).to_vec());
         }
-        for &(edge, look) in mesh.edge_looks() {
-            add(Part::Look(look), edge.map(place).to_vec());
+        for &(edge, mark) in mesh.edge_marks() {
+            add(Part::Mark(mark), edge.map(place).to_vec());
         }
         for point in 0..mesh.point_count() as u32 {
             add(Part::Point, vec![place(point)]);
