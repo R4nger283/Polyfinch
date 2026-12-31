@@ -34,17 +34,17 @@ It's still an early version and something will break. When it does, [tell me her
 
 ### What's new
 
-In version 0.6.0 you can paint on a model with a brush. If a shape has too few points for that, the program tells you and fixes it with one click.
+In version 0.7.0 you can lay a surface out flat and move the pieces around on their picture. You can also mark the edges where it should be cut open.
 
-You can also keep the materials you make, with their pictures, and use them in any project.
+You'll find both in Advanced. The panel is called Texture Layout.
 
-A file with paint in it doesn't open in 0.5.1 or older. Other files still do.
+If you mark seams, lay a surface out side by side or move its pieces, that file doesn't open in 0.6.0 or older. Other files still do.
 
 [All versions](../../releases)
 
 ### What I'm working on
 
-Next is laying a surface out flat, so you can fit a picture to it by hand. After that comes sculpting, where you push and pull a shape like clay.
+Next is sculpting, where you push and pull a shape like clay.
 
 ### What you need
 
